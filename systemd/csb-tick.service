@@ -1,0 +1,8 @@
+[Unit]
+Description=Tick of Crew Signal Board: PR watch, pawn reports, pawns of the ready subtasks and wakes of the agents (csb tick)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/csb --author timer tick
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+TimeoutStartSec=10min

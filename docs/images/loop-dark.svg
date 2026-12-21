@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 330" role="img" aria-label="Signals, residents, captain, pawns, you, then the proof goes back to the signals" font-family="system-ui,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6ea8fe"/></marker></defs>
+<rect width="1200" height="330" rx="14" fill="#0d1117"/>
+<rect x="20" y="62" width="204" height="148" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<text x="122.0" y="104" font-size="28" text-anchor="middle">📡</text><text x="122.0" y="136" font-size="19" font-weight="700" text-anchor="middle" fill="#e6edf3">Signals</text>
+<text x="122.0" y="163" font-size="14.5" text-anchor="middle" fill="#9198a1">errors, flaky tests,</text>
+<text x="122.0" y="183" font-size="14.5" text-anchor="middle" fill="#9198a1">slow queries, TODOs</text>
+<path d="M228 136.0H254" stroke="#6ea8fe" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="259" y="62" width="204" height="148" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<text x="361.0" y="104" font-size="28" text-anchor="middle">🔭</text><text x="361.0" y="136" font-size="19" font-weight="700" text-anchor="middle" fill="#e6edf3">Residents</text>
+<text x="361.0" y="163" font-size="14.5" text-anchor="middle" fill="#9198a1">permanent agents: they</text>
+<text x="361.0" y="183" font-size="14.5" text-anchor="middle" fill="#9198a1">remember and explain</text>
+<path d="M467 136.0H493" stroke="#6ea8fe" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="498" y="62" width="204" height="148" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<text x="600.0" y="104" font-size="28" text-anchor="middle">👑</text><text x="600.0" y="136" font-size="19" font-weight="700" text-anchor="middle" fill="#e6edf3">Captain</text>
+<text x="600.0" y="163" font-size="14.5" text-anchor="middle" fill="#9198a1">picks the most impact</text>
+<text x="600.0" y="183" font-size="14.5" text-anchor="middle" fill="#9198a1">for the least cost</text>
+<path d="M706 136.0H732" stroke="#6ea8fe" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="737" y="62" width="204" height="148" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+<text x="839.0" y="104" font-size="28" text-anchor="middle">🤖</text><text x="839.0" y="136" font-size="19" font-weight="700" text-anchor="middle" fill="#e6edf3">Pawns</text>
+<text x="839.0" y="163" font-size="14.5" text-anchor="middle" fill="#9198a1">one agent, one task,</text>
+<text x="839.0" y="183" font-size="14.5" text-anchor="middle" fill="#9198a1">one pull request</text>
+<path d="M945 136.0H971" stroke="#6ea8fe" stroke-width="2.4" marker-end="url(#a)"/>
+<rect x="976" y="62" width="204" height="148" rx="12" fill="#12233f" stroke="#6ea8fe" stroke-width="2"/>
+<text x="1078.0" y="104" font-size="28" text-anchor="middle">🧑‍💻</text><text x="1078.0" y="136" font-size="19" font-weight="700" text-anchor="middle" fill="#e6edf3">You</text>
+<text x="1078.0" y="163" font-size="14.5" text-anchor="middle" fill="#9198a1">review, decide, merge</text>
+<path d="M1078.0 215V244Q1078.0 260 1062.0 260H138.0Q122.0 260 122.0 244V218" fill="none" stroke="#6ea8fe" stroke-width="2.4" stroke-dasharray="7 6" marker-end="url(#a)"/>
+<text x="600.0" y="290" font-size="16" text-anchor="middle" fill="#e6edf3">After the merge: did the signal stop? If not, it comes back.</text>
+<text x="600.0" y="38" font-size="16" text-anchor="middle" fill="#9198a1">The crew looks for the work. You keep the decisions.</text></svg>

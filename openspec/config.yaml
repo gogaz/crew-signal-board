@@ -1,0 +1,49 @@
+schema: spec-driven
+
+context: |
+  Language: en
+  All artifacts must be written in en.
+  Keep OpenSpec structural headings and SHALL/MUST keywords in English.
+
+  Project: csb, the Crew Signal Board, a local board of missions. One Rust binary
+  (`csb`) serves an Alpine.js page and a JSON API on 127.0.0.1:8737 (systemd socket, start
+  on demand), and gives the CLI of the agents (residents, captain, admiral, skippers, pawns).
+  SQLite database `board.db` in WAL mode at the root.
+
+  Sources of truth to read before a proposal:
+  - `CLAUDE.md`: rules that do not move (task text = data, no secret, HTTP security,
+    argv without shell, no real Claude session in tests, no write on GitHub or on the work
+    repos, database never deleted, light, no commit without a request).
+  - `docs/ARCHITECTURE.md`: modules, schema and migrations, HTTP API, security, agent launch.
+  - `docs/CODE.md`: Rust and front-end rules. `docs/TESTS.md`: what each check covers.
+  - `.claude/skills/csb/SKILL.md`: the CLI as the agents see it.
+
+  Stack: Rust 2021 (rusqlite bundled, tiny_http, serde, clap, chrono), no async runtime.
+  Front end: Alpine.js 3 vendored, no build, no CDN. Tests: `make check` (fmt, clippy, cargo
+  test, headless Firefox). Every new dependency is justified in `docs/ARCHITECTURE.md`.
+
+  Language: page, CLI help, errors, docs, prompts, specs, OpenSpec artifacts and code comments
+  in English, short sentences, active voice. Code identifiers in English, following the glossary
+  (`fingerprint`, `facts`, `expected`, states `proposed`…`merged`). Private files under `local/`
+  may use another language.
+
+rules:
+  proposal:
+    - Name the rules of CLAUDE.md that the change touches, or write that it touches none.
+    - A schema change names its migration (new version of PRAGMA user_version).
+  design:
+    - A new dependency is justified here and in docs/ARCHITECTURE.md.
+    - An HTTP API change keeps all the checks of the board-security spec.
+  tasks:
+    - Each new behavior has its test task (Rust or tests/firefox_check.js).
+    - The last task runs `make check`, then updates the ARCHITECTURE, SKILL or README touched.
+    - No task commits or pushes.
+
+operations:
+  apply:
+    guidance:
+      - "`make check` must pass before you hand back."
+      - After `make install`, tell the operator to reload http://127.0.0.1:8737/.
+  archive:
+    guidance:
+      - Check that docs/ARCHITECTURE.md and the SKILL describe the archived behavior.

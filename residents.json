@@ -1,0 +1,17 @@
+{
+  "residents": [
+    { "id": "captain", "icon": "👑",
+      "creates_tasks": true, "arbiter": true, "launchable": true },
+    { "id": "unblocker", "icon": "🧹",
+      "notes_signals": true, "creates_tasks": true, "pr_pass": "unblock" },
+    { "id": "cartographer", "icon": "🗺️",
+      "creates_tasks": true, "launchable": true },
+    { "id": "lookout", "icon": "🔭",
+      "notes_signals": true, "creates_tasks": true }
+  ],
+  "roles": {
+    "collector": { "icon": "📥" },
+    "auditor": { "icon": "🔬" }
+  },
+  "contract": "contract"
+}

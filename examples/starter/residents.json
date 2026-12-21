@@ -1,0 +1,6 @@
+{
+  "residents": [
+    { "id": "watcher", "icon": "👀",
+      "notes_signals": true, "creates_tasks": true }
+  ]
+}

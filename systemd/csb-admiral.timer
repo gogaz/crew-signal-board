@@ -1,0 +1,11 @@
+[Unit]
+Description=Admiral round, Monday to Friday at 10:00, 14:00 and 18:00
+
+[Timer]
+# Default hours. To change them, run `systemctl --user edit csb-admiral.timer` and set `OnCalendar=` (empty,
+# to drop this value), then your own `OnCalendar=`. `make install` keeps that drop-in file.
+OnCalendar=Mon..Fri *-*-* 10,14,18:00:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,28 @@
+[package]
+name = "crew-signal-board"
+version = "0.1.0"
+edition = "2021"
+description = "A shared memory for humans and AI coding agents: a CLI for them, a visual board for you. It finds work in your signals and ships it as pull requests."
+repository = "https://github.com/gogaz/crew-signal-board"
+publish = false
+license = "MIT"
+
+[[bin]]
+name = "csb"
+path = "src/main.rs"
+
+[dependencies]
+rusqlite = { version = "0.31", features = ["bundled", "backup", "limits"] }
+tiny_http = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4.5", features = ["derive", "env"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

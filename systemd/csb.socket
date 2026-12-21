@@ -1,0 +1,9 @@
+[Unit]
+Description=Crew Signal Board (local port, starts csb serve on demand)
+
+[Socket]
+ListenStream=127.0.0.1:8737
+FreeBind=false
+
+[Install]
+WantedBy=sockets.target

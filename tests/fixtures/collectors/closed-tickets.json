@@ -1,0 +1,13 @@
+{
+  "agent": {
+    "prompt": "closed-tickets.md",
+    "tools": [
+      "mcp__tickets__search_conversations",
+      "mcp__tickets__read_conversation"
+    ]
+  },
+  "author": "support",
+  "wake": "support",
+  "every_days": 7,
+  "timeout_s": 2400
+}

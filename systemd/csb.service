@@ -1,0 +1,8 @@
+[Unit]
+Description=Crew Signal Board (csb serve, started by the socket)
+Requires=csb.socket
+
+[Service]
+ExecStart=%h/.local/bin/csb serve
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Agents run in their own unit (systemd-run): nothing to keep here on stop.

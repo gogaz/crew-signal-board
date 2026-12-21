@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect of Crew Signal Board: collectors, signals, agent wakes (csb collect --all), then outcomes after merge (csb outcome)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/csb --author timer collect --all
+# Also runs when the collect exits with an error: the service keeps the failure of the collect.
+ExecStopPost=%h/.local/bin/csb --author timer outcome
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+TimeoutStartSec=3h

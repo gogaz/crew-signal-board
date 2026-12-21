@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect of Crew Signal Board, Monday to Friday at 08:00
+
+[Timer]
+# Default hours. To change them, run `systemctl --user edit csb-collect.timer` and set `OnCalendar=` (empty,
+# to drop this value), then your own `OnCalendar=`. `make install` keeps that drop-in file.
+OnCalendar=Mon..Fri *-*-* 08:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

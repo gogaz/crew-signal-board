@@ -1,0 +1,8 @@
+[Unit]
+Description=Admiral round of Crew Signal Board: skippers of the epics and pawns of the ready subtasks (csb admiral)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/csb --author timer admiral
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+TimeoutStartSec=5min

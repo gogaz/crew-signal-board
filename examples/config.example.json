@@ -1,0 +1,48 @@
+{
+  "port": 8737,
+  "default_repo_dir": "~/code/app",
+  "repos": {
+    "app": {
+      "path": "~/code/app",
+      "github": "acme/app",
+      "status": "home",
+      "base": "main",
+      "conventions": ["CLAUDE.md", "CONTRIBUTING.md"],
+      "review": { "template": "review", "harness": "review" }
+    },
+    "docs": {
+      "path": "~/code/docs",
+      "github": "acme/docs",
+      "status": "guest",
+      "base": "main",
+      "conventions": ["README.md"]
+    }
+  },
+  "detach": "systemd-run",
+  "admiral_pawn_mode": "cloud",
+  "signals": {
+    "min_days": 3,
+    "window_days": 7,
+    "family_min": 5,
+    "resume_days": 7,
+    "agents": {
+      "watcher": { "min_days": 2, "window_days": 7, "family_min": 5 }
+    },
+    "families": {
+      "tool": { "min_days": 1, "family_min": 2, "owner": "watcher", "open": true }
+    }
+  },
+  "collect": { "wake_max": 10, "agent_model": "claude-opus-5-5" },
+  "outcome": { "grace_days": 2, "calm_days": 7 },
+  "vars": { "team": "app team" },
+  "backup": { "command": ["cp", "{file}", "/mnt/backups/board.sql"], "timeout_s": 300 },
+  "authors": ["release-script"],
+  "wake": { "days": ["mon", "tue", "wed", "thu", "fri"], "from": "09:00", "to": "19:00",
+            "interval_min": 10, "checks_wait_min": 45 },
+  "pr_watch": ["~/bin/forge-prs.sh", "{github}"],
+  "open_prs_max": 15,
+  "pawn_report": { "read_at_min": [30, 90, 180, 360, 720] },
+  "agent_unit": { "memory_high": "6G", "memory_max": "8G" },
+  "review": { "settle_min": 5, "max_running": 2 },
+  "jobs": { "cleanup": { "argv": ["/home/op/bin/cleanup"], "timeout_s": 600 } }
+}

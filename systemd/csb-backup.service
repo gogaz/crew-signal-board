@@ -1,0 +1,8 @@
+[Unit]
+Description=Backup of Crew Signal Board (csb backup run)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/csb backup run
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+TimeoutStartSec=61min

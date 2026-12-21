@@ -1,0 +1,49 @@
+{
+  "harness": {
+    "bin": "claude",
+    "pawn": [
+      "{bin}", "-p",
+      "--session-id", "{session_id}",
+      "--name", "{name}",
+      "--worktree", "{worktree}",
+      "--allowedTools", "Bash({board} *)", "Read(/{root}/uploads/**)"
+    ],
+    "session": [
+      "{bin}", "-p",
+      "--session-id", "{session_id}",
+      "--name", "{name}",
+      "--allowedTools", "Bash({board} *)", "Read(/{root}/uploads/**)"
+    ],
+    "skipper": [
+      "{bin}", "-p",
+      "--session-id", "{session_id}",
+      "--name", "{name}",
+      "--add-dir", "{epic_dir}",
+      "--allowedTools", "Bash({board} *)", "Edit(/{epic_dir}/**)", "Read(/{root}/uploads/**)"
+    ],
+    "profiles": {
+      "review": [
+        "{bin}", "-p",
+        "--session-id", "{session_id}",
+        "--name", "{name}",
+        "--permission-mode", "default",
+        "--allowedTools", "Read", "Grep", "Glob",
+        "Bash(git fetch *)", "Bash(git diff *)", "Bash(git show *)", "Bash(git grep *)",
+        "Bash(git log *)", "Bash(gh pr view *)"
+      ]
+    },
+    "skills_dir": "~/.claude/skills",
+    "memory_dir": "~/.claude/csb",
+    "sessions_dir": "~/.config/Claude/claude-code-sessions",
+    "login": {
+      "check": ["{bin}", "auth", "status"],
+      "command": ["{bin}", "auth", "login"]
+    }
+  },
+  "harness-cloud": {
+    "pawn": ["{bin}", "--cloud", "{prompt}"],
+    "link_prefix": "https://claude.ai/code/",
+    "disabled_reason": "",
+    "report": ["examples/harness/claude-report.sh", "{bin}", "{session}"]
+  }
+}

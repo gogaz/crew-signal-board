@@ -1,0 +1,21 @@
+# Database and logs: local data, never in git.
+/board.db
+/board.db-*
+/runs/
+/backup/
+# Images pasted in the page: local data, out of git and of the backup.
+/uploads/
+/target/
+# Old prototype, kept locally for reference.
+/.prototype/
+# Python bytecode cache of the collectors.
+__pycache__/
+# Root configuration of the operator: absent from the repo (README, Files).
+/config.json
+# Private folder of the operator (mirror of the root) and output of `csb skills sync`.
+/local/
+/out/
+# Links to the private tests of local/tests/, created by `make test` and `make check`.
+/tests/local_*.rs
+# OpenSpec proposals are local drafts. The specs in openspec/specs/ hold the behavior.
+/openspec/changes/

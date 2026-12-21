@@ -1,0 +1,28 @@
+{
+  "residents": [
+    { "id": "captain", "icon": "👑", "routine": "captain-watch",
+      "creates_tasks": true, "arbiter": true, "launchable": true },
+    { "id": "sentinel", "icon": "🚨", "routine": "sentinel-watch",
+      "notes_signals": true, "creates_tasks": true },
+    { "id": "listener", "icon": "📻", "routine": "listener-watch",
+      "notes_signals": true, "creates_tasks": true },
+    { "id": "unblocker", "icon": "🧹", "skill": "pr-driver", "routine": "unblocker-watch",
+      "notes_signals": true, "creates_tasks": true, "pr_pass": "unblock" },
+    { "id": "sweeper", "icon": "🪣", "routine": "sweeper-watch",
+      "notes_signals": true, "creates_tasks": true },
+    { "id": "lookout", "icon": "🔭", "routine": "lookout-watch",
+      "notes_signals": true, "creates_tasks": true },
+    { "id": "reviewer", "icon": "🔍", "routine": "reviewer-watch",
+      "notes_signals": true, "creates_tasks": true },
+    { "id": "cartographer", "icon": "🗺️", "routine": "cartographer-watch",
+      "creates_tasks": true, "launchable": true },
+    { "id": "support", "icon": "🎧", "routine": "support-watch",
+      "notes_signals": true, "creates_tasks": true },
+    { "id": "usage", "icon": "📊", "routine": "usage-watch",
+      "notes_signals": true, "creates_tasks": true }
+  ],
+  "roles": {
+    "collector": { "icon": "📥" },
+    "auditor": { "icon": "🔬" }
+  }
+}

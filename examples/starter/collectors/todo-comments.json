@@ -1,0 +1,6 @@
+{
+  "argv": ["./todo-comments.sh"],
+  "author": "watcher",
+  "wake": "watcher",
+  "timeout_s": 120
+}

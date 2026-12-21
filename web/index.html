@@ -1,0 +1,1629 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="board-token" content="">
+<title>Crew Signal Board</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --fg: #1d2129; --muted: #677083; --line: #e1e4ea; --hover: #eef2f8;
+  --accent: #2f63d8; --code: #eef0f4;
+  --s-proposed: #6b5bd6; --s-ready: #1f8f4e; --s-in-progress: #c27a00; --s-in-review: #2f63d8;
+  --s-merged: #5d6b7c; --s-ignored: #9aa3af; --s-paused: #8a6d3b; --on-warn: #1d2129;
+  --out-bg: #fdecec; --out-fg: #6e1717; --out-line: #d94a4a;
+  --diff-del: #fbe1e1; --diff-add: #dcf3e3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c; --panel: #1b1f26; --fg: #dde2ea; --muted: #8b95a6; --line: #2b313b; --hover: #222a35;
+    --accent: #7fa6ff; --code: #262c36;
+    --s-proposed: #a497ff; --s-ready: #4cc483; --s-in-progress: #f0a530; --s-in-review: #7fa6ff;
+    --s-merged: #8b95a6; --s-ignored: #6b7480; --s-paused: #c9a66b; --on-warn: #14171c;
+    --out-bg: #3a1c1e; --out-fg: #ffd0d0; --out-line: #c25151;
+    --diff-del: #47201f; --diff-add: #1c3a28;
+  }
+}
+* { box-sizing: border-box; }
+html { color-scheme: light dark; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+[x-cloak] { display: none !important; }
+header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.top { position: sticky; top: 0; z-index: 2; }
+.outages { background: var(--out-bg); color: var(--out-fg); border-bottom: 2px solid var(--out-line); }
+.outage { display: flex; gap: 10px; align-items: flex-start; padding: 8px 16px; }
+.outage + .outage { border-top: 1px solid var(--out-line); }
+.outage-ico { font-size: 16px; line-height: 1.2; }
+.outage-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.outage-body .md, .outage-body .md p { display: inline; margin: 0; }
+.outage-meta { font-size: 12px; opacity: .8; }
+.outage button { border-color: var(--out-line); background: transparent; color: inherit; white-space: nowrap; }
+.outage-cmd { max-width: 720px; }
+.outage-cmd span { width: auto; color: inherit; }
+.outage button:hover { background: var(--out-line); color: var(--out-bg); }
+header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+header .meta { color: var(--muted); }
+header .slots { color: var(--muted); }
+header .slots.full { color: var(--fg); font-weight: 600; }
+header input[type=search] { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); width: 220px; }
+button { font: inherit; padding: 3px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); cursor: pointer; }
+button:hover { background: var(--hover); }
+label { color: var(--muted); cursor: pointer; user-select: none; }
+.error { margin: 16px; padding: 10px 12px; border: 1px solid var(--s-in-progress); border-radius: 4px; }
+main { padding: 0 16px 24px; overflow-x: auto; }
+.tabs { display: flex; gap: 4px; margin-top: 12px; border-bottom: 1px solid var(--line); }
+.tabs [role=tab] { border-bottom: 0; border-radius: 4px 4px 0 0; color: var(--muted); }
+.tabs [role=tab][aria-selected=true] { color: var(--fg); font-weight: 600; box-shadow: inset 0 -2px var(--fg); }
+table { width: 100%; border-collapse: collapse; background: var(--panel); margin-top: 12px; border: 1px solid var(--line); }
+th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--hover); }
+tbody tr.closed { opacity: .6; }
+.c-state { width: 112px; } .c-ico { width: 44px; text-align: center; white-space: nowrap; }
+td.c-ico { font-size: 16px; }
+.c-pr { width: 70px; white-space: nowrap; } .c-at { width: 92px; color: var(--muted); white-space: nowrap; }
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: pre-line; }
+.muted { color: var(--muted); }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
+.badge.inv { margin-top: 3px; color: var(--muted); font-weight: 500; }
+.badge.guest { color: var(--s-paused); }
+.st-proposed { color: var(--s-proposed); } .st-ready { color: var(--s-ready); } .st-in-progress { color: var(--s-in-progress); }
+.st-in-review { color: var(--s-in-review); } .st-merged { color: var(--s-merged); } .st-ignored { color: var(--s-ignored); } .st-paused { color: var(--s-paused); }
+a { color: var(--accent); }
+.empty { padding: 24px; text-align: center; color: var(--muted); }
+.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; justify-content: center; align-items: flex-start; padding: 32px 16px; overflow: auto; z-index: 5; }
+.modal { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; width: min(960px, 100%); padding: 16px 20px 20px; position: relative; }
+.modal h2 { font-size: 15px; margin: 0 28px 6px 0; font-family: ui-monospace, monospace; font-weight: 600; word-break: break-word; }
+.modal .close { position: absolute; top: 10px; right: 10px; }
+.modal .line { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; color: var(--muted); margin-bottom: 10px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 4px; }
+@media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } .c-at { display: none; } }
+.box { border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; white-space: pre-line; }
+section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 4px; }
+.md { overflow-wrap: anywhere; }
+.md p { margin: 0 0 6px; } .md ul, .md ol { margin: 0 0 6px; padding-left: 20px; } .md ul { list-style: disc; } .md ul ul { list-style: circle; } .md ol { list-style: decimal; } .md h4 { margin: 8px 0 4px; font-size: 13px; }
+.md code { background: var(--code); padding: 0 3px; border-radius: 3px; font: 12px ui-monospace, monospace; }
+.md pre { background: var(--code); padding: 8px; border-radius: 4px; overflow: auto; } .md pre code { padding: 0; }
+.events { list-style: none; margin: 0; padding: 0; }
+.events > li { border-left: 2px solid var(--line); padding: 2px 0 8px 12px; margin-left: 8px; }
+.events .ev-head { display: flex; gap: 6px; align-items: baseline; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.ev-toggle { flex: 1; min-width: 0; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-toggle:hover { background: none; color: var(--fg); }
+.ev-toggle .ev-first { color: var(--fg); margin-left: 4px; }
+.ev-detail { border-top: 1px dashed var(--line); margin-top: 4px; padding-top: 4px; }
+.diff + .diff { margin-top: 6px; }
+.diff-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.diff-lines { margin: 2px 0; padding: 4px 6px; background: var(--code); border-radius: 4px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-lines > span { display: block; min-height: 1.3em; }
+.diff-lines .d-del { background: var(--diff-del); }
+.diff-lines .d-add { background: var(--diff-add); }
+.diff-lines .d-fold { color: var(--muted); font-style: italic; }
+.hist-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.hist-filter { display: inline-flex; gap: 4px; }
+.hist-filter button { padding: 0 8px; font-size: 12px; }
+.hist-filter button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.cmd { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.cmd input { flex: 1; font: 12px ui-monospace, monospace; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.cmd span { width: 70px; color: var(--muted); }
+button:disabled { opacity: .5; pointer-events: none; }
+.mode { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid currentColor; }
+.mode { color: var(--s-in-progress); }
+.c-act { width: 1%; white-space: nowrap; text-align: right; cursor: default; }
+.row-acts { display: inline-flex; gap: 3px; }
+.row-acts button { padding: 0 5px; line-height: 20px; }
+.epic-row .row-acts { margin-left: auto; }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.acts .sep { margin-left: 12px; }
+.ev-edit { flex: none; padding: 0 5px; font-size: 11px; }
+.ev-editor .acts { margin: 4px 0 0; }
+textarea { width: 100%; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); resize: vertical; }
+.modal.small { width: min(620px, 100%); }
+.overlay.pop { z-index: 6; }
+.reasons { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.act-error { color: var(--s-in-progress); margin-top: 6px; white-space: pre-line; }
+.zone { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; margin: 12px 16px 0; align-items: start; }
+.zone.calm { grid-template-columns: minmax(160px, 1fr) 4fr; }
+@media (max-width: 900px) { .zone, .zone.calm { grid-template-columns: 1fr; } }
+.feed { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.decisions { background: var(--panel); border: 2px solid var(--accent); border-radius: 6px; min-width: 0; }
+.zone.calm .decisions { border: 1px dashed var(--line); background: transparent; color: var(--muted); }
+.q-none { padding: 0 10px 8px; }
+.q { position: relative; padding: 8px 10px; border-top: 1px solid var(--line); }
+.decisions .feed-head { border-bottom: 0; }
+.decisions-task .q { border: 1px solid var(--line); border-radius: 4px; margin-bottom: 6px; }
+.q-line { display: flex; gap: 8px; align-items: baseline; }
+.q-ico { flex: none; width: 2.4em; text-align: center; white-space: nowrap; }
+.q-text { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; white-space: normal; color: var(--fg); text-decoration: none; text-align: left; }
+button.q-text { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; cursor: pointer; }
+a.q-text:hover, button.q-text:hover { text-decoration: underline; color: var(--accent); background: none; }
+.q-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0 calc(2.4em + 8px); align-items: center; }
+.q-opt { --qc: var(--accent); color: var(--qc); border-color: var(--qc); }
+.q-c1 { --qc: var(--s-ready); } .q-c2 { --qc: var(--s-proposed); } .q-free { --qc: var(--muted); }
+.q-opt.rec { background: var(--qc); color: var(--panel); font-weight: 600; }
+.q-opt.rec:hover { background: var(--qc); filter: brightness(1.12); }
+.q-x { color: var(--muted); }
+.q-pop { position: absolute; z-index: 3; right: 10px; top: 100%; width: min(420px, calc(100% - 20px)); padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); }
+.q-pop .acts { margin: 6px 0 0; }
+.q-modal-acts { margin: 0 0 10px; }
+.zone-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.todos { background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; min-width: 0; }
+.todos .feed-head { border-bottom: 0; }
+.todo-row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
+.todo-title { flex: 1 1 180px; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo-to, .todo-task { max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.todo-task { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+button.todo-task:hover { text-decoration: underline; background: none; }
+.todo-age { white-space: nowrap; }
+.todo-body { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; margin-bottom: 10px; }
+.todo-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px ui-monospace, monospace; }
+.todo-block { position: relative; }
+.todo-block > button { position: absolute; top: 4px; right: 4px; padding: 0 8px; font-size: 12px; }
+.todo-result label { display: block; color: var(--muted); margin-bottom: 4px; }
+.todo-drop input { flex: 1; min-width: 160px; font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.feed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.feed-list { list-style: none; margin: 0; padding: 0; }
+.collect-list { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+.collect-list li { padding: 4px 10px; }
+.feed-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+@media (max-width: 520px) { .feed-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.feed-card { min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+.feed-card .card-label { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feed-card .card-line { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+.feed-card strong { font-size: 22px; line-height: 1.1; }
+.feed-card .card-sub { color: var(--muted); font-size: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 2px; }
+.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; flex: none; }
+.bars.small { height: 14px; gap: 1px; align-self: center; }
+.bar { width: 4px; background: var(--muted); opacity: .45; border-radius: 1px 1px 0 0; }
+.bars.small .bar { width: 3px; }
+.bar.today { background: var(--accent); opacity: 1; }
+.feed-list li { padding: 4px 10px; border-top: 1px solid var(--line); }
+.feed-list li:first-child { border-top: 0; }
+.feed-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.feed-ico { width: 1.6em; text-align: center; flex: none; }
+.feed-name { flex: none; width: 8em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-today { flex: none; width: 4.6em; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.feed-since { flex: 0 1 auto; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feed-silent { flex: none; color: var(--muted); cursor: help; }
+.feed-sum.none { color: var(--muted); font-style: italic; }
+.feed-at { flex: none; color: var(--muted); font-size: 12px; }
+.feed-sum { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); text-decoration: none; text-align: left; }
+a.feed-sum:hover, button.feed-sum:hover { text-decoration: underline; color: var(--accent); }
+button.feed-sum { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
+.feed-list .cmd { margin: 4px 0 2px 2.2em; }
+.feed-list .cmd span { width: auto; }
+.spacer { flex: 1; }
+.pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; white-space: nowrap; background: var(--code); color: var(--muted); }
+.pill.warn { color: var(--on-warn); background: var(--s-in-progress); }
+.pill.run { color: var(--s-in-review); }
+.pill.fail { color: var(--out-fg); background: var(--out-bg); border: 1px solid var(--out-line); }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 24px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); text-decoration: none; font-size: 15px; cursor: pointer; }
+.icon-btn:hover { background: var(--hover); }
+header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.metrics { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline; margin: 12px 0 0; font-size: 12px; }
+.metrics-title { font-weight: 600; }
+.results-title { margin: 16px 0 4px; font-size: 13px; }
+.pass-list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.pass-list li { padding: 4px 10px; border-top: 1px solid var(--line); }
+.pass-list li:first-child { border-top: 0; }
+.pass-list .feed-sum { flex: 1; }
+.week-agents .feed-name { display: inline-block; vertical-align: bottom; width: auto; max-width: 14em; }
+.metric { display: inline-flex; gap: 5px; align-items: baseline; padding: 3px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.metric strong { font-size: 14px; }
+.epics { margin: 12px 16px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.epic-row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 6px 10px; border-top: 1px solid var(--line); cursor: pointer; }
+.epic-row:hover { background: var(--hover); }
+.epic-ico { font-size: 16px; width: 1.6em; text-align: center; flex: none; }
+.epic-title { font-weight: 600; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.epic-status { flex: 1 1 240px; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epic-counts { display: flex; flex-wrap: wrap; gap: 4px; }
+.kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(170px, 1fr); gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-color: var(--muted) var(--bg); }
+.kb-col { min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 6px; }
+.kb-col h4 { display: flex; gap: 6px; align-items: baseline; margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+.kb-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.kb-card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px; cursor: pointer; }
+.kb-card:hover { background: var(--hover); }
+.kb-title { display: block; width: 100%; border: 0; background: none; padding: 0; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
+.kb-title:hover { background: none; color: var(--accent); text-decoration: underline; }
+.kb-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 4px 0; }
+.kb-meta .verdict { margin: 0; font-size: 18px; }
+.kb-card .row-acts { flex-wrap: wrap; }
+.kb-rest summary { cursor: pointer; color: var(--muted); margin: 8px 0 4px; }
+.kb-rest .kb-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.verdict { margin: 0 4px; font-size: 22px; line-height: 1; vertical-align: middle; cursor: help; }
+.verdict .stale { font-size: 10px; color: var(--muted); margin-left: 1px; }
+.md .thumb, .q-imgs .thumb { display: inline-block; margin: 2px 4px 2px 0; vertical-align: top; }
+.md .thumb img, .q-imgs .thumb img { max-width: 220px; max-height: 140px; border: 1px solid var(--line); border-radius: 4px; background: var(--code); }
+.q-imgs { margin: 4px 0 0 calc(2.4em + 8px); }
+.timeline { display: grid; gap: 12px; }
+.timeline > section { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.wake-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 5px 10px; border-top: 1px solid var(--line); }
+.wake-row .wake-at { color: var(--muted); font-variant-numeric: tabular-nums; }
+.wake-row .wake-kind { font-family: ui-monospace, monospace; font-size: 12px; }
+.wake-row a.wake-task { color: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.wake-row .row-acts { margin-left: auto; }
+.wake-hold { color: var(--s-in-progress); }
+.sched-off td { color: var(--muted); }
+.sched-result { font-family: ui-monospace, monospace; font-size: 12px; }
+.sched-result[data-result=failed] { color: var(--out-line); font-weight: 600; }
+.sched-result[data-result=skipped], .sched-result[data-result=kept] { color: var(--s-in-progress); }
+.sched-switch { white-space: nowrap; color: var(--fg); }
+.sched-form { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); }
+.sched-fields { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; }
+.sched-fields input[type=text], .sched-fields input[type=datetime-local], .sched-fields select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.sched-form .act-error { padding: 0 10px 8px; }
+.wake-reason { color: var(--out-fg); overflow-wrap: anywhere; }
+.tick-late { color: var(--out-fg); background: var(--out-bg); border: 1px solid var(--out-line); border-radius: 6px; padding: 1px 8px; }
+.timeline .feed-head { overflow-wrap: anywhere; }
+.toast.flash { bottom: 64px; cursor: default; }
+.toast { position: fixed; right: 16px; bottom: 16px; z-index: 10; max-width: min(420px, calc(100% - 32px)); padding: 8px 12px; border: 1px solid var(--s-in-progress); border-radius: 6px; background: var(--panel); box-shadow: 0 4px 16px rgba(0, 0, 0, .2); cursor: pointer; }
+.signals tbody tr { cursor: default; }
+.signals tbody + tbody { border-top: 1px solid var(--line); }
+.results tbody tr { cursor: default; }
+.results td, .results th { white-space: nowrap; }
+.results td [data-reasons] { white-space: normal; font-size: 12px; }
+.results-rule { margin: 12px 0 0; }
+.sig-scope { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 0; }
+.results-wrap { overflow-x: auto; }
+.sig-family { background: var(--bg); }
+.sig-row.member td:nth-child(3) { padding-left: 24px; }
+.sig-title { overflow-wrap: anywhere; }
+.sig-key { font: 11px ui-monospace, monospace; overflow-wrap: anywhere; }
+.sig-note { margin-top: 3px; }
+.sig-note-line { display: block; max-width: 100%; border: 0; background: none; padding: 0; text-align: left; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sig-note-line:hover { background: none; color: var(--accent); }
+.sig-note-full { margin: 4px 0; padding: 6px 8px; border-left: 3px solid var(--line); background: var(--bg); }
+.sig-note-old { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.memory tbody tr { cursor: default; }
+.memory .c-key { width: 180px; }
+.memory .c-mark { width: 110px; white-space: nowrap; }
+.mem-expires { display: flex; gap: 6px; align-items: center; margin: 4px 0 0; }
+.mem-expires input { font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.fam-toggle { border: 0; background: none; padding: 0; text-align: left; }
+.fam-toggle code { font: 12px ui-monospace, monospace; background: var(--code); padding: 0 3px; border-radius: 3px; overflow-wrap: anywhere; }
+.c-seen { width: 96px; white-space: nowrap; color: var(--muted); }
+.c-str { width: 64px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.signals tbody.focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sig-pages { display: inline-flex; gap: 6px; align-items: center; }
+.sig-scope select { font: inherit; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.strongest { margin: 16px 0 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+/* One grid for every row of the zone: strength, agent, title (about 40 %), days, state, annotation. */
+.strong-row { display: grid; grid-template-columns: 2.4em 1.6em minmax(0, 4fr) 3.4em 6.5em minmax(0, 6fr) 5.6em; gap: 0 10px; align-items: center; }
+.strong-row .strong-act { justify-self: end; }
+.strong-row .strong-act button { padding: 0 5px; line-height: 20px; width: 5.6em; }
+.strong-row > span { min-width: 0; }
+.strong-row .strong-n { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.strong-row .strong-title { font-weight: 600; }
+.strong-row .strong-title, .strong-row .strong-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strong-row .strong-note { color: var(--muted); }
+.strong-row .strong-state { justify-self: start; }
+@media (max-width: 700px) {
+  .strong-row { grid-template-columns: 2.4em 1.6em minmax(0, 1fr) 3.4em 6.5em 5.6em; }
+  .strong-row .strong-note { display: none; }
+}
+.strong-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.modal-tabs { display: flex; gap: 4px; margin: 16px 0 0; border-bottom: 1px solid var(--line); }
+.modal-tabs button { border-radius: 4px 4px 0 0; border-bottom: 0; }
+.modal-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.c-strip { width: 160px; }
+.strip { display: inline-flex; gap: 2px; vertical-align: middle; }
+.strip span { width: 8px; height: 14px; border-radius: 2px; background: var(--line); }
+.strip span.on { background: var(--accent); }
+.sg-due { color: var(--s-in-progress); } .sg-weak { color: var(--muted); } .sg-backlog { color: var(--s-paused); } .sg-task { color: var(--s-in-review); } .sg-muted { color: var(--s-ignored); }
+@media (max-width: 700px) { .c-strip { display: none; } }
+.form-grid { display: grid; grid-template-columns: 140px 1fr; gap: 8px 10px; align-items: center; margin: 8px 0; }
+.form-grid input, .form-grid select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); width: 100%; }
+.form-grid .form-top { align-self: start; padding-top: 4px; }
+@media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; gap: 4px; } }
+</style>
+<script src="app.js"></script>
+<script defer src="vendor/alpine.js"></script>
+</head>
+<body x-data="board()">
+<div class="top">
+<section class="outages" role="alert" x-show="outages.length" x-cloak>
+  <template x-for="o in outages" :key="o.id">
+    <div class="outage" :data-outage="o.tool">
+      <span class="outage-ico">⚠</span>
+      <div class="outage-body">
+        <div><strong x-text="o.tool"></strong> outage: <span x-text="o.problem"></span></div>
+        <div><strong>To do:</strong> <span class="md" x-html="fmt(o.action)"></span></div>
+        <div class="outage-meta" x-text="outageMeta(o)" :title="'Since ' + date(o.first_seen) + ' · last report ' + date(o.last_seen)"></div>
+        <div class="cmd outage-cmd" x-show="outageCommand(o)">
+          <span>Explanation</span>
+          <input type="text" readonly :value="outageCommand(o)" @focus="$event.target.select()">
+          <button type="button" @click="copy(outageCommand(o), $event)" x-text="copied === outageCommand(o) ? 'Copied' : 'Copy'"></button>
+        </div>
+        <div class="cmd outage-cmd" data-outage-login x-show="o.command">
+          <span>Log in</span>
+          <input type="text" readonly :value="o.command || ''" @focus="$event.target.select()">
+          <button type="button" @click="copy(o.command, $event)" x-text="copied === o.command ? 'Copied' : 'Copy'"
+                  title="Run this command in a terminal. The next tick checks the login and lifts the outage."></button>
+        </div>
+      </div>
+      <button type="button" data-act="explain-outage" @click="explainOutage(o)" :disabled="busy"
+              title="Opens an agent session that explains the outage and the fix step by step. Resume it later with the command shown.">💬 Explain</button>
+      <button type="button" data-act="resolve-outage" @click="resolveOutage(o)" :disabled="busy"
+              title="The outage is fixed: removes the banner. An agent that sees it again reports it again.">✓ Fixed</button>
+    </div>
+  </template>
+  <div class="outage" x-show="outageError" x-text="outageError"></div>
+</section>
+<header>
+  <h1>🧠 Crew Signal Board</h1>
+  <span class="meta" x-show="loadedAt" x-cloak>
+    <span x-text="visible.length"></span> task(s)<template x-if="selected"><span> · <span x-text="AGENTS[selected].name"></span></span></template>
+  </span>
+  <template x-if="slots && slots.max != null">
+    <span class="slots" data-slots :data-slots-full="slots.free === 0 ? 'full' : null" :class="{ full: slots.free === 0 }"
+          :title="slots.open + ' open PRs of the PR watch and ' + slots.starting + ' pawns without a PR yet, limit open_prs_max ' + slots.max + (slots.free === 0 ? ': no free slot, the arbiter launches no pawn on a simple task' : '')"><span x-show="slots.free === 0" aria-hidden="true">⛔ </span><span x-text="slots.used + ' / ' + slots.max + ' PR slots'"></span></span>
+  </template>
+  <span class="mode" x-show="offline" x-cloak :title="offline">○ Server unreachable</span>
+  <span class="spacer"></span>
+  <select x-model="selected" @change="saveAgent()" aria-label="Agent" data-filter="agent">
+    <option value="">All agents</option>
+    <template x-for="k in Object.keys(AGENTS)" :key="k">
+      <option :value="k" :selected="selected === k" x-text="AGENTS[k].icon + ' ' + AGENTS[k].name"></option>
+    </template>
+  </select>
+  <input type="search" placeholder="Filter…" x-model="query" aria-label="Filter">
+  <button type="button" class="icon-btn" data-act="notify" x-show="notifyState === 'default'" @click="askNotify()"
+          title="Notify each new decision to make and each new outage (while a board tab is open)">🔔</button>
+  <button type="button" data-act="new-epic" @click="newEpic()" title="A project of several PRs, run by a skipper">＋ New epic</button>
+  <button type="button" data-act="new-task" @click="newTask()" :title="'A PR or a topic that you hand to the board: ' + arbiterName + ' completes the task'">＋ New task</button>
+</header>
+</div>
+
+<div class="zone" x-show="loadedAt" x-cloak :class="{ calm: !questions.length && !todos.length }">
+<div class="zone-main">
+<section class="decisions" aria-label="Decisions to make">
+  <div class="feed-head">
+    <strong>Decisions to make</strong>
+    <span class="pill warn" x-show="questions.length" x-text="questions.length"></span>
+  </div>
+  <div class="act-error" x-show="questionError" x-text="questionError" style="padding: 0 10px"></div>
+  <template x-for="q in questions" :key="q.id">
+  <div class="q" :data-question="q.id">
+    <div class="q-line">
+      <span class="q-ico" x-text="agentMeta(q.author).icon" :title="agentMeta(q.author).name"></span>
+      <template x-if="q.task_id">
+        <button type="button" class="q-text" data-act="question-open" @click="open(q.task_id)" x-text="q.question" :title="questionTitle(q)"></button>
+      </template>
+      <template x-if="!q.task_id && safeUrl(q.ref)">
+        <a class="q-text" data-act="question-open" :href="safeUrl(q.ref)" target="_blank" rel="noopener noreferrer" x-text="q.question" :title="questionTitle(q)"></a>
+      </template>
+    </div>
+    <template x-if="images(q.question).length">
+      <div class="q-imgs"><template x-for="src in images(q.question)" :key="src">
+        <a class="thumb" :href="src" target="_blank" rel="noopener noreferrer"><img :src="src" alt="image" loading="lazy"></a>
+      </template></div>
+    </template>
+    <div class="q-acts">
+      <template x-for="(o, i) in q.options" :key="i">
+        <button type="button" class="q-opt" :class="'q-c' + i + (q.recommended === i + 1 ? ' rec' : '')" :data-option="i + 1"
+                @click="answer(q, { option: i + 1 })" :disabled="busy" x-text="o + (q.recommended === i + 1 ? ' (recommended)' : '')"></button>
+      </template>
+      <button type="button" class="q-opt q-free" data-act="question-free" @click="toggleFree(q, 'c')" :disabled="busy" title="Detailed free answer">…</button>
+      <template x-if="q.detail">
+        <button type="button" data-act="question-details" @click="openQuestion(q)" title="Open the context of the question, its options and the free answer">Details</button>
+      </template>
+      <template x-if="q.todo_id && todo(q.todo_id)">
+        <button type="button" data-act="question-todo" @click="openTodo(q.todo_id)" :title="todo(q.todo_id).title">📨 Open the to-do</button>
+      </template>
+    </div>
+    <template x-if="freeKey === 'c' + q.id">
+      <div class="q-pop" data-send-scope>
+        <textarea x-model="freeText" rows="4" placeholder="Detailed answer… Ctrl+Enter sends; paste or drop an image." x-init="$nextTick(() => $el.focus())"></textarea>
+        <div class="acts">
+          <button type="button" data-act="question-send" data-send @click="answer(q, { text: freeText })" :disabled="busy || !freeText.trim()">Answer</button>
+          <button type="button" @click="freeKey = null">Cancel</button>
+        </div>
+      </div>
+    </template>
+  </div>
+  </template>
+  <div class="q-none" x-show="!questions.length">Nothing to decide.</div>
+</section>
+<section class="todos" aria-label="To do" x-show="todos.length" data-todos>
+  <div class="feed-head">
+    <strong>To do</strong>
+    <span class="pill warn" x-text="todos.length"></span>
+    <span class="muted">Actions that only you can do: a text to send, a command to run.</span>
+  </div>
+  <div class="act-error" x-show="todoError && todoId === null" x-text="todoError" style="padding: 0 10px"></div>
+  <template x-for="t in todos" :key="t.id">
+    <div class="todo-row" :data-todo="t.id" :title="todoTitle(t)">
+      <span class="q-ico" x-text="todoIcon(t)"></span>
+      <span class="todo-title" x-text="t.title"></span>
+      <template x-if="t.target"><span class="todo-to muted" x-text="'→ ' + t.target"></span></template>
+      <template x-if="t.task_id">
+        <button type="button" class="todo-task" data-act="todo-task" @click="open(t.task_id)" x-text="todoTaskLabel(t)" :title="'Open the task: ' + todoTaskLabel(t)"></button>
+      </template>
+      <template x-if="!t.task_id && safeUrl(t.ref)">
+        <a class="todo-task" :href="safeUrl(t.ref)" target="_blank" rel="noopener noreferrer" x-text="t.ref"></a>
+      </template>
+      <template x-if="!t.task_id && !t.ref"><span class="todo-task muted" data-todo-alone>no task</span></template>
+      <span class="todo-age muted" x-text="ago(t.created_at)" :title="date(t.created_at)"></span>
+      <button type="button" data-act="todo-open" @click="openTodo(t.id)">Open</button>
+      <template x-if="!t.wants_result">
+        <button type="button" data-act="todo-done" @click="todoDoneConfirm(t)" :disabled="busy" :data-armed="armed('todo:' + t.id) ? '' : null" :title="armed('todo:' + t.id) ? 'Click again within 3 seconds to mark it done' : 'Mark it done: it leaves the list'" x-text="armed('todo:' + t.id) ? 'Confirm?' : '✓ Done'">✓ Done</button>
+      </template>
+    </div>
+  </template>
+</section>
+</div>
+<section class="feed" aria-label="Activity feed">
+  <div class="feed-head">
+    <strong>Activity feed</strong>
+    <span class="muted" x-show="selected" x-text="selected ? '· ' + AGENTS[selected].name : ''"></span>
+    <span class="spacer"></span>
+    <span class="muted" x-show="launchers.length">Launch:</span>
+    <template x-for="l in launchers" :key="l.id">
+      <button type="button" class="icon-btn" :data-act="l.admiral ? 'run-admiral' : l.epic ? 'run-skipper' : 'run-agent'" :data-agent="l.key" :data-epic="l.epic" @click="launchAgent(l)"
+              :disabled="busy || l.locked" :title="l.title" x-text="l.locked ? '🔒' : l.icon"></button>
+    </template>
+  </div>
+  <div class="act-error" x-show="feedError" x-text="feedError" style="padding: 0 10px"></div>
+  <div class="feed-cards" x-show="feedCards.length" aria-label="Metrics">
+    <template x-for="m in feedCards" :key="m.key">
+      <div class="feed-card" :data-metric="m.key" :title="m.title">
+        <span class="card-label" x-text="m.label"></span>
+        <div class="card-line">
+          <strong x-text="m.value"></strong>
+          <template x-if="m.bars.length">
+            <span class="bars" aria-hidden="true">
+              <template x-for="b in m.bars" :key="b.key">
+                <span class="bar" :class="{ today: b.today }" :style="{ height: b.pct + '%' }" :title="b.title"></span>
+              </template>
+            </span>
+          </template>
+          <template x-if="m.sub"><span class="card-sub" data-sub x-text="m.sub"></span></template>
+        </div>
+      </div>
+    </template>
+  </div>
+  <ul class="collect-list" x-show="failedCollects.length" aria-label="Failed collects">
+    <template x-for="c in failedCollects" :key="c.source">
+      <li :data-collect="c.source">
+        <div class="feed-row">
+          <span class="feed-ico" title="Collect (csb collect)">🤖</span>
+          <span class="feed-name" x-text="c.source" :title="c.source"></span>
+          <span class="feed-at" x-text="when(c.at)" :title="'Last collect: ' + date(c.at) + ' · ' + ago(c.at)"></span>
+          <span class="pill fail" data-collect-failed>failed</span>
+          <span class="feed-sum" x-text="collectLine(c)" :title="collectLine(c)"></span>
+        </div>
+      </li>
+    </template>
+  </ul>
+  <ul class="feed-list">
+    <template x-for="e in feedRows" :key="e.key">
+      <li :data-agent="e.agent">
+        <div class="feed-row">
+          <span class="feed-ico" x-text="e.icon" :title="e.title"></span>
+          <span class="feed-name" x-text="e.name" :title="e.title"></span>
+          <span class="feed-at" x-text="when(e.at)" :title="'Last pass: ' + date(e.at) + ' · ' + ago(e.at)"></span>
+          <span class="bars small" data-bars aria-hidden="true">
+            <template x-for="b in e.bars" :key="b.key">
+              <span class="bar" :class="{ today: b.today }" :style="{ height: b.pct + '%' }" :title="b.title"></span>
+            </template>
+          </span>
+          <span class="feed-today" data-today x-text="e.today + ' today'" title="Passes of this agent today"></span>
+          <span class="pill fail" data-failed x-show="e.failed" :title="e.last.summary">failed</span>
+          <span class="feed-silent" data-silent x-show="e.silent" title="no pass published">○</span>
+          <span class="pill run" x-show="e.running">running</span>
+          <template x-if="e.link">
+            <a class="feed-sum" :href="e.link" x-text="e.summary" :title="[e.summary, e.work.detail, 'Open the session in the Claude app'].filter(Boolean).join('\n')"></a>
+          </template>
+          <template x-if="!e.link && e.cmd">
+            <button type="button" class="feed-sum" @click="toggleCmd(e.key)" x-text="e.summary" :title="[e.summary, 'Show the command that resumes the session'].filter(Boolean).join('\n')"></button>
+          </template>
+          <template x-if="!e.link && !e.cmd">
+            <span class="feed-sum" :class="{ none: !e.work }" x-text="e.summary" :title="e.summary"></span>
+          </template>
+          <span class="feed-since" data-since x-show="e.since" x-text="e.since" :title="e.work ? 'Last pass with work: ' + date(e.work.at) : ''"></span>
+        </div>
+        <template x-if="e.cmd && openCmd === e.key">
+          <div class="cmd">
+            <span>Resume</span>
+            <input type="text" readonly :value="e.cmd" @focus="$event.target.select()">
+            <button type="button" @click="copy(e.cmd, $event)" x-text="copied === e.cmd ? 'Copied' : 'Copy'"></button>
+          </div>
+        </template>
+      </li>
+    </template>
+  </ul>
+  <div class="empty" x-show="!feedRows.length">No pass in the last 7 days.</div>
+</section>
+</div>
+
+<template x-for="z in epicZones" :key="z.key">
+<section class="epics" :aria-label="z.aria" :data-zone="z.key" x-show="loadedAt && z.rows.length" x-cloak>
+  <div class="feed-head"><strong x-text="z.label"></strong><span class="pill" data-zone-count x-text="z.rows.length"></span></div>
+  <template x-for="x in z.rows" :key="x.task.id">
+    <div class="epic-row" :data-epic="x.task.id" @click="open(x.task.id)" :title="x.task.title">
+      <span class="epic-ico" x-text="epicIcon(x.task)"></span>
+      <span class="epic-title" x-text="x.task.title"></span>
+      <span class="epic-status" x-text="x.task.status || '—'"></span>
+      <span class="epic-counts">
+        <template x-for="c in x.counts" :key="c.state">
+          <span class="badge" :class="'st-' + c.state" :data-count="c.state" x-text="c.n + ' ' + c.label"></span>
+        </template>
+        <span class="pill" x-show="!x.counts.length">no subtask</span>
+        <span class="pill" data-prs x-show="x.prs" x-text="x.prs + ' open PR' + (x.prs > 1 ? 's' : '')"></span>
+        <span class="pill warn" x-show="x.questions" x-text="x.questions + ' question' + (x.questions > 1 ? 's' : '')"></span>
+        <span class="pill warn" data-todo-count x-show="x.todos" x-text="'📨 ' + x.todos + ' to-do' + (x.todos > 1 ? 's' : '')"></span>
+        <span class="pill warn" data-closing x-show="x.task.closing_at" :title="'The operator asked to close the epic on ' + date(x.task.closing_at) + ': its skipper ends its closing work'"
+              x-text="'🏁 closing since ' + date(x.task.closing_at)"></span>
+      </span>
+      <span class="row-acts" data-row-acts role="group" :aria-label="'Actions for epic ' + x.task.id" @click.stop>
+        <template x-for="a in actions(x.task)" :key="a.act">
+          <span :title="a.title"><button type="button" :data-act="a.act" :data-queued="a.queued ? '' : null" @click="a.run('')" :disabled="busy || a.disabled" :aria-label="a.label" x-text="a.icon"></button></span>
+        </template>
+      </span>
+    </div>
+  </template>
+</section>
+</template>
+
+<div class="error" x-show="error" x-cloak x-text="error"></div>
+
+<main x-show="loadedAt" x-cloak>
+  <div class="act-error" x-show="actionError && !current" x-text="actionError"></div>
+  <div class="tabs" role="tablist" aria-label="Tasks"
+       @keydown.arrow-left.prevent="moveTab(-1)" @keydown.arrow-right.prevent="moveTab(1)"
+       @keydown.home.prevent="setTab('open', true)" @keydown.end.prevent="setTab('schedules', true)">
+    <button type="button" role="tab" id="tab-open" aria-controls="tasks-panel" :aria-selected="String(tab === 'open')"
+            :tabindex="tab === 'open' ? 0 : -1" @click="setTab('open')">Open (<span x-text="tabTasks('open').length"></span>)</button>
+    <button type="button" role="tab" id="tab-closed" aria-controls="tasks-panel" :aria-selected="String(tab === 'closed')"
+            :tabindex="tab === 'closed' ? 0 : -1" @click="setTab('closed')">Closed (<span x-text="tabTasks('closed').length"></span>)</button>
+    <button type="button" role="tab" id="tab-paused" aria-controls="tasks-panel" :aria-selected="String(tab === 'paused')"
+            :tabindex="tab === 'paused' ? 0 : -1" @click="setTab('paused')"
+            :title="'Paused tasks and epics: no agent touches them, ' + arbiterName + ' proposes to resume them when their signal comes back'">Paused (<span x-text="tabTasks('paused').length"></span>)</button>
+    <button type="button" role="tab" id="tab-signals" aria-controls="signals-panel" :aria-selected="String(tab === 'signals')"
+            :tabindex="tab === 'signals' ? 0 : -1" @click="setTab('signals')"
+            title="What the agents saw in the last 14 days: a signal seen on enough days becomes due">Signals (<span x-text="signalCount"></span>)</button>
+    <button type="button" role="tab" id="tab-results" aria-controls="results-panel" :aria-selected="String(tab === 'results')"
+            :tabindex="tab === 'results' ? 0 : -1" @click="setTab('results')"
+            title="What each agent proposes, what goes through, and the effect checked after the merge">Results</button>
+    <button type="button" role="tab" id="tab-memory" aria-controls="memory-panel" :aria-selected="String(tab === 'memory')"
+            :tabindex="tab === 'memory' ? 0 : -1" @click="setTab('memory')"
+            title="What each agent knows that is tied to no task and no signal: one text per key, stale after 60 days without a write">Memory (<span x-text="memoryRows.length"></span>)</button>
+    <button type="button" role="tab" id="tab-wakes" aria-controls="wakes-panel" :aria-selected="String(tab === 'wakes')"
+            :tabindex="tab === 'wakes' ? 0 : -1" @click="setTab('wakes')"
+            title="The wake events that wait for the tick, and the past ticks that delivered or dropped them">Events (<span x-text="wakes.pending"></span>)</button>
+    <button type="button" role="tab" id="tab-schedules" aria-controls="schedules-panel" :aria-selected="String(tab === 'schedules')"
+            :tabindex="tab === 'schedules' ? 0 : -1" @click="setTab('schedules')"
+            title="When each resident, skipper, collect and job runs: the tick fires each schedule at its time">Schedules</button>
+  </div>
+  <template x-if="tab !== 'signals' && tab !== 'results' && tab !== 'memory' && tab !== 'wakes' && tab !== 'schedules'">
+  <div id="tasks-panel" role="tabpanel" :aria-labelledby="'tab-' + tab">
+  <table>
+    <thead>
+      <tr>
+        <th class="c-state">State</th><th class="c-ico">Agent</th><th class="c-ico">Cx</th>
+        <th>Task</th><th>Status</th><th class="c-pr">PR</th><th class="c-at" x-text="tab === 'paused' ? 'Paused since' : 'Updated'"></th><th class="c-act">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <template x-for="t in visible" :key="t.id">
+        <tr :class="{ closed: t.state === 'merged' || t.state === 'ignored' }" :data-id="t.id" :title="t.title" @click="open(t.id)">
+          <td class="c-state">
+            <span class="badge" :class="'st-' + t.state" x-text="STATES[t.state].label"></span>
+            <template x-if="t.investigation"><div><span class="badge inv">🔎 investigation</span></div></template>
+            <template x-if="repoOf(t)"><div><span class="badge inv" data-repo :data-guest="repoOf(t).guest ? '' : null" :class="{ guest: repoOf(t).guest }" :title="repoOf(t).title" x-text="repoOf(t).label"></span></div></template>
+            <template x-if="lockOf(t)"><div><span class="badge inv" data-lock x-text="lockLabel(lockOf(t))" :title="lockTitle(lockOf(t))"></span></div></template>
+            <template x-if="taskTodos(t).length"><div><span class="pill warn" data-todo-count :title="taskTodos(t).map((x) => x.title).join('\n')" x-text="'📨 ' + taskTodos(t).length"></span></div></template>
+          </td>
+          <td class="c-ico" :title="agent(t).name" x-text="agent(t).icon"></td>
+          <td class="c-ico" :title="cxTitle(t)" x-text="cxIcon(t)"></td>
+          <td><div class="clamp" x-text="t.summary || t.title"></div></td>
+          <td><div class="clamp" x-text="t.status || '—'" :class="{ muted: !t.status }"></div></td>
+          <td class="c-pr">
+            <template x-if="safeUrl(t.pr_url)">
+              <a :href="safeUrl(t.pr_url)" target="_blank" rel="noopener noreferrer" @click.stop x-text="prNumber(t)"></a>
+            </template>
+            <template x-if="reviewOf(t)">
+              <span class="verdict" role="img" :data-verdict="reviewOf(t).state" :data-stale="reviewStale(reviewOf(t)) ? 'stale' : null" :title="reviewTitle(reviewOf(t))" :aria-label="reviewTitle(reviewOf(t))"><span x-text="reviewMark(reviewOf(t))"></span><template x-if="reviewStale(reviewOf(t))"><sup class="stale">stale</sup></template></span>
+            </template>
+          </td>
+          <td class="c-at" :data-paused="tab === 'paused' ? t.paused_at : null"
+              :title="tab === 'paused' ? 'Paused since ' + date(t.paused_at) : date(t.updated_at)"
+              x-text="ago(tab === 'paused' ? t.paused_at : t.updated_at)"></td>
+          <td class="c-act" @click.stop><span class="row-acts" data-row-acts role="group" :aria-label="'Actions for task ' + t.id">
+            <template x-for="a in actions(t)" :key="a.act">
+              <span :title="a.title"><button type="button" :data-act="a.act" :data-queued="a.queued ? '' : null" @click="a.run('')" :disabled="busy || a.disabled" :aria-label="a.label" x-text="a.icon"></button></span>
+            </template>
+          </span></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <div class="empty" x-show="loadedAt && !visible.length">No task to show.</div>
+  <template x-if="tab === 'open' && strongest.length">
+    <section class="strongest" aria-label="Strongest signals" data-strongest>
+      <div class="feed-head"><strong>📡 Strongest signals</strong><span class="pill" data-strongest-count x-text="strongest.length"></span>
+        <span class="muted">Due, and no open task answers them: what the arbiter may pick next.</span></div>
+      <template x-for="s in strongest" :key="s.key">
+        <div class="epic-row strong-row" :data-strong="s.id" :data-kind="s.family ? 'family' : 'signal'" role="button" tabindex="0"
+             @click="focusSignal(s)" @keydown.enter.prevent="focusSignal(s)" :title="'Strength ' + s.strength + ': open it in the Signals tab'">
+          <span class="strong-n" data-strength x-text="s.strength"></span>
+          <span class="epic-ico" :title="agentMeta(s.agent).name" x-text="agentMeta(s.agent).icon"></span>
+          <span class="strong-title" data-strong-title :title="s.title" x-text="s.title"></span>
+          <span class="c-seen" data-seen x-text="s.seen" title="Days seen in the window"></span>
+          <span class="strong-state"><span class="badge" :class="'sg-' + s.state" :data-state="s.state" x-text="SIGNAL_STATES[s.state].label"></span></span>
+          <span class="strong-note" data-strong-note :title="s.noteFull" x-text="s.note"></span>
+          <span class="strong-act" @click.stop @keydown.enter.stop :title="ignoreTitle(s.family, s.x)">
+            <button type="button" :data-act="s.family ? 'mute-family' : 'mute-signal'" @click="ignore(s.family, s.x)" :disabled="busy"
+                    :data-armed="armed(ignoreKey(s.family, s.x)) ? '' : null"
+                    x-text="armed(ignoreKey(s.family, s.x)) ? 'Confirm?' : 'Ignore'"></button></span>
+        </div>
+      </template>
+    </section>
+  </template>
+  </div>
+  </template>
+  <template x-if="tab === 'signals'">
+  <div id="signals-panel" role="tabpanel" aria-labelledby="tab-signals">
+  <div class="act-error" x-show="signalError" x-text="signalError"></div>
+  <p class="muted sig-scope">
+    <label>State <select data-filter="signal-state" @change="setSignalState($event.target.value)" aria-label="State of the signals">
+      <template x-for="f in SIGNAL_FILTERS" :key="f[0]"><option :value="f[0]" :selected="signalState === f[0]" x-text="f[1]"></option></template>
+    </select></label>
+    <span data-signal-shown x-text="signalGroups.length + ' of ' + signalCount"></span>
+    <label>Order <select data-filter="signal-order" @change="setSignalOrder($event.target.value)" aria-label="Order of the signals">
+      <template x-for="o in SIGNAL_ORDERS" :key="o[0]"><option :value="o[0]" :selected="signalOrder === o[0]" x-text="o[1]"></option></template>
+    </select></label>
+    <span class="sig-pages" x-show="signalPages > 1">
+      <button type="button" data-act="signal-prev" @click="signalPageBy(-1)" :disabled="signalPageNow === 0">Previous</button>
+      <span data-signal-page x-text="'page ' + (signalPageNow + 1) + ' of ' + signalPages"></span>
+      <button type="button" data-act="signal-next" @click="signalPageBy(1)" :disabled="signalPageNow >= signalPages - 1">Next</button>
+    </span>
+  </p>
+  <p class="muted" data-signal-window x-show="signals.history_days" x-text="'Signals seen in the last ' + signals.history_days + ' days only: older ones are not listed.'"></p>
+  <table class="signals">
+    <thead>
+      <tr>
+        <th class="c-state">State</th><th class="c-str" title="Strength from 0 to 100: mostly the days seen in the window, then the rank of its count in its own source">Strength</th>
+        <th class="c-ico">Agent</th><th>Signal</th><th class="c-pr">Link</th>
+        <th class="c-seen" title="Days seen in the agent's window (7 by default), then in 14">Days</th>
+        <th class="c-strip">Last 14 days</th><th class="c-act">Actions</th>
+      </tr>
+    </thead>
+    <template x-for="g in signalRows" :key="g.key">
+      <tbody :class="{ focus: signalFocus === g.key }">
+        <template x-if="g.family">
+          <tr class="sig-family" :data-family="g.family.family" :title="familyTitle(g.family)">
+            <td class="c-state"><span class="badge" :class="'sg-' + g.family.state" :data-state="g.family.state" x-text="SIGNAL_STATES[g.family.state].label"></span>
+              <template x-if="g.family.declined_at"><div><span class="pill" data-declined x-text="declinedLabel(g.family)"></span></div></template></td>
+            <td class="c-str" data-strength x-text="g.family.strength"></td>
+            <td class="c-ico" :title="agentMeta(g.family.agent).name" x-text="agentMeta(g.family.agent).icon"></td>
+            <td>
+              <button type="button" class="fam-toggle" data-act="family-toggle" @click="toggleFamily(g.family)" :aria-expanded="familyOpen[g.family.family] ? 'true' : 'false'">
+                <span x-text="familyOpen[g.family.family] ? '▾' : '▸'"></span> Family <code x-text="g.family.family"></code>
+                <span class="pill" x-text="g.members.length + ' signal(s)'"></span>
+              </button>
+              <template x-if="g.family.annotation && annotating !== g.family.family">
+                <div class="sig-note">
+                  <button type="button" class="sig-note-line" data-act="annotation-toggle" :data-annotation="g.family.family"
+                          :aria-expanded="annotationOpen[g.family.family] ? 'true' : 'false'" @click="toggleAnnotation(g.family.family)"
+                          :title="annotationMeta(g.family.annotation)"><span aria-hidden="true">📝 </span><span x-text="firstLine(g.family.annotation.body)"></span></button>
+                  <template x-if="annotationOpen[g.family.family]">
+                    <div class="sig-note-full" data-annotation-body>
+                      <div class="md" x-html="fmt(g.family.annotation.body)"></div>
+                      <div class="muted" x-text="annotationMeta(g.family.annotation)"></div>
+                      <template x-for="(h, i) in annotationHistory(g.family.family)" :key="i">
+                        <div class="sig-note-old" data-annotation-version>
+                          <div class="muted" x-text="annotationMeta(h)"></div>
+                          <template x-if="h.body"><div class="md" x-html="fmt(h.body)"></div></template>
+                          <template x-if="!h.body"><div class="muted">(cleared)</div></template>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                </div>
+              </template>
+              <template x-if="annotating === g.family.family">
+                <div class="ev-editor" data-send-scope>
+                  <textarea x-model="annotationText" rows="4" aria-label="Annotation" x-init="$nextTick(() => $el.focus())"
+                            placeholder="What the crew knows about it, 2,000 characters at most, no secret. Empty: clears it. Ctrl+Enter saves."></textarea>
+                  <div class="acts">
+                    <button type="button" data-act="annotation-save" data-send @click="saveAnnotation()" :disabled="busy">Save</button>
+                    <button type="button" @click="annotating = null">Cancel</button>
+                  </div>
+                </div>
+              </template>
+            </td>
+            <td class="c-pr"><template x-if="g.family.linked_task"><a href="#" @click.prevent="open(g.family.linked_task)" x-text="'#' + g.family.linked_task"></a></template></td>
+            <td class="c-seen" x-text="g.family.active + ' / ' + g.family.thresholds.family_min" title="Active fingerprints in the window / threshold"></td>
+            <td class="c-strip"></td>
+            <td class="c-act"><span class="row-acts" data-row-acts role="group" :aria-label="'Actions for family ' + g.family.family">
+              <span title="Edit the annotation: what the crew knows about it">
+                <button type="button" data-act="annotate" @click="startAnnotation(g.family.family, g.family.annotation)" :disabled="busy" aria-label="Edit the annotation">✏️</button></span>
+              <span :title="g.family.muted ? 'Unignore: unmute the family, its signals can become due again' : ignoreTitle(true, g.family)">
+                <button type="button" :data-act="g.family.muted ? 'unmute-family' : 'mute-family'" @click="g.family.muted ? muteFamily(g.family, false) : ignore(true, g.family)" :disabled="busy"
+                        :data-armed="armed(ignoreKey(true, g.family)) ? '' : null"
+                        x-text="g.family.muted ? 'Unignore' : (armed(ignoreKey(true, g.family)) ? 'Confirm?' : 'Ignore')"></button></span>
+              <span :title="taskTitle(g.family, 'Create the family task (ready: your click is the go-ahead and starts its cloud pawn, with the days seen of each member)')">
+                <button type="button" data-act="family-task" @click="familyTask(g.family)" :disabled="busy || openTaskOf(g.family)" aria-label="Create the task">➕</button></span>
+              <span :title="openTaskOf(g.family) ? 'A task is open on it: #' + g.family.linked_task : 'Create an epic from the family: a manual epic, proposed, with the first pass of its skipper'">
+                <button type="button" data-act="family-epic" @click="familyEpic(g.family)" :disabled="busy || openTaskOf(g.family)" aria-label="Create an epic">⛵</button></span>
+            </span></td>
+          </tr>
+        </template>
+        <template x-for="v in g.members" :key="v.id">
+          <tr class="sig-row" :class="{ member: !!g.family }" x-show="!g.family || familyOpen[g.family.family]" :data-signal="v.fingerprint" :title="signalTitle(v)">
+            <td class="c-state"><span class="badge" :class="'sg-' + v.state" :data-state="v.state" x-text="SIGNAL_STATES[v.state].label"></span>
+              <template x-if="v.declined_at"><div><span class="pill" data-declined x-text="declinedLabel(v)"></span></div></template></td>
+            <td class="c-str" data-strength x-text="v.strength"></td>
+            <td class="c-ico" :title="agentMeta(v.agent).name" x-text="agentMeta(v.agent).icon"></td>
+            <td><div class="sig-title" x-text="v.title"></div><div class="muted sig-key" x-text="v.fingerprint"></div>
+              <template x-if="v.annotation && annotating !== v.fingerprint">
+                <div class="sig-note">
+                  <button type="button" class="sig-note-line" data-act="annotation-toggle" :data-annotation="v.fingerprint"
+                          :aria-expanded="annotationOpen[v.fingerprint] ? 'true' : 'false'" @click="toggleAnnotation(v.fingerprint)"
+                          :title="annotationMeta(v.annotation)"><span aria-hidden="true">📝 </span><span x-text="firstLine(v.annotation.body)"></span></button>
+                  <template x-if="annotationOpen[v.fingerprint]">
+                    <div class="sig-note-full" data-annotation-body>
+                      <div class="md" x-html="fmt(v.annotation.body)"></div>
+                      <div class="muted" x-text="annotationMeta(v.annotation)"></div>
+                      <template x-for="(h, i) in annotationHistory(v.fingerprint)" :key="i">
+                        <div class="sig-note-old" data-annotation-version>
+                          <div class="muted" x-text="annotationMeta(h)"></div>
+                          <template x-if="h.body"><div class="md" x-html="fmt(h.body)"></div></template>
+                          <template x-if="!h.body"><div class="muted">(cleared)</div></template>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                </div>
+              </template>
+              <template x-if="annotating === v.fingerprint">
+                <div class="ev-editor" data-send-scope>
+                  <textarea x-model="annotationText" rows="4" aria-label="Annotation" x-init="$nextTick(() => $el.focus())"
+                            placeholder="What the crew knows about it, 2,000 characters at most, no secret. Empty: clears it. Ctrl+Enter saves."></textarea>
+                  <div class="acts">
+                    <button type="button" data-act="annotation-save" data-send @click="saveAnnotation()" :disabled="busy">Save</button>
+                    <button type="button" @click="annotating = null">Cancel</button>
+                  </div>
+                </div>
+              </template>
+            </td>
+            <td class="c-pr">
+              <template x-if="safeUrl(v.ref)"><a :href="safeUrl(v.ref)" target="_blank" rel="noopener noreferrer">link</a></template>
+              <template x-if="v.linked_task"><a href="#" data-act="signal-open-task" @click.prevent="open(v.linked_task)" x-text="'#' + v.linked_task"></a></template>
+            </td>
+            <td class="c-seen" data-seen x-text="v.seen + '/' + v.thresholds.window_days + ' · ' + v.seen14 + '/14'"></td>
+            <td class="c-strip"><span class="strip" role="img" :aria-label="'Seen ' + v.seen14 + ' day(s) out of 14'"><template x-for="c in strip(v)" :key="c.day">
+              <span :class="{ on: c.count > 0 }" :data-day="c.day" :title="c.title"></span>
+            </template></span></td>
+            <td class="c-act"><span class="row-acts" data-row-acts role="group" :aria-label="'Actions for signal ' + v.fingerprint">
+              <span title="Edit the annotation: what the crew knows about it">
+                <button type="button" data-act="annotate" @click="startAnnotation(v.fingerprint, v.annotation)" :disabled="busy" aria-label="Edit the annotation">✏️</button></span>
+              <span :title="v.muted_at ? 'Unignore: unmute the signal, it can become due again' : ignoreTitle(false, v)">
+                <button type="button" :data-act="v.muted_at ? 'unmute-signal' : 'mute-signal'" @click="v.muted_at ? muteSignal(v, false) : ignore(false, v)" :disabled="busy"
+                        :data-armed="armed(ignoreKey(false, v)) ? '' : null"
+                        x-text="v.muted_at ? 'Unignore' : (armed(ignoreKey(false, v)) ? 'Confirm?' : 'Ignore')"></button></span>
+              <span :title="taskTitle(v, 'Create the task (ready: your click is the go-ahead and starts its cloud pawn, with the days seen in Facts) and link it to the signal')">
+                <button type="button" data-act="signal-task" @click="signalTask(v)" :disabled="busy || openTaskOf(v)" aria-label="Create the task">➕</button></span>
+              <span :title="openTaskOf(v) ? 'A task is open on it: #' + v.linked_task : 'Create an epic from the signal: a manual epic, proposed, with the first pass of its skipper'">
+                <button type="button" data-act="signal-epic" @click="signalEpic(v)" :disabled="busy || openTaskOf(v)" aria-label="Create an epic">⛵</button></span>
+            </span></td>
+          </tr>
+        </template>
+      </tbody>
+    </template>
+  </table>
+  <div class="empty" x-show="loadedAt && !signalMatches.length">No signal noted in the last 14 days.</div>
+  <div class="empty" x-show="loadedAt && signalMatches.length && !signalGroups.length">No signal in this state.</div>
+  </div>
+  </template>
+  <template x-if="tab === 'results'">
+  <div id="results-panel" role="tabpanel" aria-labelledby="tab-results">
+  <div class="metrics" aria-label="This week">
+    <span class="metrics-title">This week <span class="muted" x-text="selected ? '· ' + AGENTS[selected].name : '· all agents'"></span></span>
+    <template x-for="m in weekCards" :key="m.key">
+      <span class="metric" :data-week="m.key" :title="m.title">
+        <span class="muted" x-text="m.label"></span>
+        <strong x-text="m.cur"></strong>
+        <span class="muted" x-text="m.prev + ' last week'"></span>
+      </span>
+    </template>
+  </div>
+  <h3 class="results-title">Agents <span class="muted">this week (last week)</span></h3>
+  <div class="results-wrap">
+  <table class="results week-agents">
+    <thead>
+      <tr>
+        <th>Agent</th><th title="Passes published, whatever their outcome">Passes</th>
+        <th title="Tasks created (an epic does not count, its subtasks do)">Tasks created</th>
+        <th title="Questions asked to the operator">Questions</th><th title="To-dos left to the operator">To-dos</th>
+      </tr>
+    </thead>
+    <tbody>
+      <template x-for="w in weekRows" :key="w.agent">
+        <tr :data-week-agent="w.agent">
+          <td :title="w.title"><span x-text="w.icon"></span> <span class="feed-name" x-text="w.name"></span></td>
+          <td data-stat="passes" x-text="w.passes"></td>
+          <td data-stat="tasks" x-text="w.tasks"></td>
+          <td data-stat="questions" x-text="w.questions"></td>
+          <td data-stat="todos" x-text="w.todos"></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  </div>
+  <div class="empty" x-show="loadedAt && !weekRows.length">No activity in these two weeks.</div>
+  <template x-if="collects.length">
+  <div>
+  <h3 class="results-title">Collects <span class="muted">last run of each source</span></h3>
+  <ul class="pass-list" aria-label="Collects">
+    <template x-for="c in collects" :key="c.source">
+      <li :data-collect-result="c.source">
+        <div class="feed-row">
+          <span class="feed-ico" title="Collect (csb collect)">🤖</span>
+          <span class="feed-name" x-text="c.source" :title="c.source"></span>
+          <span class="feed-at" x-text="when(c.at)" :title="'Last collect: ' + date(c.at) + ' · ' + ago(c.at)"></span>
+          <span class="pill fail" x-show="c.error">failed</span>
+          <span class="feed-sum" x-text="collectLine(c)" :title="collectLine(c)"></span>
+        </div>
+      </li>
+    </template>
+  </ul>
+  </div>
+  </template>
+  <h3 class="results-title">Passes <span class="muted">last 7 days</span>
+    <button type="button" data-act="show-quiet" x-show="quietCount" @click="quietShown = !quietShown"
+            x-text="quietShown ? 'Hide quiet passes' : 'Show ' + quietCount + ' quiet passes'"></button></h3>
+  <ul class="pass-list" aria-label="Passes">
+    <template x-for="p in passList" :key="p.key">
+      <li :data-pass="p.agent" :data-outcome="p.outcome">
+        <div class="feed-row">
+          <span class="feed-ico" x-text="p.icon" :title="p.title"></span>
+          <span class="feed-name" x-text="p.name" :title="p.title"></span>
+          <span class="feed-at" x-text="date(p.at)" :title="ago(p.at)"></span>
+          <span class="pill" :class="{ fail: p.outcome === 'failed', run: p.outcome === 'running' }" x-text="p.label"></span>
+          <span class="feed-sum" x-text="p.summary || '—'" :title="p.summary"></span>
+        </div>
+      </li>
+    </template>
+  </ul>
+  <div class="empty" x-show="loadedAt && !passList.length">No pass in the last 7 days.</div>
+  <h3 class="results-title">Results per agent</h3>
+  <p class="muted results-rule" x-text="'Proof after the merge: ' + results.rules.grace_days + ' day(s) of grace, then ' + results.rules.calm_days + ' day(s) without the signal.'"></p>
+  <div class="results-wrap">
+  <table class="results">
+    <thead>
+      <tr>
+        <th class="c-ico">Agent</th><th title="All the tasks of the agent">Proposed</th>
+        <th title="Moved to work (go-ahead, in progress, PR, merged), share of proposed">Accepted</th>
+        <th>Merged</th><th title="Median time from creation to merge">Median time</th>
+        <th title="Signal absent after the grace and calm days">Confirmed</th>
+        <th title="Signal seen again after the grace">Persistent</th>
+        <th title="No signal linked to the task">No proof</th>
+        <th title="Merged, with a window not over yet or not checked yet">Pending</th>
+        <th title="Rejected tasks, share of proposed, and their reasons">Refused</th>
+      </tr>
+    </thead>
+    <tbody>
+      <template x-for="s in resultRows" :key="s.agent">
+        <tr :data-result="s.agent">
+          <td class="c-ico" :title="agentMeta(s.agent).name" x-text="agentMeta(s.agent).icon"></td>
+          <td data-stat="proposed" x-text="s.proposed"></td>
+          <td data-stat="accepted" x-text="rate(s.accepted, s.proposed)"></td>
+          <td data-stat="merged" x-text="s.merged"></td>
+          <td data-stat="median" x-text="s.median_days === null ? '—' : s.median_days + ' d'"></td>
+          <td data-stat="confirmed" x-text="s.confirmed"></td>
+          <td data-stat="persistent" x-text="s.persistent"></td>
+          <td data-stat="no_proof" x-text="s.no_proof"></td>
+          <td data-stat="pending" x-text="s.pending"></td>
+          <td data-stat="refused"><span x-text="rate(s.refused, s.proposed)"></span>
+            <div class="muted" data-reasons x-show="s.refused" x-text="reasonsLine(s)"></div></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  </div>
+  <div class="empty" x-show="loadedAt && !resultRows.length">No task for this filter.</div>
+  </div>
+  </template>
+  <template x-if="tab === 'memory'">
+  <div id="memory-panel" role="tabpanel" aria-labelledby="tab-memory">
+  <div class="act-error" x-show="memoryError" x-text="memoryError"></div>
+  <table class="memory">
+    <thead>
+      <tr>
+        <th class="c-ico">Agent</th><th class="c-key">Key</th><th>Text</th><th class="c-at">Written</th>
+        <th class="c-mark" title="Stale: not written for 60 days. Or the expiry date.">Mark</th><th class="c-act">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <template x-for="m in memoryRows" :key="memoryKey(m)">
+        <tr :data-memory="memoryKey(m)">
+          <td class="c-ico" :title="agentMeta(m.agent).name" x-text="agentMeta(m.agent).icon"></td>
+          <td class="c-key"><code class="sig-key" x-text="m.key"></code></td>
+          <td>
+            <template x-if="memoryEdit !== memoryKey(m)">
+              <div>
+                <button type="button" class="sig-note-line" data-act="memory-toggle" :aria-expanded="memoryOpen[memoryKey(m)] ? 'true' : 'false'"
+                        @click="toggleMemory(m)" x-text="firstLine(m.body)"></button>
+                <template x-if="memoryOpen[memoryKey(m)]">
+                  <div class="sig-note-full" data-memory-body>
+                    <div class="md" x-html="fmt(m.body)"></div>
+                    <div class="muted" x-text="memoryMeta(m)"></div>
+                    <template x-for="(h, i) in m.history" :key="i">
+                      <div class="sig-note-old" data-memory-version>
+                        <div class="muted" x-text="memoryMeta(h)"></div>
+                        <template x-if="h.body"><div class="md" x-html="fmt(h.body)"></div></template>
+                        <template x-if="!h.body"><div class="muted">(removed)</div></template>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+              </div>
+            </template>
+            <template x-if="memoryEdit === memoryKey(m)">
+              <div class="ev-editor" data-send-scope>
+                <textarea x-model="memoryText" rows="4" aria-label="Memory text" x-init="$nextTick(() => $el.focus())"
+                          placeholder="2,000 characters at most, no secret. Ctrl+Enter saves."></textarea>
+                <label class="mem-expires">Expires <input type="text" x-model="memoryExpires" data-memory-expires
+                       placeholder="empty, 2026-12-31 or 30d"></label>
+                <div class="acts">
+                  <button type="button" data-act="memory-save" data-send @click="saveMemory(m)" :disabled="busy || !memoryText.trim()">Save</button>
+                  <button type="button" @click="memoryEdit = null">Cancel</button>
+                </div>
+              </div>
+            </template>
+          </td>
+          <td class="c-at" :title="date(m.at) + ' · ' + m.author" x-text="ago(m.at)"></td>
+          <td class="c-mark" data-memory-mark>
+            <template x-if="m.stale"><span class="badge sg-backlog" data-stale title="Not written for 60 days: renew it or remove it">stale</span></template>
+            <template x-if="!m.stale && m.expires_at"><span class="muted" :title="date(m.expires_at)" x-text="'expires ' + m.expires_at.slice(0, 10)"></span></template>
+          </td>
+          <td class="c-act"><span class="row-acts" data-row-acts role="group" :aria-label="'Actions for memory ' + m.key">
+            <span title="Edit the entry: a new version of author board">
+              <button type="button" data-act="memory-edit" @click="startMemory(m)" :disabled="busy" aria-label="Edit">✏️</button></span>
+            <span title="Remove the entry: it stays in the history">
+              <button type="button" data-act="memory-remove" @click="removeMemory(m)" :disabled="busy" aria-label="Remove">🗑️</button></span>
+          </span></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <div class="empty" x-show="loadedAt && !memoryRows.length">No memory entry for this filter.</div>
+  </div>
+  </template>
+  <template x-if="tab === 'wakes'">
+  <div id="wakes-panel" role="tabpanel" aria-labelledby="tab-wakes" class="timeline">
+  <div class="act-error" x-show="wakesError" x-text="wakesError"></div>
+  <section data-wakes-waiting aria-label="Waiting">
+    <div class="feed-head"><strong>⏳ Waiting</strong><span class="muted" x-text="waitingHead"></span>
+      <template x-if="wakesData && !tickLate"><span class="muted" data-next-tick x-text="nextTick"></span></template>
+      <template x-if="tickLate"><span class="tick-late" data-tick-late x-text="tickLate"></span></template>
+    </div>
+    <template x-for="g in waitingGroups" :key="g.agent">
+      <div>
+        <template x-for="w in g.wakes" :key="w.id">
+          <div class="wake-row" :data-wake="w.id" :data-kind="w.kind" :data-agent="w.agent" :data-asked="isAsked(w.kind) ? '' : null">
+            <span class="wake-at" :title="date(w.at)" x-text="clock(w.at)"></span>
+            <span class="wake-kind" x-text="w.kind"></span>
+            <span :title="wakeAgent(w.agent).name" x-text="wakeAgent(w.agent).icon + ' ' + wakeAgent(w.agent).name"></span>
+            <template x-if="wakeTask(w)"><a class="wake-task" @click="open(w.task_id)" x-text="wakeTask(w).label"></a></template>
+            <template x-if="!wakeTask(w) && safeUrl(w.ref)"><a :href="safeUrl(w.ref)" target="_blank" rel="noopener noreferrer" x-text="w.ref"></a></template>
+            <template x-if="w.hold"><span class="wake-hold" :data-hold="w.hold" x-text="holdWords(w.hold)"></span></template>
+            <template x-if="w.attempts > 0"><span class="muted" x-text="'attempts: ' + w.attempts"></span></template>
+            <template x-if="w.reason"><span class="wake-reason" data-wake-reason x-text="w.reason"></span></template>
+            <template x-if="isAsked(w.kind)">
+              <span class="row-acts"><span title="Cancel the request: it leaves the queue, the task keeps a record">
+                <button type="button" data-wake-cancel @click="cancelWake(w)" :disabled="busy" aria-label="Cancel">✕</button></span></span>
+            </template>
+          </div>
+        </template>
+      </div>
+    </template>
+    <template x-for="pl in plannedRows" :key="'planned-' + pl.schedule_id">
+      <div class="wake-row" :data-planned="pl.schedule_id" :data-kind="pl.kind" :data-agent="pl.agent">
+        <span class="wake-at" :title="date(pl.at)" x-text="clock(pl.at)"></span>
+        <span class="wake-kind" x-text="pl.kind"></span>
+        <span :title="wakeAgent(pl.agent).name" x-text="wakeAgent(pl.agent).icon + ' ' + wakeAgent(pl.agent).name"></span>
+        <template x-if="wakeTask(pl)"><a class="wake-task" @click="open(pl.task_id)" x-text="wakeTask(pl).label"></a></template>
+        <span class="wake-hold" data-hold="planned" x-text="'planned for ' + date(pl.at)"></span>
+        <template x-if="pl.reason"><span class="wake-reason" data-planned-reason x-text="pl.reason"></span></template>
+      </div>
+    </template>
+  </section>
+  <template x-for="b in pastBulks" :key="b.tick_at">
+    <section :data-bulk="b.tick_at" aria-label="Past tick">
+      <div class="feed-head"><strong data-bulk-at :title="b.tick_at" x-text="'Tick ' + date(b.tick_at)"></strong>
+        <span class="muted" data-bulk-summary x-text="b.summary"></span></div>
+      <template x-for="x in b.rows" :key="x.wake.id">
+        <div class="wake-row" :data-bulk-wake="x.wake.id" :data-result="x.entry.result" :data-agent="x.entry.agent">
+          <span class="wake-at" :title="date(x.wake.at)" x-text="clock(x.wake.at)"></span>
+          <span class="wake-kind" x-text="x.wake.kind"></span>
+          <span :title="wakeAgent(x.entry.agent).name" x-text="wakeAgent(x.entry.agent).icon + ' ' + wakeAgent(x.entry.agent).name"></span>
+          <template x-if="wakeTask(x.wake)"><a class="wake-task" @click="open(x.wake.task_id)" x-text="wakeTask(x.wake).label"></a></template>
+          <template x-if="!wakeTask(x.wake) && safeUrl(x.wake.ref)"><a :href="safeUrl(x.wake.ref)" target="_blank" rel="noopener noreferrer" x-text="x.wake.ref"></a></template>
+          <template x-if="x.entry.result === 'delivered'">
+            <span class="muted"><span x-text="'woke ' + wakeAgent(x.entry.agent).name + ' · session ' + String(x.entry.session || '').slice(0, 8)"></span>
+              <template x-if="x.entry.outcome"><span> · <span data-outcome x-text="x.entry.outcome"></span></span></template></span>
+          </template>
+          <template x-if="x.entry.result === 'dropped'"><span class="wake-reason" x-text="'dropped: ' + x.entry.reason"></span></template>
+        </div>
+      </template>
+    </section>
+  </template>
+  <p class="muted" data-quiet-ticks>Ticks that delivered and dropped nothing are not listed. History: 7 days.</p>
+  </div>
+  </template>
+  <template x-if="tab === 'schedules'">
+  <div id="schedules-panel" role="tabpanel" aria-labelledby="tab-schedules">
+  <div class="act-error" x-show="schedulesError" x-text="schedulesError"></div>
+  <table class="schedules">
+    <thead>
+      <tr>
+        <th>Target</th><th>Rule</th><th class="c-at">Next run</th><th>Last run</th><th>Reason</th><th class="c-act">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <template x-for="sc in scheduleRows" :key="sc.id">
+        <tr :data-schedule="sc.id" :data-enabled="sc.enabled ? 'true' : 'false'" :class="sc.enabled ? '' : 'sched-off'">
+          <td data-schedule-target><span x-text="scheduleIcon(sc)"></span> <span x-text="scheduleLabel(sc)"></span></td>
+          <td data-schedule-rule><code class="sig-key" x-text="sc.cron || date(sc.at)"></code>
+            <div class="muted" data-schedule-words x-text="sc.words"></div></td>
+          <td class="c-at" data-schedule-next :title="sc.next_run || ''" x-text="sc.enabled ? date(sc.next_run) : 'disabled'"></td>
+          <td data-schedule-last>
+            <template x-if="sc.last_result">
+              <span><span class="sched-result" :data-result="sc.last_result" x-text="sc.last_result"></span>
+                <span class="muted" :title="sc.last_fired_at" x-text="date(sc.last_fired_at)"></span>
+                <template x-if="sc.last_detail"><div class="muted" data-schedule-detail x-text="sc.last_detail"></div></template></span>
+            </template>
+            <template x-if="!sc.last_result"><span class="muted">never</span></template>
+          </td>
+          <td data-schedule-reason x-text="sc.reason"></td>
+          <td class="c-act"><span class="row-acts" data-row-acts role="group" :aria-label="'Actions for schedule ' + sc.id">
+            <label class="sched-switch" :title="sc.enabled ? 'Disable: the tick fires nothing for it' : 'Enable: the tick fires it at its time'">
+              <input type="checkbox" role="switch" data-act="schedule-toggle" :checked="sc.enabled" :disabled="busy"
+                     @change="toggleSchedule(sc)"> on</label>
+            <span title="Fire it now, as the tick would: the rule does not change">
+              <button type="button" data-act="schedule-run" @click="runSchedule(sc)" :disabled="busy">Run now</button></span>
+            <span :title="armed('schedule:' + sc.id) ? 'Click again within 3 seconds to remove it' : 'Remove the schedule'">
+              <button type="button" data-act="schedule-remove" :data-armed="armed('schedule:' + sc.id) ? '' : null"
+                      @click="removeSchedule(sc)" :disabled="busy" x-text="armed('schedule:' + sc.id) ? 'Confirm?' : 'Remove'"></button></span>
+          </span></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <div class="empty" x-show="schedulesData && !scheduleRows.length">No schedule for this filter.</div>
+  <section class="sched-form" data-form="schedule" aria-label="New schedule">
+    <div class="feed-head"><strong>New schedule</strong>
+      <span class="muted">The tick fires it at the first tick after its time, under the active hours of the wakes.</span></div>
+    <div class="sched-fields">
+      <label>Target <select data-schedule-kind x-model="scheduleForm.kind" @change="scheduleForm.target = ''">
+        <template x-for="k in SCHEDULE_KINDS" :key="k[0]"><option :value="k[0]" x-text="k[1]"></option></template>
+      </select></label>
+      <label>Name <select data-schedule-name x-model="scheduleForm.target">
+        <option value="">—</option>
+        <template x-for="o in scheduleTargets" :key="o.value"><option :value="o.value" x-text="o.label"></option></template>
+      </select></label>
+      <label><input type="radio" value="cron" x-model="scheduleForm.rule"> Cron</label>
+      <label><input type="radio" value="at" x-model="scheduleForm.rule"> Once</label>
+      <template x-if="scheduleForm.rule === 'cron'">
+        <input type="text" data-schedule-cron x-model="scheduleForm.cron" aria-label="Cron" placeholder="0 9-17/2 * * 1-5">
+      </template>
+      <template x-if="scheduleForm.rule === 'at'">
+        <input type="datetime-local" data-schedule-at x-model="scheduleForm.at" aria-label="Date">
+      </template>
+      <input type="text" data-schedule-reason-input x-model="scheduleForm.reason" maxlength="500" aria-label="Reason" placeholder="Reason (optional)">
+      <button type="button" data-act="schedule-add" @click="addSchedule()" :disabled="busy || !scheduleForm.target">Add</button>
+    </div>
+    <div class="act-error" data-schedule-error x-show="scheduleError" x-text="scheduleError"></div>
+  </section>
+  </div>
+  </template>
+</main>
+
+<template x-if="current">
+  <div class="overlay" @click.self="close()">
+    <div class="modal" role="dialog" aria-modal="true" :aria-label="current.title">
+      <button type="button" class="close" @click="close()" aria-label="Close">✕</button>
+      <h2 x-text="current.title"></h2>
+      <div class="line">
+        <span class="badge" :class="'st-' + current.state" x-text="STATES[current.state].label"></span>
+        <template x-if="current.investigation"><span class="badge inv">🔎 investigation</span></template>
+        <template x-if="current.closing_at"><span class="pill warn" data-closing x-text="'🏁 closing since ' + date(current.closing_at)"></span></template>
+        <template x-if="repoOf(current)"><span class="badge inv" data-repo :data-guest="repoOf(current).guest ? '' : null" :class="{ guest: repoOf(current).guest }" :title="repoOf(current).title" x-text="repoOf(current).label"></span></template>
+        <span><span x-text="agent(current).icon"></span> <span x-text="agent(current).name"></span></span>
+        <span><span x-text="cxIcon(current)"></span> <span x-text="cxTitle(current)"></span></span>
+        <template x-if="safeUrl(current.pr_url)">
+          <a :href="safeUrl(current.pr_url)" target="_blank" rel="noopener noreferrer" x-text="'PR ' + prNumber(current)"></a>
+        </template>
+        <template x-if="reviewOf(current)">
+          <span data-verdict-line :title="reviewTitle(reviewOf(current))">review<span class="verdict" role="img" :data-verdict="reviewOf(current).state" :data-stale="reviewStale(reviewOf(current)) ? 'stale' : null" :aria-label="reviewTitle(reviewOf(current))"><span x-text="reviewMark(reviewOf(current))"></span><template x-if="reviewStale(reviewOf(current))"><sup class="stale">stale</sup></template></span>
+            <strong x-text="VERDICT_MARK[reviewOf(current).state] ? VERDICT_MARK[reviewOf(current).state].label : reviewOf(current).state"></strong> <span x-text="reviewOf(current).reason"></span>
+            <span class="muted" x-text="'sha ' + reviewOf(current).sha.slice(0, 7)"></span></span>
+        </template>
+        <template x-for="u in cloudLinks(current)" :key="u">
+          <a :href="u" target="_blank" rel="noopener noreferrer">cloud session</a>
+        </template>
+        <template x-if="safeUrl(current.gh_issue)">
+          <a :href="safeUrl(current.gh_issue)" target="_blank" rel="noopener noreferrer">GitHub issue</a>
+        </template>
+        <template x-if="epicOf(current)">
+          <a href="#" data-act="open-epic" @click.prevent="open(epicOf(current).id)" x-text="'Epic ' + epicIcon(epicOf(current)) + ' ' + epicOf(current).title"
+             :title="'Open the epic: ' + epicOf(current).title" :aria-label="'Open the epic ' + epicOf(current).title"></a>
+        </template>
+        <template x-if="task(current.follows)">
+          <a href="#" data-act="open-earlier" @click.prevent="open(current.follows)" x-text="'Follows task ' + current.follows + ' (' + task(current.follows).state + ')'"
+             :title="'Open the earlier try: ' + task(current.follows).title"></a>
+        </template>
+        <template x-if="task(current.followed_by)">
+          <a href="#" data-act="open-next" @click.prevent="open(current.followed_by)" x-text="'Followed by task ' + current.followed_by"
+             :title="'Open the next try: ' + task(current.followed_by).title"></a>
+        </template>
+        <span>task <span x-text="current.id"></span> · created <span x-text="date(current.created_at)"></span> · updated <span x-text="date(current.updated_at)"></span></span>
+      </div>
+      <div class="grid2">
+        <div><h3 class="muted" style="margin:0 0 4px;font-size:12px">Task</h3><div class="box" x-text="current.summary || '—'"></div></div>
+        <div><h3 class="muted" style="margin:0 0 4px;font-size:12px">Status</h3><div class="box" x-text="current.status || '—'"></div></div>
+      </div>
+      <section class="decisions-task" x-show="taskQuestions(current, true).length">
+        <h3>Decisions to make</h3>
+        <template x-for="q in taskQuestions(current, true)" :key="q.id">
+        <div class="q" :data-question="q.id">
+    <div class="q-line">
+      <span class="q-ico" x-text="agentMeta(q.author).icon" :title="agentMeta(q.author).name"></span>
+      <span class="q-text" x-text="q.question" :title="questionTitle(q)"></span>
+    </div>
+    <template x-if="images(q.question).length">
+      <div class="q-imgs"><template x-for="src in images(q.question)" :key="src">
+        <a class="thumb" :href="src" target="_blank" rel="noopener noreferrer"><img :src="src" alt="image" loading="lazy"></a>
+      </template></div>
+    </template>
+    <div class="q-acts">
+      <template x-for="(o, i) in q.options" :key="i">
+        <button type="button" class="q-opt" :class="'q-c' + i + (q.recommended === i + 1 ? ' rec' : '')" :data-option="i + 1"
+                @click="answer(q, { option: i + 1 })" :disabled="busy" x-text="o + (q.recommended === i + 1 ? ' (recommended)' : '')"></button>
+      </template>
+      <button type="button" class="q-opt q-free" data-act="question-free" @click="toggleFree(q, 'm')" :disabled="busy" title="Detailed free answer">…</button>
+      <template x-if="q.detail">
+        <button type="button" data-act="question-details" @click="openQuestion(q)" title="Open the context of the question, its options and the free answer">Details</button>
+      </template>
+      <template x-if="q.todo_id && todo(q.todo_id)">
+        <button type="button" data-act="question-todo" @click="openTodo(q.todo_id)" :title="todo(q.todo_id).title">📨 Open the to-do</button>
+      </template>
+      <span class="spacer"></span>
+      <button type="button" class="q-x" data-act="question-withdraw" @click="withdraw(q)" :disabled="busy" title="Delete the question without an answer (kept in the history)" aria-label="Delete the question">✕</button>
+    </div>
+    <template x-if="freeKey === 'm' + q.id">
+      <div class="q-pop" data-send-scope>
+        <textarea x-model="freeText" rows="4" placeholder="Detailed answer… Ctrl+Enter sends; paste or drop an image." x-init="$nextTick(() => $el.focus())"></textarea>
+        <div class="acts">
+          <button type="button" data-act="question-send" data-send @click="answer(q, { text: freeText })" :disabled="busy || !freeText.trim()">Answer</button>
+          <button type="button" @click="freeKey = null">Cancel</button>
+        </div>
+      </div>
+    </template>
+  </div>
+        </template>
+        <div class="act-error" x-show="questionError" x-text="questionError"></div>
+      </section>
+      <section class="decisions-task" data-task-todos x-show="taskTodos(current, true).length">
+        <h3>To do</h3>
+        <template x-for="t in taskTodos(current, true)" :key="t.id">
+          <div class="todo-row" :data-todo="t.id" :title="todoTitle(t)">
+            <span class="q-ico" x-text="todoIcon(t)"></span>
+            <span class="todo-title" x-text="t.title"></span>
+            <template x-if="t.target"><span class="todo-to muted" x-text="'→ ' + t.target"></span></template>
+            <span class="todo-age muted" x-text="ago(t.created_at)" :title="date(t.created_at)"></span>
+            <button type="button" data-act="todo-open" @click="openTodo(t.id)">Open</button>
+            <template x-if="!t.wants_result">
+              <button type="button" data-act="todo-done" @click="todoDone(t)" :disabled="busy" title="Mark it done: it leaves the list">✓ Done</button>
+            </template>
+          </div>
+        </template>
+        <div class="act-error" x-show="todoError && todoId === null" x-text="todoError"></div>
+      </section>
+      <template x-if="isEpic(current)">
+        <section class="epic-kids" x-data="{ get kb() { return kanban(current); } }">
+          <h3>Subtasks (<span x-text="kb.columns.reduce((n, c) => n + c.cards.length, 0) + kb.rest.length"></span>)</h3>
+          <div class="kanban" data-kanban role="region" aria-label="Subtask kanban" tabindex="0">
+            <template x-for="c in kb.columns" :key="c.state">
+              <section class="kb-col" :data-col="c.state" :aria-labelledby="'kb-' + current.id + '-' + c.state">
+                <h4 :id="'kb-' + current.id + '-' + c.state"><span class="badge" :class="'st-' + c.state" x-text="c.label"></span>
+                  <span class="muted" x-text="c.cards.length" :aria-label="c.cards.length + ' subtask(s)'"></span></h4>
+                <ul class="kb-cards">
+                  <template x-for="k in c.cards" :key="k.id">
+                    <li class="kb-card" :data-card="k.id" @click="open(k.id)" :title="k.title">
+                      <button type="button" class="kb-title" data-act="open-card" @click.stop="open(k.id)" x-text="k.title"></button>
+                      <div class="kb-meta">
+                        <span :title="cxTitle(k)" x-text="cxIcon(k)"></span>
+                        <template x-if="safeUrl(k.pr_url)">
+                          <a :href="safeUrl(k.pr_url)" target="_blank" rel="noopener noreferrer" @click.stop x-text="prNumber(k)"></a>
+                        </template>
+                        <template x-if="reviewOf(k)">
+                          <span class="verdict" role="img" :data-verdict="reviewOf(k).state" :data-stale="reviewStale(reviewOf(k)) ? 'stale' : null" :title="reviewTitle(reviewOf(k))" :aria-label="reviewTitle(reviewOf(k))"><span x-text="reviewMark(reviewOf(k))"></span><template x-if="reviewStale(reviewOf(k))"><sup class="stale">stale</sup></template></span>
+                        </template>
+                        <template x-if="taskQuestions(k).length">
+                          <span class="pill warn" data-card-questions :title="taskQuestions(k).map((q) => q.question).join('\n')" x-text="'❓ ' + taskQuestions(k).length"></span>
+                        </template>
+                        <template x-if="taskTodos(k).length">
+                          <span class="pill warn" data-todo-count :title="taskTodos(k).map((x) => x.title).join('\n')" x-text="'📨 ' + taskTodos(k).length"></span>
+                        </template>
+                      </div>
+                      <template x-if="repoOf(k)"><div><span class="badge inv" data-repo :data-guest="repoOf(k).guest ? '' : null" :class="{ guest: repoOf(k).guest }" :title="repoOf(k).title" x-text="repoOf(k).label"></span></div></template>
+                      <template x-if="lockOf(k)"><div><span class="badge inv" data-lock x-text="lockLabel(lockOf(k))" :title="lockTitle(lockOf(k))"></span></div></template>
+                      <span class="row-acts" data-row-acts role="group" :aria-label="'Actions for subtask ' + k.id" @click.stop>
+                        <template x-for="a in actions(k)" :key="a.act">
+                          <span :title="a.title"><button type="button" :data-act="a.act" :data-queued="a.queued ? '' : null" @click="a.run('')" :disabled="busy || a.disabled" :aria-label="a.label" x-text="a.icon"></button></span>
+                        </template>
+                      </span>
+                    </li>
+                  </template>
+                </ul>
+              </section>
+            </template>
+          </div>
+          <div class="muted" x-show="!kb.columns.some((c) => c.cards.length) && !kb.rest.length">No subtask.</div>
+          <details class="kb-rest" data-col="rest" x-show="kb.rest.length">
+            <summary data-act="kanban-rest" x-text="'Rejected or paused (' + kb.rest.length + ')'"></summary>
+            <ul class="kb-cards">
+              <template x-for="k in kb.rest" :key="k.id">
+                <li class="kb-card" :data-card="k.id" @click="open(k.id)" :title="k.title">
+                  <button type="button" class="kb-title" data-act="open-card" @click.stop="open(k.id)" x-text="k.title"></button>
+                  <div class="kb-meta">
+                    <span class="badge" :class="'st-' + k.state" x-text="STATES[k.state].label"></span>
+                    <span :title="cxTitle(k)" x-text="cxIcon(k)"></span>
+                    <template x-if="safeUrl(k.pr_url)">
+                      <a :href="safeUrl(k.pr_url)" target="_blank" rel="noopener noreferrer" @click.stop x-text="prNumber(k)"></a>
+                    </template>
+                    <template x-if="taskQuestions(k).length">
+                      <span class="pill warn" data-card-questions :title="taskQuestions(k).map((q) => q.question).join('\n')" x-text="'❓ ' + taskQuestions(k).length"></span>
+                    </template>
+                    <template x-if="taskTodos(k).length">
+                      <span class="pill warn" data-todo-count :title="taskTodos(k).map((x) => x.title).join('\n')" x-text="'📨 ' + taskTodos(k).length"></span>
+                    </template>
+                  </div>
+                  <template x-if="repoOf(k)"><div><span class="badge inv" data-repo :data-guest="repoOf(k).guest ? '' : null" :class="{ guest: repoOf(k).guest }" :title="repoOf(k).title" x-text="repoOf(k).label"></span></div></template>
+                  <template x-if="lockOf(k)"><div><span class="badge inv" data-lock x-text="lockLabel(lockOf(k))" :title="lockTitle(lockOf(k))"></span></div></template>
+                  <span class="row-acts" data-row-acts role="group" :aria-label="'Actions for subtask ' + k.id" @click.stop>
+                    <template x-for="a in actions(k)" :key="a.act">
+                      <span :title="a.title"><button type="button" :data-act="a.act" :data-queued="a.queued ? '' : null" @click="a.run('')" :disabled="busy || a.disabled" :aria-label="a.label" x-text="a.icon"></button></span>
+                    </template>
+                  </span>
+                </li>
+              </template>
+            </ul>
+          </details>
+        </section>
+      </template>
+      <section class="actions" data-send-scope>
+        <h3>Actions</h3>
+        <div class="acts">
+          <template x-for="a in actions(current)" :key="a.act">
+            <span :class="{ sep: a.sep }" :title="a.title"><button type="button" :data-act="a.act" :data-queued="a.queued ? '' : null" @click="a.run(note)" :disabled="busy || a.disabled"><span x-text="a.icon"></span> <span x-text="a.label"></span></button></span>
+          </template>
+        </div>
+        <textarea x-model="note" rows="3" :placeholder="'Note for the history: ' + arbiterName + ' reads it on its next pass and acts on it. With &quot;Ready&quot; or &quot;Reject&quot;, it is the reason. Ctrl+Enter sends; paste or drop an image.'"></textarea>
+        <button type="button" data-act="note" data-send @click="addNote(current)" :disabled="busy || !note.trim()">📝 Add the note</button>
+        <div class="act-error" x-show="actionError" x-text="actionError"></div>
+      </section>
+      <template x-for="s in SECTIONS" :key="s[0]">
+        <section x-show="current[s[0]]">
+          <h3 x-text="s[1]"></h3>
+          <div class="md" x-html="fmt(current[s[0]])"></div>
+        </section>
+      </template>
+      <div class="modal-tabs" role="tablist" aria-label="History and signals of the task">
+        <button type="button" role="tab" data-modal-tab="history" :aria-selected="String(modalTab === 'history')" @click="modalTab = 'history'">History</button>
+        <button type="button" role="tab" data-modal-tab="signals" :aria-selected="String(modalTab === 'signals')" @click="modalTab = 'signals'"
+                x-text="'Signals (' + taskSignals(current).length + ')'"></button>
+      </div>
+      <template x-if="modalTab === 'signals'">
+      <section data-task-signals>
+        <div class="empty" x-show="!taskSignals(current).length">No linked signal.</div>
+        <table class="signals" x-show="taskSignals(current).length">
+          <tbody>
+            <template x-for="v in taskSignals(current)" :key="v.id">
+              <tr class="sig-row" :data-task-signal="v.fingerprint" :title="signalTitle(v)">
+                <td class="c-state"><span class="badge" :class="'sg-' + v.state" :data-state="v.state" x-text="SIGNAL_STATES[v.state].label"></span></td>
+                <td class="c-str" data-strength x-text="v.strength"></td>
+                <td class="c-ico" :title="agentMeta(v.agent).name" x-text="agentMeta(v.agent).icon"></td>
+                <td><div class="sig-title" x-text="v.title"></div><div class="muted sig-key" x-text="v.fingerprint"></div>
+                  <template x-if="v.annotation"><div class="muted" data-annotation-line x-text="'📝 ' + firstLine(v.annotation.body)"></div></template></td>
+                <td class="c-pr"><template x-if="safeUrl(v.ref)"><a :href="safeUrl(v.ref)" target="_blank" rel="noopener noreferrer">link</a></template></td>
+                <td class="c-seen" data-seen x-text="v.seen + '/' + v.thresholds.window_days + ' · ' + v.seen14 + '/14'"></td>
+                <td class="c-strip"><span class="strip" role="img" :aria-label="'Seen ' + v.seen14 + ' day(s) out of 14'"><template x-for="c in strip(v)" :key="c.day">
+                  <span :class="{ on: c.count > 0 }" :data-day="c.day" :title="c.title"></span>
+                </template></span></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </section>
+      </template>
+      <template x-if="modalTab === 'history'">
+      <section>
+        <div class="hist-head">
+          <h3>History (<span data-history-count x-text="historyCount(current)"></span>)</h3>
+          <span class="hist-filter" role="group" aria-label="Events of the history">
+            <template x-for="f in HISTORY_FILTERS" :key="f[0]">
+              <button type="button" :data-history-filter="f[0]" :aria-pressed="historyFilter === f[0] ? 'true' : 'false'" @click="setHistoryFilter(f[0])" x-text="f[1]"></button>
+            </template>
+          </span>
+        </div>
+        <ul class="events">
+          <template x-for="e in historyOf(current)" :key="e.id">
+            <li :data-event="e.id">
+              <div class="ev-head">
+                <button type="button" class="ev-toggle" data-event-toggle :aria-expanded="unfolded[e.id] ? 'true' : 'false'" @click="toggleEvent(e)" :title="unfolded[e.id] ? 'Fold' : 'Show the full text'">
+                  <span x-text="eventIcon(e.kind)"></span>
+                  <strong x-text="e.kind"></strong> · <span x-text="who(e.author)"></span> · <span x-text="date(e.at)"></span>
+                  <span class="ev-first" x-show="!unfolded[e.id]" x-text="firstLine(e.body)"></span>
+                </button>
+                <template x-if="healthId(e)">
+                  <button type="button" class="ev-edit" data-act="health-detail" @click="toggleHealth(e)" :aria-expanded="healthDetails[e.id] ? 'true' : 'false'" title="Detail of this score">Detail</button>
+                </template>
+                <template x-if="editable(e) && editId !== e.id">
+                  <button type="button" class="ev-edit" data-act="edit-note" @click="startEdit(e)" :disabled="busy" title="Edit your note" aria-label="Edit your note">✏️</button>
+                </template>
+              </div>
+              <template x-if="unfolded[e.id] && editId !== e.id"><div class="md" x-html="fmt(e.body)"></div></template>
+              <template x-if="unfolded[e.id] && e.kind === 'edit'">
+                <div class="ev-detail">
+                  <template x-for="d in editDiff(current, e)" :key="d.field">
+                    <div class="diff" :data-diff="d.field">
+                      <div class="diff-label" x-text="d.label"></div>
+                      <template x-if="d.tooLong">
+                        <div>
+                          <span class="muted">Too long to diff. Before:</span>
+                          <pre class="diff-lines" x-text="d.before"></pre>
+                          <span class="muted">After:</span>
+                          <pre class="diff-lines" x-text="d.after"></pre>
+                        </div>
+                      </template>
+                      <template x-if="!d.tooLong">
+                        <pre class="diff-lines"><template x-for="(l, i) in d.lines" :key="i"><span :class="'d-' + l.op" :data-op="l.op" x-text="diffMark(l) + l.text"></span></template></pre>
+                      </template>
+                    </div>
+                  </template>
+                </div>
+              </template>
+              <template x-if="editId === e.id">
+                <div class="ev-editor" data-send-scope>
+                  <textarea x-model="editText" rows="4" aria-label="Note text" x-init="$nextTick(() => $el.focus())"
+                            placeholder="Your note. Ctrl+Enter saves; paste or drop an image."></textarea>
+                  <div class="acts">
+                    <button type="button" data-act="save-note" data-send @click="saveEdit(e)" :disabled="busy || !editText.trim()">Save</button>
+                    <button type="button" @click="editId = null">Cancel</button>
+                  </div>
+                </div>
+              </template>
+              <template x-if="healthDetails[e.id]">
+                <div class="ev-detail" data-health-detail>
+                  <span class="muted" x-show="healthDetails[e.id].loading">Loading…</span>
+                  <span class="act-error" x-show="healthDetails[e.id].error" x-text="healthDetails[e.id].error"></span>
+                  <span class="muted" x-show="!healthDetails[e.id].loading && !healthDetails[e.id].error && !healthDetails[e.id].detail">No detail.</span>
+                  <div class="md" x-show="healthDetails[e.id].detail" x-html="fmt(healthDetails[e.id].detail)"></div>
+                </div>
+              </template>
+            </li>
+          </template>
+        </ul>
+      </section>
+      </template>
+      <section x-show="commands(current).length">
+        <h3>Commands</h3>
+        <template x-for="c in commands(current)" :key="c.cmd">
+          <div class="cmd">
+            <span x-text="c.label"></span>
+            <input type="text" readonly :value="c.cmd" @focus="$event.target.select()">
+            <button type="button" @click="copy(c.cmd, $event)" x-text="copied === c.cmd ? 'Copied' : 'Copy'"></button>
+          </div>
+        </template>
+      </section>
+    </div>
+  </div>
+</template>
+
+<template x-if="currentQuestion">
+  <div class="overlay pop" @click.self="closeQuestion()">
+    <div class="modal small" role="dialog" aria-modal="true" aria-label="Decision to make" :data-question-modal="currentQuestion.id">
+      <button type="button" class="close" @click="closeQuestion()" aria-label="Close">✕</button>
+      <h2><span x-text="agentMeta(currentQuestion.author).icon"></span> <span data-question-line x-text="currentQuestion.question"></span></h2>
+      <div class="line">
+        <template x-if="currentQuestion.task_id">
+          <a href="#" data-act="question-task" @click.prevent="openQuestionTask(currentQuestion)" x-text="todoTaskLabel(currentQuestion)"></a>
+        </template>
+        <template x-if="safeUrl(currentQuestion.ref)">
+          <a data-question-ref :href="safeUrl(currentQuestion.ref)" target="_blank" rel="noopener noreferrer" x-text="currentQuestion.ref"></a>
+        </template>
+        <span x-text="'by ' + who(currentQuestion.author) + ' · ' + date(currentQuestion.asked_at)"></span>
+      </div>
+      <div class="todo-body md" data-question-detail x-html="fmt(currentQuestion.detail)"></div>
+      <div class="q-acts q-modal-acts">
+        <template x-for="(o, i) in currentQuestion.options" :key="i">
+          <button type="button" class="q-opt" :class="'q-c' + i + (currentQuestion.recommended === i + 1 ? ' rec' : '')" :data-option="i + 1"
+                  @click="answer(currentQuestion, { option: i + 1 })" :disabled="busy" x-text="o + (currentQuestion.recommended === i + 1 ? ' (recommended)' : '')"></button>
+        </template>
+        <template x-if="currentQuestion.todo_id && todo(currentQuestion.todo_id)">
+          <button type="button" data-act="question-todo" @click="openTodo(currentQuestion.todo_id)" :title="todo(currentQuestion.todo_id).title">📨 Open the to-do</button>
+        </template>
+      </div>
+      <div class="todo-result" data-send-scope>
+        <label for="question-free">Free answer</label>
+        <textarea id="question-free" x-model="freeText" rows="4" placeholder="Detailed answer… Ctrl+Enter sends; paste or drop an image."></textarea>
+        <div class="acts">
+          <button type="button" data-act="question-send" data-send @click="answer(currentQuestion, { text: freeText })" :disabled="busy || !freeText.trim()">Answer</button>
+        </div>
+      </div>
+      <div class="act-error" x-show="questionError" x-text="questionError"></div>
+    </div>
+  </div>
+</template>
+
+<template x-if="currentTodo">
+  <div class="overlay pop" @click.self="closeTodo()">
+    <div class="modal small" role="dialog" aria-modal="true" :aria-label="currentTodo.title" :data-todo-modal="currentTodo.id">
+      <button type="button" class="close" @click="closeTodo()" aria-label="Close">✕</button>
+      <h2><span x-text="todoIcon(currentTodo)"></span> <span x-text="currentTodo.title"></span></h2>
+      <div class="line">
+        <span class="badge inv" x-text="TODO_KINDS[currentTodo.kind] ? TODO_KINDS[currentTodo.kind].label : currentTodo.kind"></span>
+        <template x-if="currentTodo.target"><span>To: <strong data-todo-target x-text="currentTodo.target"></strong></span></template>
+        <template x-if="currentTodo.task_id">
+          <a href="#" data-act="todo-task" @click.prevent="openTodoTask(currentTodo)" x-text="todoTaskLabel(currentTodo)"></a>
+        </template>
+        <template x-if="!currentTodo.task_id && safeUrl(currentTodo.ref)">
+          <a :href="safeUrl(currentTodo.ref)" target="_blank" rel="noopener noreferrer" x-text="currentTodo.ref"></a>
+        </template>
+        <template x-if="!currentTodo.task_id && !currentTodo.ref"><span class="muted" data-todo-alone>no task</span></template>
+        <span x-text="'by ' + who(currentTodo.author) + ' · ' + date(currentTodo.created_at)"></span>
+      </div>
+      <div class="todo-body" data-todo-body>
+        <template x-if="currentTodo.kind === 'send'">
+          <pre class="todo-text" x-text="currentTodo.body"></pre>
+        </template>
+        <template x-if="currentTodo.kind !== 'send'">
+          <div class="md">
+            <template x-for="p in todoParts(currentTodo.body)" :key="p.key">
+              <div>
+                <template x-if="!p.code"><div x-html="fmt(p.text)"></div></template>
+                <template x-if="p.code">
+                  <div class="todo-block">
+                    <pre><code x-text="p.text"></code></pre>
+                    <button type="button" data-act="todo-copy" @click="copyText(p.text, 'b' + p.key, $el.previousElementSibling)" x-text="todoCopied === 'b' + p.key ? 'Copied' : 'Copy'"></button>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+      <template x-if="currentTodo.kind === 'send'">
+        <div class="acts">
+          <button type="button" data-act="todo-copy" @click="copyText(currentTodo.body, 'body', $el.closest('[data-todo-modal]').querySelector('.todo-text'))"
+                  x-text="todoCopied === 'body' ? 'Copied' : 'Copy the message'"></button>
+          <span class="muted">Copies the exact text.</span>
+        </div>
+      </template>
+      <template x-if="currentTodo.wants_result">
+        <div class="todo-result" data-send-scope>
+          <label for="todo-result">Result for the agent</label>
+          <textarea id="todo-result" x-model="todoResult" rows="5"
+                    placeholder="Paste the output or a link. No secret. Ctrl+Enter marks it done; paste or drop an image."></textarea>
+          <div class="acts">
+            <button type="button" data-act="todo-done" data-send @click="todoDone(currentTodo)" :disabled="busy">✓ Done</button>
+          </div>
+        </div>
+      </template>
+      <template x-if="!currentTodo.wants_result">
+        <div class="acts">
+          <button type="button" data-act="todo-done" @click="todoDone(currentTodo)" :disabled="busy">✓ Done</button>
+        </div>
+      </template>
+      <div class="acts todo-drop">
+        <input type="text" x-model="todoNote" aria-label="Note of the drop" placeholder="Note (optional): why it is no longer needed">
+        <button type="button" data-act="todo-drop" @click="todoDrop(currentTodo)" :disabled="busy" title="Drop the to-do: the task keeps a trace">Drop</button>
+      </div>
+      <div class="act-error" data-copy-error x-show="todoCopyError" x-text="todoCopyError"></div>
+      <div class="act-error" x-show="todoError" x-text="todoError"></div>
+    </div>
+  </div>
+</template>
+
+<template x-if="epicForm">
+  <div class="overlay pop" @click.self="epicForm = null">
+    <div class="modal small" role="dialog" aria-modal="true" aria-label="New epic" data-form="epic" data-send-scope>
+      <button type="button" class="close" @click="epicForm = null" aria-label="Close">✕</button>
+      <h2>New epic</h2>
+      <div class="form-grid">
+        <label for="epic-title">Title</label>
+        <input id="epic-title" type="text" x-model="epicForm.title" x-init="$nextTick(() => $el.focus())" placeholder="Dark mode for the settings page">
+        <label for="epic-source">Document</label>
+        <input id="epic-source" type="url" x-model="epicForm.source" placeholder="https://docs.example.com/… (optional, the document can be empty)">
+        <label for="epic-notes" class="form-top">Raw notes</label>
+        <textarea id="epic-notes" x-model="epicForm.notes" rows="6"
+                  placeholder="What you do not want to write in the document. Example: the task asks for X+Y, I think Z is enough, confirm the approach. Ctrl+Enter sends; paste or drop an image."></textarea>
+      </div>
+      <div class="acts">
+        <button type="button" data-act="create-epic" data-send @click="createEpic()" :disabled="busy || !epicForm.title.trim()">Create and launch a skipper</button>
+        <span class="muted">The epic starts in preparation. The skipper picks its emoji, runs a preliminary study and asks you its questions in "Decisions to make".</span>
+      </div>
+      <div class="act-error" x-show="epicError" x-text="epicError"></div>
+    </div>
+  </div>
+</template>
+
+<template x-if="taskForm">
+  <div class="overlay pop" @click.self="taskForm = null">
+    <div class="modal small" role="dialog" aria-modal="true" aria-label="New task" data-form="task" data-send-scope>
+      <button type="button" class="close" @click="taskForm = null" aria-label="Close">✕</button>
+      <h2>New task</h2>
+      <div class="form-grid">
+        <label for="task-title">Title</label>
+        <input id="task-title" type="text" x-model="taskForm.title" x-init="$nextTick(() => $el.focus())" placeholder="Optional: the PR, the notes or the source name the task">
+        <label for="task-pr">PR link</label>
+        <input id="task-pr" type="url" x-model="taskForm.pr_url" placeholder="https://github.com/…/pull/123 (optional: the task starts in review)">
+        <label for="task-source">Source link</label>
+        <input id="task-source" type="url" x-model="taskForm.source" placeholder="https://… (optional: a ticket, a page, a thread)">
+        <label for="task-repo">Repo</label>
+        <select id="task-repo" x-model="taskForm.repo">
+          <option value="">Default repo</option>
+          <template x-for="d in repos.filter((x) => !x.default)" :key="d.key">
+            <option :value="d.key" x-text="d.key + (d.github ? ' · ' + d.github : '')"></option>
+          </template>
+        </select>
+        <label for="task-notes" class="form-top">Notes</label>
+        <textarea id="task-notes" x-model="taskForm.notes" rows="6"
+                  placeholder="A few words of context. Ctrl+Enter sends; paste or drop an image."></textarea>
+      </div>
+      <div class="acts">
+        <button type="button" data-act="create-task" data-send @click="createTask()" :disabled="busy || taskFormEmpty">Create the task</button>
+        <span class="muted" x-text="'Every field is optional, one is enough. No agent starts now: ' + arbiterName + ' completes the task at its next pass.'"></span>
+      </div>
+      <div class="act-error" x-show="taskError" x-text="taskError"></div>
+      <div class="acts" x-show="taskDuplicate !== null">
+        <button type="button" data-act="open-duplicate" @click="openDuplicate()" x-text="'Open task ' + taskDuplicate"></button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template x-if="rejectingTask">
+  <div class="overlay pop" @click.self="rejecting = null">
+    <div class="modal small" role="dialog" aria-modal="true" aria-label="Refusal reason" data-reject>
+      <button type="button" class="close" @click="rejecting = null" aria-label="Close">✕</button>
+      <h2>🚫 Reject: why?</h2>
+      <p class="muted" x-text="'#' + rejectingTask.id + ' ' + rejectingTask.title"></p>
+      <div class="reasons" role="group" aria-label="Refusal reason">
+        <template x-for="(r, i) in CLOSED_REASONS" :key="r[0]">
+          <button type="button" :data-reason="r[0]" :title="r[2]" :disabled="busy" @click="chooseReason(r[0])"
+                  x-init="i === 0 && $nextTick(() => $el.focus())" x-text="r[1]"></button>
+        </template>
+      </div>
+      <p class="muted" x-show="rejecting && rejecting.note">The note of the dialog goes with the reason.</p>
+    </div>
+  </div>
+</template>
+
+<template x-if="closingTask">
+  <div class="overlay pop" @click.self="closingEpic = null">
+    <div class="modal small" role="dialog" aria-modal="true" aria-label="Closing reason" data-closing-box data-send-scope>
+      <button type="button" class="close" @click="closingEpic = null" aria-label="Close">✕</button>
+      <h2>🏁 Close the epic: why?</h2>
+      <p class="muted" x-text="'#' + closingTask.id + ' ' + closingTask.title"></p>
+      <textarea id="closing-reason" x-model="closingEpic.reason" rows="4" x-init="$nextTick(() => $el.focus())"
+                placeholder="Why you stop here. The skipper reads it, ends its closing work, then closes the epic or asks you to keep it open. Ctrl+Enter sends."></textarea>
+      <div class="acts">
+        <button type="button" data-act="send-close" data-send @click="sendClose()" :disabled="busy">🏁 Ask to close</button>
+        <button type="button" data-act="cancel-close" @click="closingEpic = null">Cancel</button>
+      </div>
+      <div class="act-error" data-closing-error x-show="closingEpic.error || actionError" x-text="closingEpic.error || actionError"></div>
+    </div>
+  </div>
+</template>
+
+<div class="toast flash" x-show="flash" x-cloak data-flash role="status" x-text="flash"></div>
+<div class="toast" x-show="uploading || uploadError" x-cloak data-upload-status @click="uploadError = ''"
+     x-text="uploadError || 'Uploading the image…'" :title="uploadError ? 'Click to close' : ''"></div>
+</body>
+</html>
