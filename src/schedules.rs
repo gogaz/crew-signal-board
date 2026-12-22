@@ -259,6 +259,20 @@ impl Cron {
         out
     }
 
+    /// True when every run falls in the active hours: each time of day, and each day of the week.
+    /// A rule on the day of month alone falls on any day of the week: only its times count.
+    fn inside(&self, w: &crate::config::Wake) -> bool {
+        let free = |mask: u64, lo: u32, hi: u32| values(mask, lo, hi).len() as u32 == hi - lo + 1;
+        let by_date = !free(self.days, 1, 31) && free(self.weekdays, 0, 6);
+        self.times()
+            .iter()
+            .all(|(h, m)| w.active_minute(h * 60 + m))
+            && (by_date
+                || values(self.weekdays, 0, 6)
+                    .iter()
+                    .all(|d| w.active_day(((d + 6) % 7) as usize)))
+    }
+
     /// The last matching minute `m` with `after < m <= upto`.
     pub fn prev_match(&self, after: NaiveDateTime, upto: NaiveDateTime) -> Option<NaiveDateTime> {
         let upto = upto.with_second(0)?.with_nanosecond(0)?;
@@ -710,8 +724,31 @@ fn check_target(paths: &Paths, cfg: &Config, conn: &Connection, kind: &str, t: &
     Ok(())
 }
 
+/// Code 2 for a resident or a skipper with a run outside the active hours: its session would wait
+/// for the next active hour. A collector and a job start no session: any hour.
+fn check_active<Tz: TimeZone>(
+    wake: &crate::config::Wake,
+    kind: &str,
+    cron: Option<&Cron>,
+    at: Option<DateTime<Utc>>,
+    tz: &Tz,
+) -> Result<()> {
+    let inside =
+        cron.is_none_or(|c| c.inside(wake)) && at.is_none_or(|a| wake.active(local_of(a, tz)));
+    if inside || !["resident", "skipper"].contains(&kind) {
+        return Ok(());
+    }
+    Err(usage(format!(
+        "{}: outside the active hours ({}, local time): no session of a {kind} starts then. Pick a \
+         time inside them",
+        if cron.is_some() { "--cron" } else { "--at" },
+        wake.words()
+    )))
+}
+
 /// Writes a schedule (`csb schedule add`, `POST /api/schedules`). Code 2 for a second target or
-/// time rule, a cron that does not parse, a date in the past, an unknown target, an author
+/// time rule, a cron that does not parse, a date in the past, an unknown target, a run of an agent
+/// outside the active hours, an author
 /// that may not write it, or a fourth pending schedule of the skipper of an epic. Returns its id.
 #[allow(clippy::too_many_arguments)]
 pub fn add<Tz: TimeZone>(
@@ -738,11 +775,11 @@ pub fn add<Tz: TimeZone>(
             "reason of a schedule: {REASON_MAX} characters at most"
         )));
     }
-    if let Some(c) = &cron {
-        Cron::parse(c)?;
-    }
-    let at = at.map(|a| parse_at(&a, now, tz).map(fmt_utc)).transpose()?;
+    let rule = cron.as_deref().map(Cron::parse).transpose()?;
+    let at = at.map(|a| parse_at(&a, now, tz)).transpose()?;
     check_target(paths, cfg, conn, &new.kind, &new.target)?;
+    check_active(&cfg.wake, &new.kind, rule.as_ref(), at, tz)?;
+    let at = at.map(fmt_utc);
     db::write(conn, |tx| {
         if db::skipper_epic(author).is_some() {
             let pending: i64 = tx.query_row(
@@ -1668,5 +1705,53 @@ mod tests {
             cron("*/15 9-17 * * *").words(),
             "every day, at minute 00, 15, 30, 45 of the hours 09 to 17"
         );
+    }
+    /// Specs "Date of an agent inside the active hours", "Cron of an agent inside the active
+    /// hours" and "Collectors and jobs at any hour".
+    #[test]
+    fn a_schedule_of_an_agent_stays_in_the_active_hours() {
+        let tz = chrono::FixedOffset::east_opt(3600).unwrap();
+        let week: crate::config::Wake = serde_json::from_value(serde_json::json!({
+            "days": ["mon", "tue", "wed", "thu", "fri"], "from": "09:00", "to": "19:00" }))
+        .unwrap();
+        let date = |w: &crate::config::Wake, kind: &str, t: &str| {
+            let at = parse_at(t, utc("2026-12-21 07:00"), &tz).unwrap();
+            check_active(w, kind, None, Some(at), &tz)
+        };
+        // 2026-12-22 is a Tuesday, 2026-12-26 a Saturday.
+        assert!(date(&week, "skipper", "2026-12-22T09:00").is_ok());
+        assert!(date(&week, "skipper", "2026-12-22T18:59").is_ok());
+        for t in ["2026-12-22T08:59", "2026-12-22T19:00", "2026-12-26T10:00"] {
+            let e = date(&week, "skipper", t).unwrap_err();
+            assert_eq!(e.code, crate::EXIT_USAGE);
+            assert!(
+                e.message
+                    .contains("mon, tue, wed, thu, fri, from 09:00 to 19:00"),
+                "{}",
+                e.message
+            );
+        }
+        // 18:30 UTC is 19:30 here: the hours are local.
+        assert!(date(&week, "resident", "2026-12-22T18:30:00Z").is_err());
+        let always = crate::config::Wake::default();
+        assert!(date(&always, "skipper", "2026-12-26T03:00").is_ok());
+
+        let rule = |kind: &str, c: &str| check_active(&week, kind, Some(&cron(c)), None, &tz);
+        for c in ["0 9-17/2 * * 1-5", "0 10 1 * *", "0 10 1 * 1-5"] {
+            assert!(rule("resident", c).is_ok(), "{c}");
+        }
+        for c in [
+            "0 9-21/4 * * 1-5",
+            "0 10 * * *",
+            "0 10 * * 0",
+            "0 10 1 * 6",
+            "0 20 1 * *",
+        ] {
+            assert!(rule("resident", c).is_err(), "{c}");
+        }
+        for kind in ["collector", "job"] {
+            assert!(rule(kind, "0 8 * * *").is_ok(), "{kind}");
+            assert!(date(&week, kind, "2026-12-26T03:00").is_ok(), "{kind}");
+        }
     }
 }

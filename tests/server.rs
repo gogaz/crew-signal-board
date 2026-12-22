@@ -3973,6 +3973,46 @@ fn closing_routes() {
     assert!(r.fake_calls().is_empty(), "no session starts");
 }
 
+/// Spec `schedules`, "Cron of an agent inside the active hours" and "Collectors and jobs at any
+/// hour": the same refusal from the page and from the CLI.
+#[test]
+fn schedule_of_an_agent_outside_the_active_hours() {
+    let r = Root::new("schedules-hours");
+    r.set_config("jobs", serde_json::json!({ "sweep": { "argv": ["true"] } }));
+    r.set_config(
+        "wake",
+        serde_json::json!({ "days": ["mon", "tue", "wed", "thu", "fri"], "from": "09:00", "to": "19:00" }),
+    );
+    let s = start(&r);
+    let tok = token(s.port);
+    let add = |kind: &str, target: &str, cron: &str| {
+        let body = serde_json::json!({ "target_kind": kind, "target": target, "cron": cron });
+        post(s.port, &tok, "/api/schedules", &body.to_string())
+    };
+    for cron in ["0 20 * * 1-5", "0 10 * * *"] {
+        let refused = add("resident", "captain", cron);
+        assert_eq!(refused.status, 400, "{cron}");
+        assert!(
+            refused.body.contains("from 09:00 to 19:00"),
+            "{}",
+            refused.body
+        );
+        let out = r
+            .cmd()
+            .args(["schedule", "add", "--resident", "captain", "--cron", cron])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{cron}");
+    }
+    assert_eq!(
+        r.json(&["schedule", "list", "--all", "--json"]),
+        serde_json::json!([]),
+        "nothing created"
+    );
+    assert_eq!(add("resident", "captain", "0 10 * * 1-5").status, 200);
+    assert_eq!(add("job", "sweep", "0 8 * * *").status, 200);
+}
+
 /// Change `schedules`, spec `schedules`: "Read without a token", "Command sent by the page"; spec
 /// `board-security`: each new route behind every check of a page action; the writes signed
 /// `board`.

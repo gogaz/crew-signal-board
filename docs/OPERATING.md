@@ -144,6 +144,11 @@ csb schedule show 3
 csb schedule disable 3 | enable 3 | rm 3 | run 3
 ```
 
+A schedule of a resident or of a skipper must stay inside the active hours (`wake` in the config):
+the board refuses another date or cron, because no session starts then. With active days from Monday
+to Friday, write `0 10 * * 1-5`, not `0 10 * * *`. A collect or a job runs at any hour. A schedule
+written before a change of the active hours stays, and its event waits for the next active hour.
+
 You write any schedule, from the page or the command line. The skipper of an epic asks to come
 back at a date (`--skipper <id> --at <date>`, 3 pending at most); no other agent writes one.
 

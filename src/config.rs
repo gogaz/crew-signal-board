@@ -516,21 +516,37 @@ impl Wake {
     /// True when the tick may launch a session at this local time.
     pub fn active(&self, now: chrono::NaiveDateTime) -> bool {
         use chrono::{Datelike, Timelike};
-        let day = DAYS[now.weekday().num_days_from_monday() as usize];
-        if let Some(days) = &self.days {
-            if !days.iter().any(|d| d == day) {
-                return false;
-            }
-        }
+        self.active_day(now.weekday().num_days_from_monday() as usize)
+            && self.active_minute(now.hour() * 60 + now.minute())
+    }
+
+    /// True for an active day of the week, 0 for Monday.
+    pub fn active_day(&self, from_monday: usize) -> bool {
+        self.days
+            .as_ref()
+            .is_none_or(|days| days.iter().any(|d| d == DAYS[from_monday]))
+    }
+
+    /// True for an active minute of the day, `to` excluded.
+    pub fn active_minute(&self, m: u32) -> bool {
         match (
             self.from.as_deref().and_then(minutes_of),
             self.to.as_deref().and_then(minutes_of),
         ) {
-            (Some(f), Some(t)) => {
-                let m = now.hour() * 60 + now.minute();
-                f <= m && m < t
-            }
+            (Some(f), Some(t)) => f <= m && m < t,
             _ => true,
+        }
+    }
+
+    /// The active hours in words, for a refusal: "mon, tue, wed, thu, fri, from 09:00 to 19:00".
+    pub fn words(&self) -> String {
+        let days = match &self.days {
+            Some(d) => d.join(", "),
+            None => "every day".to_string(),
+        };
+        match (&self.from, &self.to) {
+            (Some(f), Some(t)) => format!("{days}, from {f} to {t}"),
+            _ => days,
         }
     }
 }

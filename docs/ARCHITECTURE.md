@@ -2274,6 +2274,9 @@ rule. The tick fires it; the page and `csb schedule` show it.
   pending at most; any other author reads only (code 2, nothing written). Enable, disable and run:
   the operator only. Closing an epic (`merged`, `ignored`) deletes the schedules of its skipper in
   the same write (`db::update_core`).
+- Active hours (`schedules::check_active`, at the write only): code 2 for a resident or a skipper
+  whose date, or one time or day of the week of whose cron, is outside `wake`. A cron on the day of
+  month alone is checked on its times. A collector and a job start no session: any hour.
 - Due rule (`schedules::due`, step 4c of the tick): a cron schedule is due when one of its minutes
   falls after its last firing (or its creation) and up to now; it fires once per tick, whatever the
   number of matched minutes. When the last matched minute is 60 minutes old or more (the tick was

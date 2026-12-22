@@ -223,3 +223,44 @@ row and MUST NOT create another schedule.
 #### Scenario: Database of version 16
 - **WHEN** csb opens a database of version 16 with two declared sources
 - **THEN** the database has version 17, two disabled schedules of collectors, and every former row
+
+### Requirement: Date of an agent inside the active hours
+csb SHALL refuse with code 2 a one-shot schedule of a resident or of a skipper whose date is
+outside the active hours of the config `wake`, in the local time of the machine. The message SHALL
+give the active hours. Without active hours in the config, csb SHALL refuse nothing.
+
+#### Scenario: Evening
+- **WHEN** `wake` is Monday to Friday from 09:00 to 19:00 and `skipper-12` runs `csb schedule add --skipper 12 --at 2026-12-22T20:00`
+- **THEN** csb refuses with code 2, names the five days, 09:00 and 19:00, and creates nothing
+
+#### Scenario: Saturday
+- **WHEN** the operator asks the same from the page for a Saturday at 10:00
+- **THEN** the form shows the refusal and no schedule is created
+
+#### Scenario: No active hours
+- **WHEN** the config sets no days and no hours in `wake`
+- **THEN** a schedule at 03:00 is accepted
+
+### Requirement: Cron of an agent inside the active hours
+csb SHALL refuse with code 2 a cron of a resident or of a skipper when one of its times of day is
+outside the active hours, or when it matches an inactive day of the week. A cron that restricts the
+day of month and not the day of week SHALL be checked on its times only. The message SHALL give the active hours.
+
+#### Scenario: One time too late
+- **WHEN** the active hours are 09:00 to 19:00 and the operator adds `0 9-21/4 * * 1-5` for `captain`
+- **THEN** csb refuses with code 2 and creates nothing
+
+#### Scenario: Every day
+- **WHEN** the active days are Monday to Friday and the operator adds `0 10 * * *` for `captain`
+- **THEN** csb refuses with code 2 and creates nothing
+
+#### Scenario: First of the month
+- **WHEN** the active days are Monday to Friday and the operator adds `0 10 1 * *` for `captain`
+- **THEN** the schedule is created, and a first of the month on a Sunday waits for Monday
+
+### Requirement: Collectors and jobs at any hour
+The active hours MUST NOT restrict a schedule of a collector or of a job.
+
+#### Scenario: Collect before the active hours
+- **WHEN** the active hours start at 09:00 and the operator adds `0 8 * * 1-5` for `collector patterns`
+- **THEN** the schedule is created

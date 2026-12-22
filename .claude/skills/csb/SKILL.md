@@ -1002,7 +1002,8 @@ Who writes: the operator (`board`, `operator`, `cli`) any schedule, and `enable`
 `run`; `skipper-<id>` adds and removes the one-shot schedules of its own epic, 3 pending at most,
 never a cron; every other author reads only (code 2, nothing written). Code 2 also for two targets
 or two rules, a cron that does not parse (the message names the field), a date in the past, an
-unknown target, a reason over 500 characters. Code 1 for an unknown id. Closing an epic removes the
+unknown target, a reason over 500 characters, and a resident or a skipper with a run outside the
+active hours (config `wake`; the message gives them, pick a time inside). Code 1 for an unknown id. Closing an epic removes the
 schedules of its skipper.
 
 The tick fires a due schedule once (a cron minute missed by 60 minutes or more is `skipped`; a date
