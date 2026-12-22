@@ -22,10 +22,10 @@ SHALL be one read-only GraphQL query of `gh` for the 100 PRs of `@me` updated la
 - **THEN** no shell interprets this name
 
 ### Requirement: Fields of a PR
-Each object SHALL carry `url`, `state` (`OPEN`, `MERGED` or `CLOSED`), `draft`, `branch`, `sha`,
+Each object SHALL carry `url`, `title`, `state` (`OPEN`, `MERGED` or `CLOSED`), `draft`, `branch`, `sha`,
 `mergeable` (`MERGEABLE`, `CONFLICTING` or `UNKNOWN`), `merged_at`, `checks` (`NONE`, `PENDING`,
-`SUCCESS` or a failure value), and four counts: `comments`, `reviews`, `threads` and
-`thread_comments`. An unknown field, a missing field or a value of another type SHALL make the
+`SUCCESS` or a failure value), `review` (`NONE`, `APPROVED` or `CHANGES_REQUESTED`), and five
+counts: `comments`, `reviews`, `threads`, `thread_comments` and `open_threads`. An unknown field, a missing field or a value of another type SHALL make the
 output invalid.
 
 #### Scenario: Other forge
@@ -53,9 +53,10 @@ next complete watch of this repo SHALL lift the outage.
 - **THEN** the snapshot of `main` does not change, no event is recorded, and the page shows the outage `watch:main`
 
 ### Requirement: Snapshot
-The watch SHALL keep, for each PR, its PR key, its branch, its head sha, its state (`open`, `merged`
+The watch SHALL keep, for each PR, its PR key, its title, its branch, its head sha, its state (`open`, `merged`
 or `closed`), its draft flag, its checks (`none`, `pending`, `passed` or `failed`), its conflict
-flag and its four counts. A `mergeable` of `UNKNOWN` SHALL keep the conflict flag of the snapshot.
+flag, its review state (`none`, `approved` or `changes_requested`), its merge date and its five
+counts. A `mergeable` of `UNKNOWN` SHALL keep the conflict flag of the snapshot.
 The backup MUST NOT keep these rows.
 
 #### Scenario: Checks of a PR
@@ -65,6 +66,10 @@ The backup MUST NOT keep these rows.
 #### Scenario: Mergeable not computed yet
 - **WHEN** the snapshot says that the PR 123 conflicts, and the command gives `"mergeable": "UNKNOWN"`
 - **THEN** the snapshot still says that the PR 123 conflicts, and no event is recorded
+
+#### Scenario: Title changed on the forge
+- **WHEN** only the title of an open PR changed since the last watch
+- **THEN** the snapshot carries the new title, and no event is recorded
 
 ### Requirement: Link by the branch suffix
 A PR whose branch ends with `-t<id>` SHALL belong to the task `<id>` when this task is a simple task
@@ -209,3 +214,49 @@ as running when another check already failed.
 #### Scenario: Checks restarted after a push
 - **WHEN** the snapshot of the PR 123 carries `failed`, a push starts the checks again, and they end with a failure
 - **THEN** the snapshot goes to `pending`, then to `failed`, and one new `pr-checks-failed` event is recorded
+
+### Requirement: Review state of a PR
+The field `review` SHALL be `CHANGES_REQUESTED` when the last opinion of at least one person asks
+for changes, else `APPROVED` when at least one person approved, else `NONE`. The default watch
+command MUST NOT count the opinion of a bot. A later comment MUST NOT change an opinion.
+
+#### Scenario: One approval, one request
+- **WHEN** one person approved the PR and another requested changes
+- **THEN** the snapshot carries `changes_requested`
+
+#### Scenario: Bot
+- **WHEN** only a bot requested changes
+- **THEN** the snapshot carries `none`
+
+### Requirement: Unresolved threads
+The field `open_threads` SHALL count the review threads that no one resolved. `threads` SHALL keep
+counting every thread, and its events SHALL NOT change.
+
+#### Scenario: Thread resolved
+- **WHEN** a PR has 3 threads and a person resolves one
+- **THEN** the snapshot carries 3 threads and 2 open threads, and no event is recorded
+
+### Requirement: Replaced check
+The default watch command MUST NOT count a cancelled check as a failure when a newer run of the same
+workflow on the same commit replaced its run. A cancelled check that nothing replaced SHALL still
+count as a failure.
+
+#### Scenario: Title check restarted
+- **WHEN** a run of the title workflow was cancelled, a newer run of this workflow passed on the same commit, and every other check passed
+- **THEN** the snapshot carries `passed`, and no `pr-checks-failed` event is recorded
+
+#### Scenario: Run cancelled by hand
+- **WHEN** the only run of the test workflow was cancelled
+- **THEN** the snapshot carries `failed`
+
+### Requirement: Date of a merge
+The snapshot SHALL keep the merge date that the forge gives, for a PR with or without a task. After
+the migration, the next complete watch SHALL fill the date of each merged PR in its output.
+
+#### Scenario: PR without a task
+- **WHEN** the watch reads a merged PR that no task carries
+- **THEN** the snapshot carries its merge date, and no task changes
+
+#### Scenario: Database from before the change
+- **WHEN** the snapshot holds a merged PR without a date and the watch reads this PR again
+- **THEN** the snapshot carries its date, and no event is recorded

@@ -4,13 +4,14 @@ The reference of the web page at `http://127.0.0.1:8737/`. Start with the [READM
 The words resident, pawn, skipper, admiral and arbiter are defined in the
 [glossary](CONFIGURATION.md#glossary).
 
-The page has two views, "Tasks" (the default: where does the work stand?) and "Agents" (what do the
-agents see and do?). Click a view, or use the arrows, Home and End. The view and its tab stay the
-same during the session of the browser tab. The header and the outages show in both views.
+The page has three views: "Tasks" (the default: where does the work stand?), "PRs" (what must I read
+or merge?) and "Agents" (what do the agents see and do?). Click a view, or use the arrows, Home and End. The view and its tab stay the
+same during the session of the browser tab. The header and the outages show in every view.
 
 | View | Content |
 |---|---|
-| Tasks | "Decisions to make", "To do", "🛠️ Manual epics", "⛵ Managed epics", then the board with the tabs "Open" (default), "Closed" and "Paused", then "Strongest signals". |
+| Tasks | "Decisions to make", "To do", "🛠️ Manual epics", "⛵ Managed epics", then the board with its filter ("Active" by default), then "Strongest signals". |
+| PRs (n) | Every open PR by next step. The number counts the PRs that wait for you: to merge or to read. |
 | Agents | The tabs "Activity & events" (default: the activity feed, then the wake events), "Signals", "Results", "Memory" and "Schedules". |
 
 - **Crew line**, in the header, in every view: do the agents work? A mark, the state in words, the
@@ -24,7 +25,6 @@ same during the session of the browser tab. The header and the outages show in b
   | ▶ Awake | An agent or a pawn runs: the line names it. "Runs" means that it holds a lock, so a lock that nobody released keeps this state until it expires (120 minutes by default). |
   | ⏸ Held | Work waits and cannot start: the harness is logged out, or a ready task finds no free PR slot, or every pending event is held. The line says which one. |
   | ○ Idle | Nothing waits, or the next tick starts it. |
-
 - **❓ N questions** and **☑️ N actions to do**, in the header after the PR slots: the open questions
   and to-dos, each hidden at zero, in every view. The header stays on screen when the page scrolls.
 - **Outage banner**, in red at the very top: a tool of the agents is down and waits for an action
@@ -58,8 +58,11 @@ same during the session of the browser tab. The header and the outages show in b
   record and the agent reads the result. The row of a task, a kanban card and the row of an epic show
   📨 and the number of open to-dos. The zone hides when there is nothing to do. No secret in a
   result.
-- **Activity feed** ("Activity & events" tab of "Agents"): four cards on top (tasks created today, tasks merged today, open tasks,
-  signals seen today), the first two with one bar per day over 14 days. Then one row per agent that
+- **Activity feed** ("Activity & events" tab of "Agents"): five cards on top: tasks created today (with one
+  bar per day over 14 days), open tasks, signals seen today, "Merged daily" (PRs merged today, then
+  yesterday) and "Merged weekly" (this week, then last week). A PR counts on the day of its merge on
+  GitHub, in local time, with or without a task, whatever the agent filter; a week runs from Monday
+  to Sunday. Then one row per agent that
   ran a pass in the last 7 days, the most recent on top: the agent, the time of its last pass, one bar
   per day over 7 days with "N today", the summary of its last pass with work, then the time of that
   pass and "N quiet since". An agent ends each pass with `csb pass --summary` (it did work) or
@@ -90,15 +93,15 @@ same during the session of the browser tab. The header and the outages show in b
   refusals with their reasons. An agent with a high refusal rate has a skill to fix.
 - **Agent filter** ("All agents", at the top): filters the feed, the board and the metrics. "Skipper"
   keeps the passes of the skippers and those of the admiral.
-- **⛵ Managed epics** (view "Tasks", under "🛠️ Manual epics"): one row per open automatic epic (the finished ones are in the "Closed"
-  tab): its emoji, its title, where it stands, the number of subtasks by state, of open PRs and of
+- **⛵ Managed epics** (view "Tasks", under "🛠️ Manual epics"): one row per open automatic epic (the finished ones are in the filter "Closed"
+  of the board): its emoji, its title, where it stands, the number of subtasks by state, of open PRs and of
   questions (those of the epic and of its subtasks). A click opens the epic. Neither the open epics
-  nor their subtasks are in the board: the subtasks live in the kanban of their epic, in no tab. The
+  nor their subtasks are in the board: the subtasks live in the kanban of their epic, with no filter. The
   metrics always count them. A question of a subtask arrives in "Decisions to make" and opens the
   subtask.
 - **🛠️ Manual epics** (top of the view "Tasks", right above "⛵ Managed epics", hidden when empty):
   the open epics that move only when you ask, with the same row. 🖐 "Manual" on the row of an epic moves it there; 🤖 "Automatic"
-  moves it back. Neither button starts a session. A paused manual epic is in the "Paused" tab only.
+  moves it back. Neither button starts a session. A paused manual epic is in the filter "Paused" only.
 - **＋ New task** (at the top, next to "New epic"): title, PR link, source link, repo and notes.
   Every field is optional, one is enough. "Create the task" creates a task of origin `operator`,
   assigned to the arbiter of the registry: in review at once with a PR link, proposed without one.
@@ -122,13 +125,23 @@ same during the session of the browser tab. The header and the outages show in b
   ⏳ running, ❔ failed; the tooltip gives the verdict, the short sha and the reason, and "stale"
   when the PR has a newer commit than the reviewed one. The modal repeats the mark, the verdict, the
   reason and the sha, and the verdict enters the history with the full answer. 🔒 marks a task locked by an agent (`csb lock`), with its author and its
-  time: a lock on its id, or on its PR whatever the spelling. Three tabs above the board, with their
-  count: "Open" (default), "Closed" and "Paused". "Closed" shows only the merged and ignored tasks, epics included, the
-  most recently updated first. "Paused" shows the paused tasks and epics, with the pause date. No
-  tab shows a subtask of an epic: it is in the kanban of its epic. The arrows, Home and End change
-  the tab; the chosen tab stays the same during the session of the browser tab. The page updates by
+  time: a lock on its id, or on its PR whatever the spelling. The filter "State" above
+  the board has three choices, each with its count: "Active" (default: proposed, ready, in
+  progress, in review), "Paused" and "Closed". "Closed" shows the merged and ignored tasks, epics
+  included, the most recently updated first. "Paused" shows the paused tasks and epics, with the
+  pause date. No choice shows a subtask of an epic: it is in the kanban of its epic. The choice
+  stays the same during the session of the browser tab. The page updates by
   itself.
-- **Strongest signals** (under the table, on the "Open" tab: a preview of the next tasks): the strongest due signals and
+- **PRs** (view "PRs"): every open PR that the PR watch reads, once, in an epic or not, with a task or
+  not. "Ready to merge" comes first, then "Drafts to read"; in a group, the PR that waits for the
+  longest comes first. "Not your turn" is folded and shows its counts: "Blocked" (conflict, failed
+  checks, changes requested by a person, unresolved thread, or a review with gaps) and "Waiting"
+  (checks or review at work, or a review to come on the last commit). A row shows the title, the code of
+  the task (a click opens it), the epic, why the PR stands there, and the link to GitHub. A normal
+  state shows nothing: no "checks passed". "not reviewed" means that no review of the board covers the
+  PR. A blocked PR carries 👊 when its task has it. "Group by: Epic" shows every PR under its epic, with
+  its step in words. The page never writes on GitHub: you merge there.
+- **Strongest signals** (under the table, with the filter "Active": a preview of the next tasks): the strongest due signals and
   families (a family when it is due as a family) that no open task answers: what the arbiter may
   pick next. Weak, muted and backlog signals stay out. As many rows as `open_prs_max` (10 when it
   is not set), hidden when empty. A row, in columns that line up: strength, agent, title, days seen

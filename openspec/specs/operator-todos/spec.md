@@ -154,3 +154,11 @@ this subtask.
 #### Scenario: To-do by the PR of a subtask
 - **WHEN** `unblocker` runs `csb todo add --ref <PR URL of the subtask 13> --kind do --title "Rerun the job" --body @steps.md`
 - **THEN** the to-do is open and attached to the subtask 13
+
+### Requirement: Title of a to-do opens it
+A click on the title of a to-do line, in the zone "To do" or in the modal of a task, SHALL open the
+modal of the to-do, as "Open" does.
+
+#### Scenario: Click on the title
+- **WHEN** the operator clicks the title on the line of a to-do
+- **THEN** the modal of this to-do opens, and no task opens

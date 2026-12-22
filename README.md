@@ -17,7 +17,7 @@ people work best with something they can see: csb gives each side its own way in
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
-  <img alt="The board: decisions to make, activity of the agents, open tasks with their PRs, strongest signals" src="docs/images/board.png">
+  <img alt="The view Tasks: decisions to make, actions to do, epics, open tasks with their PRs, strongest signals" src="docs/images/board.png">
 </picture>
 
 *Invented data. The page is served on `127.0.0.1` by the same binary as the CLI.*
@@ -76,11 +76,27 @@ not supported for the full install. Windows is not supported.
 
 ## A closer look
 
+**Every open pull request has a next step**: merge it, read it, or leave it to the crew. A blocked
+one says why.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/prs-dark.png">
+  <img alt="The view PRs: ready to merge, drafts to read, then the blocked and waiting ones with their reasons" src="docs/images/prs.png">
+</picture>
+
+**You see that the crew works**: the last pass of each agent, and what the board gained today and
+this week.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/agents-dark.png">
+  <img alt="The view Agents: metric cards, with the PRs merged by day and by week, then the last pass of each agent" src="docs/images/agents.png">
+</picture>
+
 **Every signal has a memory**: the days it was seen, its strength, and what the agents learned.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/signals-dark.png">
-  <img alt="The Signals tab: strength, days seen and the note of an agent for each signal" src="docs/images/signals.png">
+  <img alt="The Signals tab of the view Agents: strength, days seen and the note of an agent for each signal" src="docs/images/signals.png">
 </picture>
 
 **Every task has its proof**: the facts, the expected result, the limits, and the verdict of a review
@@ -252,7 +268,7 @@ With the install done and the harness file in place:
    signal is "weak" until the collect sees it on 3 days out of 7 (key `signals` of the config).
 
 3. Make a task from a signal: ➕ on its row. Your click is the go-ahead: the task appears in the
-   "Open" tab of the view "Tasks", in the state "ready", with the agent `watcher`, the days seen in its facts and the
+   view "Tasks", in the state "ready", with the agent `watcher`, the days seen in its facts and the
    investigation mark, and its cloud pawn starts at once: an agent that opens a PR; it spends
    tokens. ⛵ on the row makes an epic instead, for a problem of several PRs.
 
@@ -305,7 +321,7 @@ needs a reason.
 | [docs/RESIDENTS.md](docs/RESIDENTS.md) | Write your own residents: the registry, replace a base skill, add a resident or a collector, schedule a pass. |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Glossary, every file of `local/`, every key of `config.json` and `local/harness.json`, the template variables, the systemd units. |
 | [docs/COLLECTORS.md](docs/COLLECTORS.md) | The contract of a collector and its declaration. |
-| [docs/PAGE.md](docs/PAGE.md) | The web page: tabs, buttons, modals, notifications. |
+| [docs/PAGE.md](docs/PAGE.md) | The web page: views, tabs, buttons, modals, notifications. |
 | [docs/OPERATING.md](docs/OPERATING.md) | Epics, tick, schedules, review of a PR, collect, results, backup, repos, private folder, files. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, database, HTTP API, security, agent launch. |
 | [.claude/skills/csb/SKILL.md](.claude/skills/csb/SKILL.md) | The `csb` command as the agents see it (`csb --help` too). |
@@ -330,7 +346,7 @@ The prompts and logs of the agents are in `runs/`.
 - **Untrusted text stays data.** Task text is escaped in the page and kept in tagged blocks
   in the prompts. Processes start from argument lists, never from a shell. The API checks `Host`,
   `Origin` and a token.
-- **Specified and tested.** The behavior is written in [36 specs](openspec/specs/), and more than 580
+- **Specified and tested.** The behavior is written in [38 specs](openspec/specs/), and more than 610
   tests run with fake agents, plus a real page in headless Firefox.
 - **Built with agents.** Coding agents write the code, under the rules of [CLAUDE.md](CLAUDE.md).
 

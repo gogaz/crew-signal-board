@@ -262,7 +262,8 @@ CREATE TABLE IF NOT EXISTS memory (
 CREATE INDEX IF NOT EXISTS memory_agent_key_at ON memory (agent, key, at);
 
 -- Snapshot of the PRs of the operator read by the PR watch (`csb tick`): one row per PR key.
--- Left out of the backup, like the locks: the next watch fills it again.
+-- Left out of the backup, like the locks: the next watch fills it again. `title`: on the forge.
+-- `review`: opinions of people. `open_threads`: unresolved. `merged_at`: date of the merge on the forge.
 CREATE TABLE IF NOT EXISTS prs (
   pr_key          TEXT PRIMARY KEY,
   repo            TEXT NOT NULL,
@@ -278,7 +279,12 @@ CREATE TABLE IF NOT EXISTS prs (
   thread_comments INTEGER NOT NULL,
   seen_at         TEXT NOT NULL,
   -- When the watch first read this head sha. Empty for a row from before v10: old enough.
-  sha_at          TEXT NOT NULL DEFAULT ''
+  sha_at          TEXT NOT NULL DEFAULT '',
+  title           TEXT NOT NULL DEFAULT '',
+  review          TEXT NOT NULL DEFAULT 'none'
+                  CHECK (review IN ('none', 'approved', 'changes_requested')),
+  open_threads    INTEGER NOT NULL DEFAULT 0,
+  merged_at       TEXT
 );
 
 -- Wake events: one row per event and per woken agent (resident id, skipper-<id>, or the role review).
@@ -355,4 +361,4 @@ CREATE TABLE IF NOT EXISTS schedules (
   CHECK ((cron IS NULL) <> (at IS NULL))
 );
 
-PRAGMA user_version = 17;
+PRAGMA user_version = 18;

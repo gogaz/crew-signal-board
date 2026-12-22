@@ -8,7 +8,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-pub const SCHEMA_VERSION: i64 = 17;
+pub const SCHEMA_VERSION: i64 = 18;
 /// Full schema of a new database, at `SCHEMA_VERSION`.
 const SCHEMA: &str = include_str!("../schema.sql");
 /// `MIGRATIONS[n]` takes the database from version `n + 1` to `n + 2`. Each step ends in the same
@@ -200,6 +200,12 @@ const MIGRATIONS: &[&str] = &[
        CHECK ((cron IS NULL) <> (at IS NULL))
      );
      ALTER TABLE wakes ADD COLUMN schedule_id INTEGER;",
+    // v17 → v18: what the view "PRs" shows. The next watch fills these columns.
+    "ALTER TABLE prs ADD COLUMN title TEXT NOT NULL DEFAULT '';
+     ALTER TABLE prs ADD COLUMN review TEXT NOT NULL DEFAULT 'none'
+       CHECK (review IN ('none', 'approved', 'changes_requested'));
+     ALTER TABLE prs ADD COLUMN open_threads INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE prs ADD COLUMN merged_at TEXT;",
 ];
 
 pub const STATES: [&str; 7] = [
@@ -4033,9 +4039,47 @@ mod tests {
         memory()
     }
 
+    /// A fresh database brought back to version 17.
+    fn v17() -> Connection {
+        let c = mem();
+        c.execute_batch(
+            "ALTER TABLE prs DROP COLUMN title;
+             ALTER TABLE prs DROP COLUMN review;
+             ALTER TABLE prs DROP COLUMN open_threads;
+             ALTER TABLE prs DROP COLUMN merged_at;
+             PRAGMA user_version = 17;",
+        )
+        .unwrap();
+        c
+    }
+
+    /// v17 → v18: a PR of the snapshot stays, with an empty title and no merge date.
+    #[test]
+    fn migration_v17_adds_the_fields_of_the_view_prs() {
+        let mut old = v17();
+        old.execute_batch(
+            "INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments,
+                              reviews, threads, thread_comments, seen_at, sha_at)
+               VALUES ('https://github.com/acme/app/pull/1', 'app', 'b', 'abc1234', 'merged',
+                       0, 'none', 0, 0, 0, 3, 3, 'a', 'a');",
+        )
+        .unwrap();
+        migrate(&mut old, Path::new(":memory:")).unwrap();
+        assert_eq!(user_version(&old).unwrap(), SCHEMA_VERSION);
+        assert_eq!(shape(&old), shape(&mem()), "migrated v17 = fresh schema");
+        let row: (String, String, i64, Option<String>, i64) = old
+            .query_row(
+                "SELECT title, review, open_threads, merged_at, threads FROM prs",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (String::new(), "none".into(), 0, None, 3));
+    }
+
     /// A fresh database brought back to version 16.
     fn v16() -> Connection {
-        let c = mem();
+        let c = v17();
         c.execute_batch(
             "DROP TABLE schedules;
              ALTER TABLE wakes DROP COLUMN schedule_id;

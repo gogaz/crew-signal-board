@@ -58,7 +58,7 @@ notifications. An unknown identifier SHALL be displayed as is.
 - **THEN** the task row shows "🔒 unblocker · <time>"
 
 ### Requirement: "Signals" tab
-The page SHALL carry a "Signals" tab: one row per signal seen in the last 14 days, one collapsible
+The view "Agents" SHALL carry a "Signals" tab: one row per signal seen in the last 14 days, one collapsible
 row per family of two members or more, with agent, title, link, days seen out of 7 and 14, a 14-day
 strip and the state. The agent and text filters SHALL apply. Each row SHALL carry "Ignore" (or
 "Unignore"), "Create task" and "Create an epic", the last two disabled while an open task or epic is
@@ -74,7 +74,7 @@ linked. The text of a signal SHALL stay data.
 
 #### Scenario: Create the task from the tab
 - **WHEN** the operator clicks "Create task" on this signal
-- **THEN** the task appears in "Open" and the signal row shows "task linked"
+- **THEN** the task appears in the task table of the view "Tasks" and the signal row shows "task linked"
 
 #### Scenario: Ignore a family
 - **WHEN** the operator clicks "Ignore" twice within 3 seconds on a family
@@ -89,38 +89,24 @@ epics.
 
 #### Scenario: Pause from the row
 - **WHEN** the operator clicks ⏸ on the row of an `in-review` task
-- **THEN** the task becomes `paused`, leaves "Open" and the modal does not open
+- **THEN** the task becomes `paused`, leaves the filter "Active" and the modal does not open
 
 #### Scenario: Resume from the tab
-- **WHEN** the operator clicks ▶ on a task of the "Paused" tab
-- **THEN** the task returns to its state from before the pause and leaves the tab
-
-### Requirement: "Paused" tab
-The page SHALL carry a "Paused" tab between "Closed" and "Signals". It SHALL show the `paused` tasks
-and epics, with the pause date, without the subtasks of an epic. A `paused` task or epic MUST NOT
-appear in "Open", in "Closed", in the "Epics" zone or on the "Launch" row. The "Rejected" metric MUST
-NOT count a pause.
-
-#### Scenario: Paused epic
-- **WHEN** the operator pauses an epic
-- **THEN** the epic leaves the "Epics" zone and the "Launch" row, and the "Paused" tab shows it with its pause date
-
-#### Scenario: Metrics
-- **WHEN** the operator pauses a task
-- **THEN** the "Rejected" metric does not change
+- **WHEN** the operator clicks ▶ on a task of the filter "Paused"
+- **THEN** the task returns to its state from before the pause and leaves the filter
 
 ### Requirement: Subtasks outside the main board
-The main board MUST NOT show an epic subtask, in any tab ("Open", "Closed", "Paused"). The tab counts
-SHALL exclude subtasks. The metrics SHALL keep counting subtasks. The CLI and `/api/board` SHALL keep
+The task table MUST NOT show an epic subtask, with any filter. The filter counts
+SHALL exclude subtasks. The metrics SHALL keep counting subtasks. The view "PRs" SHALL show the PR of a subtask. The CLI and `/api/board` SHALL keep
 subtasks.
 
 #### Scenario: Open subtask
 - **WHEN** a skipper creates a `ready` subtask in an epic
-- **THEN** the "Open" tab does not show it and its count does not change
+- **THEN** the filter "Active" does not show it and its count does not change
 
 #### Scenario: Finished subtask
 - **WHEN** a subtask becomes `merged`
-- **THEN** the "Closed" tab does not show it
+- **THEN** the filter "Closed" does not show it
 
 ### Requirement: Subtask questions
 An open question on a subtask SHALL stay in "Decisions to make" and SHALL open the subtask. The epic
@@ -226,7 +212,7 @@ with the name and icon of the `collector` role.
 - **THEN** the feed shows no collect row, and the "Results" tab shows three
 
 ### Requirement: "Results" tab
-The page SHALL carry a "Results" tab after "Signals". It SHALL show one row per agent
+The view "Agents" SHALL carry a "Results" tab after "Signals". It SHALL show one row per agent
 (`data-result`), in registry order, taken from `results` of `/api/board`: proposed, accepted with
 their share of the proposed, merged, median delay, confirmed, persistent, no proof, pending,
 refusals with their share and their reasons. The agent filter SHALL apply. This table SHALL come
@@ -246,17 +232,17 @@ agent filter.
 - **THEN** the question is displayed with 🕵️ and the name `auditor`
 
 ### Requirement: Only the active tab is built
-The page SHALL build in the DOM only the panel of the active tab: the task table ("Open", "Closed",
-"Paused"), "Signals" or "Results". A hidden tab panel MUST NOT have a node in the DOM. The filters,
+The page SHALL build in the DOM only the active view and, in the view "Agents", only the panel of
+the active tab. A hidden view or tab panel MUST NOT have a node in the DOM. The filters,
 the sort and the expanded families SHALL stay in the page data and survive a
-tab change. The tab counts SHALL stay correct when their panel is not built.
+view or tab change. The view and tab counts SHALL stay correct when their panel is not built.
 
-#### Scenario: "Open" tab
-- **WHEN** the active tab is "Open"
-- **THEN** `#signals-panel` and `#results-panel` are absent from the DOM, and the "Signals" tab shows its count
+#### Scenario: View "Tasks"
+- **WHEN** the active view is "Tasks"
+- **THEN** the task table is in the DOM, and `#prs-panel`, `#signals-panel` and `#results-panel` are absent
 
 #### Scenario: Back to "Signals"
-- **WHEN** the operator expands a family, switches to "Open", then comes back to "Signals"
+- **WHEN** the operator expands a family, switches to the view "Tasks", then comes back to "Signals"
 - **THEN** the family is still expanded
 
 ### Requirement: Lock of a task row
@@ -391,7 +377,7 @@ existing task.
 
 #### Scenario: Task from a PR link
 - **WHEN** the operator clicks "New task", pastes a PR link and sends
-- **THEN** the form closes, the board shows a new `in-review` row, and the modal of the task opens
+- **THEN** the form closes, the filter "Active" counts one more task, and the modal of the task opens
 
 #### Scenario: Nothing filled
 - **WHEN** the operator opens the form and types nothing
@@ -448,10 +434,10 @@ page MUST NOT show a health emoji nor the section "Scored PRs". The reason is te
 - **THEN** the page shows these characters as text
 
 ### Requirement: "🛠️ Manual epics" zone
-The page SHALL show the open manual epics that are not paused in a zone "🛠️ Manual epics", right
+The view "Tasks" SHALL show the open manual epics that are not paused in a zone "🛠️ Manual epics", right
 above the zone "⛵ Managed epics" of the automatic epics, with the same row. A manual epic MUST NOT
 appear in the "⛵ Managed epics" zone. Each zone SHALL carry its own count and SHALL be hidden when
-it is empty. A paused manual epic SHALL be in the "Paused" tab only.
+it is empty. A paused manual epic SHALL be in the filter "Paused" only.
 
 #### Scenario: Names of the zones
 - **WHEN** the page shows both zones
@@ -471,7 +457,7 @@ it is empty. A paused manual epic SHALL be in the "Paused" tab only.
 
 #### Scenario: Manual epic paused
 - **WHEN** the operator pauses the manual epic 12
-- **THEN** the epic 12 leaves the "🛠️ Manual epics" zone, and the "Paused" tab shows it
+- **THEN** the epic 12 leaves the "🛠️ Manual epics" zone, and the filter "Paused" shows it
 
 ### Requirement: Mode button of an epic
 The row and the modal of an open epic SHALL carry one mode button: "🖐 Manual" on an automatic
@@ -528,8 +514,8 @@ as `csb slots --json`. Without `open_prs_max` the header SHALL show no slot coun
 - **THEN** the header shows no slot count
 
 ### Requirement: "Strongest signals" zone
-The home view SHALL show a zone "Strongest signals" under the board of the tasks: what the
-arbiter may draw next. It SHALL list the strongest due signals and families (a family counts when
+The view "Tasks" SHALL show a zone "Strongest signals" under the task table, while the table shows
+the active tasks: what the arbiter may draw next. It SHALL list the strongest due signals and families (a family counts when
 it is due as a family) that are not muted, not a backlog, and that no open task answers, by
 falling strength: as many as `open_prs_max`, or 10 when it is not set. A `weak` signal or family
 MUST NOT enter it. The zone SHALL be hidden when the list is empty.
@@ -671,14 +657,19 @@ request is queued and that the tick timer is stopped, and SHALL name `csb-tick.t
 - **THEN** the page says that the request is queued and that the tick timer is stopped, with the names `csb-tick.timer` and `csb tick`
 
 ### Requirement: "Events" tab
-The page SHALL have a tab "Events" (`tab` = `wakes`, panel `#wakes-panel`) whose count is the
-number of pending wakes. The panel SHALL follow the requirement "Only the active tab is built".
-The page SHALL read `GET /api/wakes` when the tab opens and at each refresh of the board while the
-tab is open. The agent filter of the page SHALL apply to the tab.
+The tab "Activity & events" of the view "Agents" (`tab` = `activity`) SHALL show the events
+(`#wakes-panel`) under the feed. The other requirements call this block the "Events" tab. The count
+of the tab SHALL be the number of pending wakes. The block SHALL follow the requirement "Only the
+active tab is built". The page SHALL read `GET /api/wakes` when the tab opens and at each refresh of
+the board while the tab is open. The agent filter of the page SHALL apply to the block.
 
 #### Scenario: Another tab active
-- **WHEN** the active tab is "Open"
-- **THEN** `#wakes-panel` is absent from the DOM, the page does not call `GET /api/wakes`, and the "Events" tab shows its count
+- **WHEN** the active tab of the view "Agents" is "Results"
+- **THEN** `#wakes-panel` is absent from the DOM, the page does not call `GET /api/wakes`, and the tab "Activity & events" shows its count
+
+#### Scenario: Order of the tab
+- **WHEN** the operator opens the tab "Activity & events"
+- **THEN** the feed comes first, then the events
 
 #### Scenario: Agent filter
 - **WHEN** the operator filters the page on `captain` and opens the tab
@@ -929,3 +920,76 @@ text only, never as HTML.
 #### Scenario: Reason with markup
 - **WHEN** a schedule carries the reason `<img src=x onerror=alert(1)>`
 - **THEN** the tab shows these characters as text and runs nothing
+
+### Requirement: Three views
+The page SHALL carry three views, in this order: "Tasks" (the default), "PRs" and "Agents". One view
+SHALL be active at a time, chosen by a click or by the keyboard (arrows, Home, End). The active view
+SHALL stay for the session of the browser tab. "Tasks" SHALL hold the questions, the to-dos, the
+zones of the epics, the task table and the strongest signals; "Agents" SHALL hold the tabs "Activity &
+events" (the default), "Signals", "Results", "Memory" and "Schedules".
+
+#### Scenario: First load
+- **WHEN** the operator opens the page in a new browser tab
+- **THEN** the view "Tasks" is active, with the epics above the task table
+
+#### Scenario: Reload
+- **WHEN** the operator chooses "Agents", then "Memory", and reloads the page
+- **THEN** the view "Agents" is active on "Memory"
+
+#### Scenario: Keyboard
+- **WHEN** the focus is on "Tasks" and the operator presses the right arrow
+- **THEN** the view "PRs" is active and has the focus
+
+#### Scenario: Link to a task
+- **WHEN** the operator opens the page with the hash `#task=40`
+- **THEN** the modal of the task 40 opens above the active view
+
+### Requirement: Zones of the operator
+"Decisions to make" and "To do" SHALL show on top of the view "Tasks", above the epics, and in no
+other view. When no question and no to-do is open, one line "Nothing needs you" SHALL replace both
+zones. The outages SHALL show in every view. The header SHALL stay visible in every view while the
+page scrolls and SHALL carry, next to the PR slots, the number of open questions and the number of
+open to-dos, each one only above zero.
+
+#### Scenario: Question while "Agents" is active
+- **WHEN** an agent asks a question while the view "Agents" is active
+- **THEN** the header shows "1 question" at the next refresh, and the question shows only in the view "Tasks"
+
+#### Scenario: Nothing to do
+- **WHEN** no question and no to-do is open
+- **THEN** the view "Tasks" shows one line in place of the two zones
+
+#### Scenario: Scrolled page
+- **WHEN** two to-dos are open and the operator scrolls to the end of a long table
+- **THEN** the header still shows "2 actions to do"
+
+### Requirement: Filter of the task table
+The task table SHALL carry one filter with three choices, each with its count: "Active"
+(`proposed`, `ready`, `in-progress`, `in-review`; the default), "Paused" and "Closed" (`merged`,
+`ignored`). A task outside an epic SHALL be in exactly one choice. The choice SHALL stay for the
+session of the browser tab. The agent filter and the text filter SHALL keep applying.
+
+#### Scenario: Default
+- **WHEN** 13 tasks are before their PR, 5 are in review and 178 are closed
+- **THEN** the table shows the 18 open tasks, and the choices read "Active (18)" and "Closed (178)"
+
+#### Scenario: Task that gets a PR
+- **WHEN** a task goes from `in-progress` to `in-review`
+- **THEN** it stays in "Active", and its PR also shows in the view "PRs"
+
+#### Scenario: Agent filter
+- **WHEN** the operator chooses "Closed" and filters the page on `captain`
+- **THEN** the table shows only the closed tasks of `captain`
+
+### Requirement: Paused and closed epics in the task table
+A paused epic SHALL be in the filter "Paused" and a closed epic in "Closed". An open epic MUST NOT
+be in the table. A `paused` task or epic SHALL show its pause date, and MUST NOT appear in another
+choice, in a zone of the epics or on the "Launch" row. The "Rejected" metric MUST NOT count a pause.
+
+#### Scenario: Paused epic
+- **WHEN** the operator pauses an epic
+- **THEN** the epic leaves its zone and the "Launch" row, and the filter "Paused" shows it with its pause date
+
+#### Scenario: Metrics
+- **WHEN** the operator pauses a task
+- **THEN** the "Rejected" metric does not change

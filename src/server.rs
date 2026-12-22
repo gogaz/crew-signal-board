@@ -5,6 +5,7 @@
 use crate::agents;
 use crate::config::{Config, Paths};
 use crate::login;
+use crate::prs;
 use crate::{
     activity, admiral, collect, db, harness, memory, outcome, residents, reviews, routines,
     schedules, signals, uploads, wakes, AppError, Result,
@@ -901,6 +902,8 @@ fn board(st: &State, req: Request) {
         let collects = collect::latest(&st.conn)?;
         let results = outcome::stats(&st.conn, &st.cfg.outcome)?;
         let slots = db::slots(&st.conn, st.cfg.open_prs_max)?;
+        let prs = prs::open(&st.conn, crate::repos::get())?;
+        let merged = prs::merged(&st.conn, local.date(), &chrono::Local)?;
         let pending = wakes::pending(&st.conn)?;
         let asked: Vec<Value> = pending
             .iter()
@@ -916,7 +919,7 @@ fn board(st: &State, req: Request) {
                     "reviews": reviews, "signals": signals, "residents": &residents.residents,
                     "roles": residents.roles(), "collects": collects, "results": results,
                     "repos": repos(), "memory": memory, "activity": activity, "slots": slots,
-                    "wakes": wakes, "crew": crew }),
+                    "wakes": wakes, "crew": crew, "prs": prs, "merged_prs": merged }),
         ))
     })();
     match built {

@@ -319,10 +319,11 @@ fn a_failed_watch_does_not_stop_the_tick() {
 
 fn pr(n: u32, branch: &str, state: &str) -> Value {
     json!({
-        "url": format!("https://github.com/acme/app/pull/{n}"), "state": state, "draft": false,
+        "url": format!("https://github.com/acme/app/pull/{n}"), "title": "fix: x", "state": state, "draft": false,
         "branch": branch, "sha": "abc1234", "mergeable": "MERGEABLE",
         "merged_at": if state == "MERGED" { json!("2026-12-08T10:00:00Z") } else { Value::Null },
-        "checks": "SUCCESS", "comments": 0, "reviews": 0, "threads": 0, "thread_comments": 0
+        "checks": "SUCCESS", "comments": 0, "reviews": 0, "review": "NONE", "threads": 0,
+        "thread_comments": 0, "open_threads": 0
     })
 }
 

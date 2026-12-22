@@ -177,13 +177,12 @@ button.todo-task:hover { text-decoration: underline; background: none; }
 .feed-list { list-style: none; margin: 0; padding: 0; }
 .collect-list { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
 .collect-list li { padding: 4px 10px; }
-.feed-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-@media (max-width: 520px) { .feed-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.feed-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .feed-card { min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
 .feed-card .card-label { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .feed-card .card-line { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
 .feed-card strong { font-size: 22px; line-height: 1.1; }
-.feed-card .card-sub { color: var(--muted); font-size: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 2px; }
+.feed-card .card-sub { color: var(--muted); font-size: 11px; min-width: 0; overflow-wrap: anywhere; padding-bottom: 2px; }
 .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; flex: none; }
 .bars.small { height: 14px; gap: 1px; align-self: center; }
 .bar { width: 4px; background: var(--muted); opacity: .45; border-radius: 1px 1px 0 0; }
@@ -280,8 +279,10 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
 .sig-family { background: var(--bg); }
 .sig-row.member td:nth-child(3) { padding-left: 24px; }
 .sig-title { overflow-wrap: anywhere; }
+.fam-toggle code { overflow-wrap: anywhere; }
 .sig-key { font: 11px ui-monospace, monospace; overflow-wrap: anywhere; }
-.sig-note { margin-top: 3px; }
+/* An annotation never widens its table: its line is cut, its full text wraps or scrolls. */
+.sig-note { margin-top: 3px; contain: inline-size; }
 .sig-note-line { display: block; max-width: 100%; border: 0; background: none; padding: 0; text-align: left; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sig-note-line:hover { background: none; color: var(--accent); }
 .sig-note-full { margin: 4px 0; padding: 6px 8px; border-left: 3px solid var(--line); background: var(--bg); }
@@ -318,6 +319,17 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
 .modal-tabs button { border-radius: 4px 4px 0 0; border-bottom: 0; }
 .modal-tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .c-strip { width: 160px; }
+.pr-group { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-top: 12px; min-width: 0; }
+.pr-group .feed-head { border-bottom: 0; }
+.pr-group h2 { font-size: inherit; margin: 0; overflow-wrap: anywhere; }
+.pr-fold { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 6px 10px; border: 0; background: none; color: var(--fg); text-align: left; }
+.pr-row { display: flex; gap: 6px 12px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line); }
+.pr-main { flex: 1 1 auto; min-width: 0; }
+.pr-title { font-weight: 600; overflow-wrap: anywhere; }
+.pr-under { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; color: var(--muted); }
+.pr-under > * { min-width: 0; overflow-wrap: anywhere; }
+.pr-words { color: var(--fg); }
+.pr-row > a { flex: none; white-space: nowrap; }
 .strip { display: inline-flex; gap: 2px; vertical-align: middle; }
 .strip span { width: 8px; height: 14px; border-radius: 2px; background: var(--line); }
 .strip span.on { background: var(--accent); }
@@ -393,7 +405,7 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
          @keydown.home.prevent="setView(VIEWS[0][0], true)" @keydown.end.prevent="setView(VIEWS[VIEWS.length - 1][0], true)">
       <template x-for="v in VIEWS" :key="v[0]">
         <button type="button" role="tab" :id="'view-' + v[0]" :aria-controls="v[0] + '-view'" :aria-selected="String(view === v[0])"
-                :tabindex="view === v[0] ? 0 : -1" @click="setView(v[0])" x-text="v[1]" :title="v[2]"></button>
+                :tabindex="view === v[0] ? 0 : -1" @click="setView(v[0])" x-text="viewLabel(v)" :title="v[2]"></button>
       </template>
     </div>
     <template x-if="crewLine">
@@ -521,23 +533,18 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
   </template>
 </section>
 </template>
-  <div class="tabs" role="tablist" aria-label="Tasks"
-       @keydown.arrow-left.prevent="moveTaskTab(-1)" @keydown.arrow-right.prevent="moveTaskTab(1)"
-       @keydown.home.prevent="setTaskTab('open', true)" @keydown.end.prevent="setTaskTab('paused', true)">
-    <button type="button" role="tab" id="tab-open" aria-controls="tasks-panel" :aria-selected="String(taskTab === 'open')"
-            :tabindex="taskTab === 'open' ? 0 : -1" @click="setTaskTab('open')">Open (<span x-text="tabTasks('open').length"></span>)</button>
-    <button type="button" role="tab" id="tab-closed" aria-controls="tasks-panel" :aria-selected="String(taskTab === 'closed')"
-            :tabindex="taskTab === 'closed' ? 0 : -1" @click="setTaskTab('closed')">Closed (<span x-text="tabTasks('closed').length"></span>)</button>
-    <button type="button" role="tab" id="tab-paused" aria-controls="tasks-panel" :aria-selected="String(taskTab === 'paused')"
-            :tabindex="taskTab === 'paused' ? 0 : -1" @click="setTaskTab('paused')"
-            :title="'Paused tasks and epics: no agent touches them, ' + arbiterName + ' proposes to resume them when their signal comes back'">Paused (<span x-text="tabTasks('paused').length"></span>)</button>
-  </div>
-  <div id="tasks-panel" role="tabpanel" :aria-labelledby="'tab-' + taskTab">
+  <div id="tasks-panel">
+  <p class="muted sig-scope">
+    <label>State <select data-filter="task-state" @change="setTaskFilter($event.target.value)" aria-label="State of the tasks"
+                         :title="'Paused: no agent touches these tasks and epics, ' + arbiterName + ' proposes to resume them when their signal comes back'">
+      <template x-for="f in TASK_FILTERS" :key="f[0]"><option :value="f[0]" :selected="taskFilter === f[0]" x-text="f[1] + ' (' + filterTasks(f[0]).length + ')'"></option></template>
+    </select></label>
+  </p>
   <table>
     <thead>
       <tr>
         <th class="c-state">State</th><th class="c-ico">Agent</th><th class="c-ico">Cx</th>
-        <th>Task</th><th>Status</th><th class="c-pr">PR</th><th class="c-at" x-text="taskTab === 'paused' ? 'Paused since' : 'Updated'"></th><th class="c-act">Actions</th>
+        <th>Task</th><th>Status</th><th class="c-pr">PR</th><th class="c-at" x-text="taskFilter === 'paused' ? 'Paused since' : 'Updated'"></th><th class="c-act">Actions</th>
       </tr>
     </thead>
     <tbody>
@@ -562,9 +569,9 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
               <span class="verdict" role="img" :data-verdict="reviewOf(t).state" :data-stale="reviewStale(reviewOf(t)) ? 'stale' : null" :title="reviewTitle(reviewOf(t))" :aria-label="reviewTitle(reviewOf(t))"><span x-text="reviewMark(reviewOf(t))"></span><template x-if="reviewStale(reviewOf(t))"><sup class="stale">stale</sup></template></span>
             </template>
           </td>
-          <td class="c-at" :data-paused="taskTab === 'paused' ? t.paused_at : null"
-              :title="taskTab === 'paused' ? 'Paused since ' + date(t.paused_at) : date(t.updated_at)"
-              x-text="ago(taskTab === 'paused' ? t.paused_at : t.updated_at)"></td>
+          <td class="c-at" :data-paused="taskFilter === 'paused' ? t.paused_at : null"
+              :title="taskFilter === 'paused' ? 'Paused since ' + date(t.paused_at) : date(t.updated_at)"
+              x-text="ago(taskFilter === 'paused' ? t.paused_at : t.updated_at)"></td>
           <td class="c-act" @click.stop><span class="row-acts" data-row-acts role="group" :aria-label="'Actions for task ' + t.id">
             <template x-for="a in actions(t)" :key="a.act">
               <span :title="a.title"><button type="button" :data-act="a.act" :data-queued="a.queued ? '' : null" @click="a.run('')" :disabled="busy || a.disabled" :aria-label="a.label" x-text="a.icon"></button></span>
@@ -575,7 +582,7 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
     </tbody>
   </table>
   <div class="empty" x-show="loadedAt && !visible.length">No task to show.</div>
-  <template x-if="taskTab === 'open' && strongest.length">
+  <template x-if="taskFilter === 'active' && strongest.length">
     <section class="strongest" aria-label="Strongest signals" data-strongest>
       <div class="feed-head"><strong>📡 Strongest signals</strong><span class="pill" data-strongest-count x-text="strongest.length"></span>
         <span class="muted">Due, and no open task answers them: what the arbiter may pick next.</span></div>
@@ -592,6 +599,48 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
             <button type="button" :data-act="s.family ? 'mute-family' : 'mute-signal'" @click="ignore(s.family, s.x)" :disabled="busy"
                     :data-armed="armed(ignoreKey(s.family, s.x)) ? '' : null"
                     x-text="armed(ignoreKey(s.family, s.x)) ? 'Confirm?' : 'Ignore'"></button></span>
+        </div>
+      </template>
+    </section>
+  </template>
+  </div>
+  </div>
+  </template>
+  <template x-if="view === 'prs'">
+  <div id="prs-view" role="tabpanel" aria-labelledby="view-prs">
+  <div id="prs-panel">
+  <p class="muted sig-scope">
+    <label>Group by <select data-filter="pr-grouping" @change="setPrGrouping($event.target.value)" aria-label="Groups of the PRs">
+      <template x-for="g in PR_GROUPINGS" :key="g[0]"><option :value="g[0]" :selected="prGrouping === g[0]" x-text="g[1]"></option></template>
+    </select></label>
+  </p>
+  <div class="empty" data-prs-empty x-show="prsEmpty" x-text="prsEmpty"></div>
+  <template x-for="g in prGroups" :key="g.key">
+    <section class="pr-group" :data-pr-group="g.key">
+      <template x-if="g.fold">
+        <button type="button" class="pr-fold" data-act="fold-prs" @click="foldPrs()" :aria-expanded="String(prsUnfolded)">
+          <span aria-hidden="true" x-text="prsUnfolded ? '▾' : '▸'"></span><strong>Not your turn</strong>
+          <template x-for="c in g.counts" :key="c.key"><span class="pill" :data-pr-count="c.key" x-text="c.text"></span></template>
+        </button>
+      </template>
+      <template x-if="!g.fold">
+        <div class="feed-head"><h2 x-text="g.title"></h2><span class="pill" data-pr-group-count x-text="g.rows.length"></span></div>
+      </template>
+      <template x-for="r in g.rows" :key="r.key">
+        <div class="pr-row" :data-pr="r.key" :data-step="r.step">
+          <div class="pr-main">
+            <div class="pr-title" data-pr-title x-text="r.title"></div>
+            <div class="pr-under">
+              <template x-if="r.task"><button type="button" class="todo-task" data-act="pr-task" @click="open(r.task.id)" :title="'Open the task: ' + r.task.title" x-text="'#' + r.task.id"></button></template>
+              <template x-if="r.epic && prGrouping !== 'epic'"><span data-pr-epic x-text="epicIcon(r.epic) + ' ' + r.epic.title"></span></template>
+              <template x-if="prGrouping === 'epic'"><strong data-pr-step x-text="r.stepWords"></strong></template>
+              <template x-if="r.words"><span class="pr-words" data-pr-words x-text="r.words"></span></template>
+            </div>
+          </div>
+          <template x-for="a in r.unblock" :key="a.act">
+            <span class="row-acts" :title="a.title"><button type="button" :data-act="a.act" :data-queued="a.queued ? '' : null" @click="a.run('')" :disabled="busy || a.disabled" :aria-label="a.label" x-text="a.icon"></button></span>
+          </template>
+          <template x-if="safeUrl(r.key)"><a data-pr-link :href="safeUrl(r.key)" target="_blank" rel="noopener noreferrer" :title="r.key" x-text="'PR ' + r.ref + ' ↗'"></a></template>
         </div>
       </template>
     </section>

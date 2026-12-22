@@ -455,15 +455,10 @@ fn tasks_by_pr(conn: &Connection) -> Result<std::collections::HashMap<String, i6
     Ok(out)
 }
 
-/// Step 2 and 3: the open PRs of a repo with a review profile, carried by an `in-review` task,
-/// whose head sha has no review (or a row that waits for its next attempt), outside a lock and
-/// older than `settle_min`. In the order of the head sha read first.
-pub fn due(
-    conn: &Connection,
-    registry: &Registry,
-    settle_min: i64,
-    now: DateTime<Utc>,
-) -> Result<Vec<Due>> {
+/// The open PRs of a repo with a review profile, carried by an `in-review` task, whose head sha has
+/// no review (or a row that waits for its next attempt). In the order of the head sha read first.
+/// The settle delay and the locks only delay these reviews: see `due`.
+pub fn expected(conn: &Connection, registry: &Registry) -> Result<Vec<Due>> {
     let rows: Vec<Snap> = {
         let mut stmt = conn.prepare(
             "SELECT p.pr_key, p.repo, p.sha, p.sha_at, r.id, r.session, r.verdict, r.attempts \
@@ -502,13 +497,6 @@ pub fn due(
             (Some(id), None, None, Some(n)) if n < ATTEMPTS => Some(id),
             _ => continue,
         };
-        let young = parse_time(&p.sha_at).is_some_and(|t| (now - t).num_minutes() < settle_min);
-        if retry.is_none() && young {
-            continue;
-        }
-        if !db::locks_for(conn, &task.to_string())?.is_empty() {
-            continue;
-        }
         out.push(Due {
             pr: p.pr,
             repo: p.repo,
@@ -517,6 +505,27 @@ pub fn due(
             task,
             retry,
         });
+    }
+    Ok(out)
+}
+
+/// Step 2 and 3: the expected reviews that may start now, outside a lock and on a head sha older
+/// than `settle_min`.
+pub fn due(
+    conn: &Connection,
+    registry: &Registry,
+    settle_min: i64,
+    now: DateTime<Utc>,
+) -> Result<Vec<Due>> {
+    let mut out = Vec::new();
+    for d in expected(conn, registry)? {
+        let young = parse_time(&d.sha_at).is_some_and(|t| (now - t).num_minutes() < settle_min);
+        if d.retry.is_none() && young {
+            continue;
+        }
+        if db::locks_for(conn, &d.task.to_string())?.is_empty() {
+            out.push(d);
+        }
     }
     Ok(out)
 }

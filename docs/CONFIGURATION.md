@@ -244,10 +244,11 @@ of the engine are reserved: `pawn`, `skipper`, `admiral`, `collector`, `auditor`
 ### The output of `pr_watch`
 
 The command runs in the `path` of the repo, without a shell, for 60 seconds at most. It prints a
-JSON array, one object per PR, with exactly these fields: `url`, `state` (`OPEN`, `MERGED`,
+JSON array, one object per PR, with exactly these fields: `url`, `title`, `state` (`OPEN`, `MERGED`,
 `CLOSED`), `draft` (boolean), `branch`, `sha`, `mergeable` (`MERGEABLE`, `CONFLICTING`,
 `UNKNOWN`), `merged_at` (text or `null`), `checks` (`NONE`, `PENDING`, `EXPECTED`, `SUCCESS` or a
-failure value), and the counts `comments`, `reviews`, `threads`, `thread_comments`. A missing or
+failure value), `review` (`NONE`, `APPROVED`, `CHANGES_REQUESTED`), and the counts `comments`,
+`reviews`, `threads`, `thread_comments`, `open_threads` (unresolved threads). A missing or
 unknown field, or a value of another type, rejects the whole output of the repo and opens the
 outage `watch:<repo>`.
 

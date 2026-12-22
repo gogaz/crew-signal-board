@@ -141,14 +141,15 @@ subtask SHALL.
 - **THEN** `activity` gives 2 `work` and 1 `quiet` passes today for `skipper-12`
 
 ### Requirement: Metric cards of the feed
-The feed SHALL open with four cards: tasks created today, tasks merged today, open tasks with the
-count of `proposed` and `in-review`, and signals seen today with the count of new ones. The first
-two cards SHALL show one vertical bar per day for the last 14 days, the bar of today marked. The
-numbers SHALL follow the agent filter when one is set.
+The feed SHALL open with five cards: tasks created today, open tasks with the count of `proposed`
+and `in-review`, signals seen today with the count of new ones, "Merged daily" (PRs merged today,
+then yesterday) and "Merged weekly" (this week, then last week). The first
+card SHALL show one vertical bar per day for the last 14 days, the bar of today marked. The
+numbers SHALL follow the agent filter when one is set, except the merged PRs.
 
 #### Scenario: Cards of a day
-- **WHEN** 10 tasks were created and 5 merged today, 30 tasks are open, and 100 signals were seen of which 20 are new
-- **THEN** the cards show 9, 6, 35 and 490, the last one with "58 new"
+- **WHEN** 10 tasks were created today, 30 tasks are open, and 100 signals were seen of which 20 are new
+- **THEN** the cards show 10, 30 and 100, the card of the signals with "20 new"
 
 #### Scenario: Day without activity
 - **WHEN** no task was created on one of the 14 days
@@ -170,3 +171,11 @@ pass is `silent` SHALL show a muted mark with the tooltip "no pass published", a
 #### Scenario: Silent session
 - **WHEN** the last session of `reviewer` ended with exit code 0 without a pass
 - **THEN** the row of `reviewer` shows the muted mark, no pill, and keeps the summary of its last `work` pass
+
+### Requirement: Place of the feed
+The feed SHALL be in the "Activity & events" tab of the view "Agents", with its "Launch" row and its cards. The
+other views MUST NOT show it: the crew line of the header stands for it there.
+
+#### Scenario: View "Tasks"
+- **WHEN** the view "Tasks" is active
+- **THEN** the page shows the crew line and no row of the feed

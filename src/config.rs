@@ -938,28 +938,48 @@ fn default_port() -> u16 {
 /// output contract (`docs/ARCHITECTURE.md`, PR watch). The rollup of the head commit comes with the
 /// counts of its check runs and of its status contexts by state.
 pub const PR_WATCH_QUERY: &str = "query($q:String!){search(query:$q,type:ISSUE,first:100){nodes{\
-    ... on PullRequest{url state isDraft headRefName headRefOid mergeable mergedAt \
-    comments{totalCount} reviews{totalCount} reviewThreads(first:100){totalCount nodes{comments{totalCount}}} \
+    ... on PullRequest{url title state isDraft headRefName headRefOid mergeable mergedAt \
+    comments{totalCount} reviews{totalCount} \
+    latestOpinionatedReviews(first:100){nodes{state author{__typename}}} \
+    reviewThreads(first:100){totalCount nodes{isResolved comments{totalCount}}} \
     commits(last:1){nodes{commit{statusCheckRollup{state contexts{\
-    checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}}}}}";
+    checkRunCountsByState{state count} statusContextCountsByState{state count}}} \
+    checkSuites(first:100){nodes{conclusion createdAt workflowRun{workflow{name}}}}}}}}}}}";
 
 /// Filter of the default PR watch: one JSON array with the field names of csb, not those of `gh`.
 /// `checks` is `PENDING` while a check run is queued, in progress, waiting or pending, or a status
 /// context is pending, even when another check already failed; else the rollup of the forge. A
 /// status context `EXPECTED` (a required check that never started) does not count as running.
+/// A rollup that fails only for cancelled runs is `SUCCESS` when a newer run of the same workflow
+/// replaced each of them: the forge keeps the cancelled run in the rollup of the commit. `review` is
+/// the last opinion of each person; the opinion of a bot does not count.
 /// It runs under the `jq` of `gh` (gojq) and under `jq`: no builtin that one of them lacks.
 pub const PR_WATCH_JQ: &str = "[.data.search.nodes[] | select(.url != null) | \
-    (.commits.nodes[0].commit.statusCheckRollup) as $r | {url, state, \
+    (.commits.nodes[0].commit) as $c | $c.statusCheckRollup as $r | \
+    [($r.contexts.checkRunCountsByState // [])[], ($r.contexts.statusContextCountsByState // [])[] \
+      | select(.count > 0) | .state] as $s | \
+    [($c.checkSuites.nodes // [])[] | {w: .workflowRun.workflow.name, at: .createdAt, \
+      off: (.conclusion == \"CANCELLED\")}] as $runs | \
+    [$runs[] | select(.off)] as $off | \
+    [.latestOpinionatedReviews.nodes[] | select(.author.__typename != \"Bot\") | .state] as $o | \
+    {url, title, state, \
     draft: .isDraft, branch: .headRefName, sha: .headRefOid, mergeable, merged_at: .mergedAt, \
     checks: (if $r == null then \"NONE\" \
-      elif ([($r.contexts.checkRunCountsByState // [])[] | select(.state == \"QUEUED\" or \
-        .state == \"IN_PROGRESS\" or .state == \"WAITING\" or .state == \"PENDING\") | .count] \
-        + [($r.contexts.statusContextCountsByState // [])[] | select(.state == \"PENDING\") \
-        | .count] | add // 0) > 0 then \"PENDING\" \
+      elif any($s[]; . == \"QUEUED\" or . == \"IN_PROGRESS\" or . == \"WAITING\" \
+        or . == \"PENDING\") then \"PENDING\" \
+      elif $r.state == \"FAILURE\" and any($s[]; . == \"CANCELLED\") \
+        and all($s[]; . == \"CANCELLED\" or . == \"SUCCESS\" or . == \"SKIPPED\" \
+          or . == \"NEUTRAL\") \
+        and ($off | length) > 0 \
+        and all($off[]; . as $x | $x.w != null and any($runs[]; \
+          .w == $x.w and .at > $x.at and (.off | not))) then \"SUCCESS\" \
       else ($r.state // \"NONE\") end), \
     comments: .comments.totalCount, reviews: .reviews.totalCount, \
+    review: (if any($o[]; . == \"CHANGES_REQUESTED\") then \"CHANGES_REQUESTED\" \
+      elif any($o[]; . == \"APPROVED\") then \"APPROVED\" else \"NONE\" end), \
     threads: .reviewThreads.totalCount, \
-    thread_comments: ([.reviewThreads.nodes[].comments.totalCount] | add // 0)}]";
+    thread_comments: ([.reviewThreads.nodes[].comments.totalCount] | add // 0), \
+    open_threads: ([.reviewThreads.nodes[] | select(.isResolved | not)] | length)}]";
 
 pub fn default_pr_watch() -> Vec<String> {
     vec![
@@ -1446,6 +1466,7 @@ mod tests {
         let jq = c.pr_watch.last().unwrap();
         for field in [
             "url",
+            "title",
             "state",
             "draft",
             "branch",
@@ -1455,8 +1476,10 @@ mod tests {
             "checks",
             "comments",
             "reviews",
+            "review",
             "threads",
             "thread_comments",
+            "open_threads",
         ] {
             assert!(jq.contains(field), "{field}");
         }
@@ -1497,10 +1520,11 @@ mod tests {
             statuses,
         );
         serde_json::json!({
-            "url": format!("https://github.com/acme/app/pull/{n}"), "state": "OPEN",
+            "url": format!("https://github.com/acme/app/pull/{n}"), "title": "fix: x", "state": "OPEN",
             "isDraft": false, "headRefName": format!("fix/x-t{n}"), "headRefOid": "abc1234",
             "mergeable": "MERGEABLE", "mergedAt": null, "comments": { "totalCount": 1 },
             "reviews": { "totalCount": 0 },
+            "latestOpinionatedReviews": { "nodes": [] },
             "reviewThreads": { "totalCount": 0, "nodes": [] },
             "commits": { "nodes": [{ "commit": { "statusCheckRollup": {
                 "state": rollup,
@@ -1508,6 +1532,115 @@ mod tests {
                               "statusContextCountsByState": statuses } } } }] }
         })
         .to_string()
+    }
+
+    /// `PR_WATCH_JQ` run by `jq` on these nodes, then read by the watch.
+    fn filtered(nodes: &[String]) -> Vec<crate::watch::Read> {
+        let answer = format!(
+            r#"{{"data": {{"search": {{"nodes": [{}, {{}}]}}}}}}"#,
+            nodes.join(",")
+        );
+        let mut child = std::process::Command::new("jq")
+            .args(["-c", PR_WATCH_JQ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("the jq binary runs this test");
+        use std::io::Write;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(answer.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        crate::watch::parse(&out.stdout).unwrap()
+    }
+
+    /// Spec `pr-watch`, "Replaced check": a cancelled run counts as a failure unless a newer run of
+    /// the same workflow replaced it.
+    #[test]
+    fn pr_watch_filter_drops_the_replaced_checks() {
+        let pr = |runs: &[(&str, u32)], suites: &[(&str, &str, Option<&str>)]| -> String {
+            let raw = recorded_pr(1, "FAILURE", runs, &[]);
+            let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            v["commits"]["nodes"][0]["commit"]["checkSuites"]["nodes"] = suites
+                .iter()
+                .map(|(name, at, conclusion)| {
+                    let run = match *name {
+                        "" => serde_json::Value::Null,
+                        n => serde_json::json!({ "workflow": { "name": n } }),
+                    };
+                    serde_json::json!({ "createdAt": format!("2026-12-22T17:37:{at}Z"),
+                                        "conclusion": conclusion, "workflowRun": run })
+                })
+                .collect();
+            v.to_string()
+        };
+        let one = [("CANCELLED", 1), ("SUCCESS", 8), ("SKIPPED", 1)];
+        let (ok, off) = (Some("SUCCESS"), Some("CANCELLED"));
+        let nodes = [
+            // The title check restarted.
+            pr(
+                &one,
+                &[("title", "04", off), ("title", "10", ok), ("ci", "04", ok)],
+            ),
+            // The only run of the tests cancelled by hand, then the last of two runs.
+            pr(&one, &[("title", "10", ok), ("ci", "04", off)]),
+            pr(&one, &[("ci", "04", ok), ("ci", "10", off)]),
+            // One replaced, one not.
+            pr(
+                &one,
+                &[("title", "04", off), ("title", "10", ok), ("ci", "04", off)],
+            ),
+            // Replaced, but another check failed; then a new run still at work.
+            pr(
+                &[("CANCELLED", 1), ("FAILURE", 1)],
+                &[("title", "04", off), ("title", "10", ok)],
+            ),
+            pr(
+                &[("CANCELLED", 1), ("IN_PROGRESS", 1)],
+                &[("title", "04", off), ("title", "10", None)],
+            ),
+            // A suite outside a workflow: nothing says that it was replaced.
+            pr(&one, &[("", "04", off), ("", "10", ok)]),
+        ];
+        let reads = filtered(&nodes);
+        let checks: Vec<&str> = reads.iter().map(|r| r.checks.as_str()).collect();
+        assert_eq!(
+            checks,
+            ["SUCCESS", "FAILURE", "FAILURE", "FAILURE", "FAILURE", "PENDING", "FAILURE"]
+        );
+    }
+
+    /// Spec `pr-watch`, "Review state of a PR" and "Unresolved threads".
+    #[test]
+    fn pr_watch_filter_reads_the_opinions_and_the_threads() {
+        let pr = |opinions: &[(&str, &str)]| -> String {
+            let raw = recorded_pr(1, "SUCCESS", &[("SUCCESS", 1)], &[]);
+            let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            v["latestOpinionatedReviews"]["nodes"] = opinions
+                .iter()
+                .map(|(who, s)| serde_json::json!({ "state": s, "author": { "__typename": who } }))
+                .collect();
+            v["reviewThreads"] = serde_json::json!({ "totalCount": 3, "nodes": [
+                { "isResolved": true, "comments": { "totalCount": 2 } },
+                { "isResolved": false, "comments": { "totalCount": 1 } },
+                { "isResolved": false, "comments": { "totalCount": 1 } }] });
+            v.to_string()
+        };
+        let reads = filtered(&[
+            pr(&[("User", "APPROVED"), ("User", "CHANGES_REQUESTED")]),
+            pr(&[("Bot", "CHANGES_REQUESTED")]),
+            pr(&[("Bot", "CHANGES_REQUESTED"), ("User", "APPROVED")]),
+            pr(&[("User", "DISMISSED")]),
+        ]);
+        let review: Vec<&str> = reads.iter().map(|r| r.review.as_str()).collect();
+        assert_eq!(review, ["CHANGES_REQUESTED", "NONE", "APPROVED", "NONE"]);
+        let r = &reads[0];
+        assert_eq!((r.threads, r.thread_comments, r.open_threads), (3, 4, 2));
+        assert_eq!(r.title, "fix: x");
     }
 
     /// Spec `pr-watch`, "Default watch command reads the running checks": `PR_WATCH_JQ` run by `jq`
@@ -1540,39 +1673,22 @@ mod tests {
             recorded_pr(6, "PENDING", &[("QUEUED", 1)], &[]),
             recorded_pr(7, "FAILURE", &[("WAITING", 1), ("FAILURE", 1)], &[]),
             // No check at all, and a forge answer without `contexts`.
-            r#"{"url": "https://github.com/acme/app/pull/8", "state": "OPEN", "isDraft": false,
+            r#"{"url": "https://github.com/acme/app/pull/8", "title": "t", "state": "OPEN", "isDraft": false,
                 "headRefName": "b", "headRefOid": "abc", "mergeable": "UNKNOWN", "mergedAt": null,
                 "comments": {"totalCount": 0}, "reviews": {"totalCount": 0},
+                "latestOpinionatedReviews": {"nodes": []},
                 "reviewThreads": {"totalCount": 0, "nodes": []},
                 "commits": {"nodes": [{"commit": {"statusCheckRollup": null}}]}}"#
                 .to_string(),
-            r#"{"url": "https://github.com/acme/app/pull/9", "state": "OPEN", "isDraft": false,
+            r#"{"url": "https://github.com/acme/app/pull/9", "title": "t", "state": "OPEN", "isDraft": false,
                 "headRefName": "b", "headRefOid": "abc", "mergeable": "UNKNOWN", "mergedAt": null,
                 "comments": {"totalCount": 0}, "reviews": {"totalCount": 0},
+                "latestOpinionatedReviews": {"nodes": []},
                 "reviewThreads": {"totalCount": 0, "nodes": []},
                 "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "ERROR"}}}]}}"#
                 .to_string(),
         ];
-        let answer = format!(
-            r#"{{"data": {{"search": {{"nodes": [{}, {{}}]}}}}}}"#,
-            nodes.join(",")
-        );
-        let mut child = std::process::Command::new("jq")
-            .args(["-c", PR_WATCH_JQ])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .expect("the jq binary runs this test");
-        use std::io::Write;
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(answer.as_bytes())
-            .unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success(), "{out:?}");
-        let reads = crate::watch::parse(&out.stdout).unwrap();
+        let reads = filtered(&nodes);
         let checks: Vec<&str> = reads.iter().map(|r| r.checks.as_str()).collect();
         assert_eq!(
             checks,

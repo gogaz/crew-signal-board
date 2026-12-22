@@ -13,6 +13,7 @@ mod harness;
 mod login;
 mod memory;
 mod outcome;
+mod prs;
 mod report;
 mod reports;
 mod repos;

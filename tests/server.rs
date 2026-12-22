@@ -3360,9 +3360,10 @@ fn operator_task_route() {
     );
 
     let merged = serde_json::json!([{
-        "url": pr, "state": "MERGED", "draft": false, "branch": "fix/export", "sha": "abc1234",
+        "url": pr, "title": "fix: export", "state": "MERGED", "draft": false, "branch": "fix/export", "sha": "abc1234",
         "mergeable": "MERGEABLE", "merged_at": "2026-12-08T10:00:00Z", "checks": "SUCCESS",
-        "comments": 0, "reviews": 0, "threads": 0, "thread_comments": 0
+        "comments": 0, "reviews": 0, "review": "NONE", "threads": 0, "thread_comments": 0,
+        "open_threads": 0
     }]);
     std::fs::write(r.fake_out.join("prs-out"), merged.to_string()).unwrap();
     r.ok_as("timer", &["tick"]);

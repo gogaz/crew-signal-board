@@ -92,10 +92,36 @@ var DIFF_CONTEXT = 2;
 // of a view is `#<id>-view`, built only while the view is active.
 var VIEWS = [
   ['tasks', 'Tasks', 'What needs you, then where the work stands: the epics, the tasks, the strongest signals'],
+  ['prs', 'PRs', 'The open PRs by next step. The number counts the ones that wait for you: to merge or to read'],
   ['agents', 'Agents', 'What the agents see and do: activity and events, signals, results, memory, schedules'],
 ];
-// Tabs of the view "Tasks", then of the view "Agents", in keyboard order. The first one is the default.
-var TASK_TABS = ['open', 'closed', 'paused'];
+// Filter of the task table: id, label, states. Each state is in one choice. The first one is the default.
+var TASK_FILTERS = [
+  ['active', 'Active', ['proposed', 'ready', 'in-progress', 'in-review']],
+  ['paused', 'Paused', ['paused']],
+  ['closed', 'Closed', ['merged', 'ignored']],
+];
+// Next steps of an open PR (same list as `prs::step`), in the order of the groups: id, title of the
+// group, words on a row. The last two are not the turn of the operator.
+var PR_STEPS = [
+  ['merge', 'Ready to merge', 'Ready to merge'],
+  ['read', 'Drafts to read', 'Draft to read'],
+  ['blocked', 'Blocked', 'Blocked'],
+  ['waiting', 'Waiting', 'Waiting'],
+];
+var PR_TURN = ['merge', 'read'];
+// Words of a reason of `/api/board` that holds a PR. `open-threads` and `gaps` carry more: see `prWords`.
+var PR_REASONS = {
+  conflict: 'conflict with the base branch',
+  'checks-failed': 'checks failed',
+  'changes-requested': 'changes requested',
+  'checks-running': 'checks running',
+  'review-running': 'review running',
+  'review-due': 'review to come',
+};
+// Groups of the view "PRs": id, label.
+var PR_GROUPINGS = [['step', 'Next step'], ['epic', 'Epic']];
+// Tabs of the view "Agents", in keyboard order. The first one is the default.
 var TABS = ['activity', 'signals', 'results', 'memory', 'schedules'];
 // Targets of a schedule (same list as `schedules::TARGET_KINDS`), with their label in the form.
 var SCHEDULE_KINDS = [['resident', 'resident'], ['skipper', 'skipper of an epic'], ['collector', 'collector'], ['job', 'job']];
@@ -168,7 +194,7 @@ var STALE_MS = 3 * 86400000;
 var DAY_MS = 86400000;
 var OPEN_WORK = ['ready', 'in-progress', 'in-review'];
 var CLOSED = ['merged', 'ignored'];
-// Paused state: neither open nor closed ("Paused" tab).
+// Paused state: neither open nor closed (filter "Paused").
 var PAUSED = 'paused';
 // Images pasted or dropped into a text: types and size the server accepts.
 var UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
@@ -429,6 +455,13 @@ function board() {
     activity: null,
     // PR slots of `/api/board` (`csb slots --json`): open, starting, used, max, free.
     slots: null,
+    // Open PRs of the PR watch with their next step (`prs`), and the counts of merged PRs (`merged_prs`).
+    prs: [],
+    mergedPrs: null,
+    PR_GROUPINGS: PR_GROUPINGS,
+    prGrouping: PR_GROUPINGS[0][0],
+    // True when the zone "Not your turn" is unfolded.
+    prsUnfolded: false,
     // "Results" tab: quiet passes shown in the list of passes.
     quietShown: false,
     signalError: '',
@@ -475,9 +508,10 @@ function board() {
     error: '',
     offline: '',
     VIEWS: VIEWS,
-    // Active view, tab of the view "Tasks", tab of the view "Agents".
+    // Active view, filter of the task table, tab of the view "Agents".
     view: VIEWS[0][0],
-    taskTab: TASK_TABS[0],
+    TASK_FILTERS: TASK_FILTERS,
+    taskFilter: TASK_FILTERS[0][0],
     tab: TABS[0],
     // State of the crew (`crew` of `/api/board`): { state, reason, running, holds }.
     crew: null,
@@ -692,6 +726,8 @@ function board() {
           self.results = j.results || { rules: {}, agents: [] };
           self.activity = j.activity || null;
           self.slots = j.slots || null;
+          self.prs = j.prs || [];
+          self.mergedPrs = j.merged_prs || null;
           self.wakes = j.wakes || { pending: 0, asked: [] };
           self.crew = j.crew || null;
           self.setRoles(j.roles || {});
@@ -832,28 +868,25 @@ function board() {
 
     get visible() {
       var q = this.query.trim().toLowerCase();
-      var tab = this.taskTab;
-      return this.tabTasks(tab).filter(function (t) {
+      var want = this.taskFilter;
+      return this.filterTasks(want).filter(function (t) {
         if (!q) return true;
         return [t.title, t.summary, t.status, t.fingerprint, t.agent, t.state].join(' ').toLowerCase().indexOf(q) >= 0;
       }).sort(function (a, b) {
-        if (tab === 'paused') return a.paused_at < b.paused_at ? 1 : -1;
-        return (tab === 'closed' ? 0 : STATES[a.state].order - STATES[b.state].order) || (a.updated_at < b.updated_at ? 1 : -1);
+        if (want === 'paused') return a.paused_at < b.paused_at ? 1 : -1;
+        return (want === 'closed' ? 0 : STATES[a.state].order - STATES[b.state].order) || (a.updated_at < b.updated_at ? 1 : -1);
       });
     },
 
-    // Tasks of a tab: "Open" without the epics, "Closed", "Paused" (paused tasks and epics).
-    // A subtask of a known epic is in no tab: it lives in the kanban of its epic.
-    tabTasks: function (tab) {
+    // Tasks of a choice of the filter. An open epic is in its zone, not in the table. A subtask of a
+    // known epic is in no choice: it lives in the kanban of its epic.
+    filterTasks: function (key) {
       var self = this;
       var sel = this.selected;
+      var states = TASK_FILTERS.filter(function (f) { return f[0] === key; })[0][2];
       return this.tasks.filter(function (t) {
-        var paused = t.state === PAUSED;
-        var closed = CLOSED.indexOf(t.state) >= 0;
-        if (self.epicOf(t)) return false;
-        if (tab === 'paused') { if (!paused) return false; }
-        else if (tab === 'closed') { if (!closed) return false; }
-        else if (closed || paused || isEpic(t)) return false;
+        if (states.indexOf(t.state) < 0 || self.epicOf(t)) return false;
+        if (isEpic(t) && t.state !== PAUSED && CLOSED.indexOf(t.state) < 0) return false;
         return !sel || t.agent === sel;
       });
     },
@@ -864,10 +897,12 @@ function board() {
       var kept = function (key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } };
       var view = kept('csb-view');
       var tab = kept('csb-tab');
-      var taskTab = kept('csb-task-tab') || tab;
+      var filter = kept('csb-task-filter') || tab;
       if (tab === 'wakes') tab = 'activity'; // The events had their own tab.
       if (TABS.indexOf(tab) >= 0) this.tab = tab;
-      if (TASK_TABS.indexOf(taskTab) >= 0) this.taskTab = taskTab;
+      if (TASK_FILTERS.some(function (f) { return f[0] === filter; })) this.taskFilter = filter;
+      this.prsUnfolded = kept('csb-prs-unfolded') === 'yes';
+      if (kept('csb-prs-grouping') === 'epic') this.prGrouping = 'epic';
       if (VIEWS.some(function (v) { return v[0] === view; })) this.view = view;
       else if (TABS.indexOf(tab) >= 0) this.view = 'agents';
     },
@@ -888,12 +923,91 @@ function board() {
       if (focus) document.getElementById('view-' + view).focus();
     },
 
-    moveTaskTab: function (step) { this.setTaskTab(this.nextOf(TASK_TABS, this.taskTab, step), true); },
+    setTaskFilter: function (key) {
+      this.taskFilter = key;
+      keep('csb-task-filter', key);
+    },
 
-    setTaskTab: function (tab, focus) {
-      this.taskTab = tab;
-      keep('csb-task-tab', tab);
-      if (focus) document.getElementById('tab-' + tab).focus();
+    viewLabel: function (v) { return v[0] === 'prs' ? v[1] + ' (' + this.prsForMe + ')' : v[1]; },
+
+    // PRs that wait for the operator, whatever the filters.
+    get prsForMe() {
+      return this.prs.filter(function (p) { return PR_TURN.indexOf(p.step) >= 0; }).length;
+    },
+
+    // Why a PR stands where it is, in words. A normal state has no word.
+    prWords: function (p) {
+      var out = p.reasons.map(function (r) {
+        if (r === 'open-threads') return p.open_threads + ' unresolved thread' + (p.open_threads > 1 ? 's' : '');
+        if (r === 'gaps') return 'gaps' + (p.verdict_reason ? ': ' + p.verdict_reason : '');
+        return PR_REASONS[r] || r;
+      });
+      if (p.verdict === 'none') out.push('not reviewed');
+      if (p.verdict === 'failed') out.push('review failed');
+      return out.join(' · ');
+    },
+
+    // Rows of the view "PRs", with the agent and text filters, the oldest head sha first.
+    get prRows() {
+      var self = this;
+      var q = self.query.trim().toLowerCase();
+      return self.prs.map(function (p) {
+        var task = p.task ? self.task(p.task) : null;
+        var epic = self.epicOf(task) || null;
+        var number = p.pr.match(/\/pull\/(\d+)$/);
+        var ref = number ? '#' + number[1] : p.pr;
+        return { key: p.pr, step: p.step, task: task, epic: epic, ref: ref, title: p.title || (task && task.title) || ref,
+          stepWords: PR_STEPS.filter(function (s) { return s[0] === p.step; })[0][2], words: self.prWords(p),
+          unblock: p.step === 'blocked' && task ? self.actions(task).filter(function (a) { return a.act === 'unblock'; }) : [] };
+      }).filter(function (r) {
+        if (self.selected && !(r.task && r.task.agent === self.selected)) return false;
+        return !q || [r.title, r.key, r.words, r.task ? r.task.title : '', r.epic ? r.epic.title : ''].join(' ').toLowerCase().indexOf(q) >= 0;
+      });
+    },
+
+    // Blocks of the view "PRs". By step: the turn of the operator, then the line "Not your turn"
+    // (`fold`) and, once unfolded, its two groups. By epic: every row, the PRs without an epic last.
+    get prGroups() {
+      var self = this;
+      var rows = self.prRows;
+      if (self.prGrouping === 'epic') {
+        var groups = [];
+        rows.filter(function (r) { return r.epic; }).forEach(function (r) {
+          var key = 'epic-' + r.epic.id;
+          var g = groups.find(function (x) { return x.key === key; });
+          if (!g) groups.push(g = { key: key, title: epicIcon(r.epic) + ' ' + r.epic.title, rows: [] });
+          g.rows.push(r);
+        });
+        var alone = rows.filter(function (r) { return !r.epic; });
+        return alone.length ? groups.concat({ key: 'no-epic', title: 'No epic', rows: alone }) : groups;
+      }
+      var of = PR_STEPS.map(function (s) {
+        return { key: s[0], title: s[1], rows: rows.filter(function (r) { return r.step === s[0]; }) };
+      }).filter(function (g) { return g.rows.length; });
+      var mine = of.filter(function (g) { return PR_TURN.indexOf(g.key) >= 0; });
+      var others = of.filter(function (g) { return PR_TURN.indexOf(g.key) < 0; });
+      if (!others.length) return mine;
+      var fold = { key: 'fold', fold: true, rows: [],
+        counts: others.map(function (g) { return { key: g.key, text: g.rows.length + ' ' + g.title.toLowerCase() }; }) };
+      return mine.concat(fold, self.prsUnfolded ? others : []);
+    },
+
+    // The line of the view "PRs" when it has nothing to show for the operator, or ''.
+    get prsEmpty() {
+      var rows = this.prRows;
+      if (this.prGrouping === 'epic' ? rows.length : rows.some(function (r) { return PR_TURN.indexOf(r.step) >= 0; })) return '';
+      var hidden = this.prGrouping === 'epic' ? this.prs.length : this.prsForMe;
+      return hidden ? 'No PR with these filters.' : this.prGrouping === 'epic' ? 'No open PR.' : 'No PR waits for you.';
+    },
+
+    setPrGrouping: function (key) {
+      this.prGrouping = key;
+      keep('csb-prs-grouping', key);
+    },
+
+    foldPrs: function () {
+      this.prsUnfolded = !this.prsUnfolded;
+      keep('csb-prs-unfolded', this.prsUnfolded ? 'yes' : 'no');
     },
 
     moveTab: function (step) { this.setTab(this.nextOf(TABS, this.tab, step), true); },
@@ -1675,7 +1789,8 @@ function board() {
       });
     },
 
-    // The four metric cards of the feed, for the chosen agent or for all.
+    // The metric cards of the feed, for the chosen agent or for all. The two cards of the merged PRs
+    // ignore the agent: a PR may have no task.
     get feedCards() {
       var self = this;
       var a = self.activity;
@@ -1690,7 +1805,6 @@ function board() {
         return out;
       }
       var created = series('created');
-      var merged = series('merged');
       var open = { total: 0, proposed: 0, 'in-review': 0 };
       a.open.forEach(function (o) {
         if (!self.agentMatch(o.agent)) return;
@@ -1704,17 +1818,22 @@ function board() {
         seen += x.seen;
         fresh += x.new;
       });
+      var m = self.mergedPrs;
+      var tip = 'PRs merged on the forge, with or without a task, on the day of their merge in local time. The agent filter does not apply.';
       return [
         { key: 'created', label: 'Created today', value: created[last], bars: self.bars(created, days),
           title: 'Tasks created today (an epic does not count, its subtasks do)' },
-        { key: 'merged', label: 'Merged today', value: merged[last], bars: self.bars(merged, days),
-          title: 'Tasks moved to merged today' },
         { key: 'open', label: 'Open tasks', value: open.total, bars: [],
           sub: open.proposed + ' proposed · ' + open['in-review'] + ' in review',
           title: 'Tasks proposed, ready, in progress or in review' },
         { key: 'signals', label: 'Signals today', value: seen, bars: [], sub: fresh + ' new',
           title: 'Signals seen today, and the ones first seen today' },
-      ];
+      ].concat(m ? [
+        { key: 'merged-daily', label: 'Merged daily', value: m.today, bars: [],
+          sub: 'today - ' + m.yesterday + ' yesterday', title: tip },
+        { key: 'merged-weekly', label: 'Merged weekly', value: m.week, bars: [],
+          sub: 'this week - ' + m.last_week + ' last week', title: tip + ' A week runs from Monday to Sunday.' },
+      ] : []);
     },
 
     // Activity feed: the passes of the routines (desktop app) and the ones published by

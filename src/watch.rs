@@ -19,8 +19,9 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Fields of a PR in the output of the watch command, all required.
-pub const FIELDS: [&str; 12] = [
+pub const FIELDS: [&str; 15] = [
     "url",
+    "title",
     "state",
     "draft",
     "branch",
@@ -30,8 +31,10 @@ pub const FIELDS: [&str; 12] = [
     "checks",
     "comments",
     "reviews",
+    "review",
     "threads",
     "thread_comments",
+    "open_threads",
 ];
 
 /// One PR as the watch command prints it.
@@ -39,6 +42,7 @@ pub const FIELDS: [&str; 12] = [
 #[serde(deny_unknown_fields)]
 pub struct Read {
     pub url: String,
+    pub title: String,
     pub state: String,
     pub draft: bool,
     pub branch: String,
@@ -48,8 +52,10 @@ pub struct Read {
     pub checks: String,
     pub comments: u64,
     pub reviews: u64,
+    pub review: String,
     pub threads: u64,
     pub thread_comments: u64,
+    pub open_threads: u64,
 }
 
 /// One PR of the snapshot (`prs`).
@@ -66,6 +72,12 @@ pub struct Snap {
     pub reviews: i64,
     pub threads: i64,
     pub thread_comments: i64,
+    /// The fields below record no wake event: the view "PRs" shows them.
+    pub title: String,
+    /// `none`, `approved` or `changes_requested`.
+    pub review: String,
+    pub open_threads: i64,
+    pub merged_at: Option<String>,
 }
 
 /// Checks of the snapshot from the rollup of the last commit: `SUCCESS` passed, `PENDING` and
@@ -98,6 +110,11 @@ pub fn parse(out: &[u8]) -> std::result::Result<Vec<Read>, String> {
                 &r.mergeable,
                 &["MERGEABLE", "CONFLICTING", "UNKNOWN"][..],
             ),
+            (
+                "review",
+                &r.review,
+                &["NONE", "APPROVED", "CHANGES_REQUESTED"][..],
+            ),
         ] {
             if !valid.contains(&value.as_str()) {
                 return Err(format!(
@@ -127,7 +144,8 @@ fn snapshot(conn: &Connection, key: &str) -> Result<Option<Snap>> {
     Ok(conn
         .query_row(
             "SELECT pr_key, branch, sha, state, draft, checks, conflict, comments, reviews, \
-             threads, thread_comments FROM prs WHERE pr_key = ?1",
+             threads, thread_comments, title, review, open_threads, merged_at \
+             FROM prs WHERE pr_key = ?1",
             [key],
             |r| {
                 Ok(Snap {
@@ -142,6 +160,10 @@ fn snapshot(conn: &Connection, key: &str) -> Result<Option<Snap>> {
                     reviews: r.get(8)?,
                     threads: r.get(9)?,
                     thread_comments: r.get(10)?,
+                    title: r.get(11)?,
+                    review: r.get(12)?,
+                    open_threads: r.get(13)?,
+                    merged_at: r.get(14)?,
                 })
             },
         )
@@ -168,6 +190,10 @@ fn snap_of(key: &str, r: &Read, old: Option<&Snap>) -> Snap {
         reviews: n(r.reviews),
         threads: n(r.threads),
         thread_comments: n(r.thread_comments),
+        title: r.title.clone(),
+        review: r.review.to_ascii_lowercase(),
+        open_threads: n(r.open_threads),
+        merged_at: r.merged_at.clone().filter(|d| !d.is_empty()),
     }
 }
 
@@ -407,14 +433,17 @@ fn same_repo_key(t: &db::Task, repo_key: &str) -> bool {
 fn save(tx: &Connection, repo: &str, s: &Snap) -> Result<()> {
     tx.execute(
         "INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments, \
-         reviews, threads, thread_comments, seen_at, sha_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13) \
+         reviews, threads, thread_comments, seen_at, sha_at, title, review, open_threads, \
+         merged_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16, ?17) \
          ON CONFLICT (pr_key) DO UPDATE SET repo = excluded.repo, branch = excluded.branch, \
          sha_at = CASE WHEN prs.sha = excluded.sha THEN prs.sha_at ELSE excluded.sha_at END, \
          sha = excluded.sha, state = excluded.state, draft = excluded.draft, \
          checks = excluded.checks, conflict = excluded.conflict, comments = excluded.comments, \
          reviews = excluded.reviews, threads = excluded.threads, \
-         thread_comments = excluded.thread_comments, seen_at = excluded.seen_at",
+         thread_comments = excluded.thread_comments, seen_at = excluded.seen_at, \
+         title = excluded.title, review = excluded.review, \
+         open_threads = excluded.open_threads, merged_at = excluded.merged_at",
         params![
             s.pr_key,
             repo,
@@ -428,7 +457,11 @@ fn save(tx: &Connection, repo: &str, s: &Snap) -> Result<()> {
             s.reviews,
             s.threads,
             s.thread_comments,
-            db::now()
+            db::now(),
+            s.title,
+            s.review,
+            s.open_threads,
+            s.merged_at
         ],
     )?;
     Ok(())
@@ -614,9 +647,9 @@ mod tests {
 
     fn read(branch: &str) -> serde_json::Value {
         serde_json::json!({
-            "url": URL, "state": "OPEN", "draft": false, "branch": branch, "sha": "aaa",
+            "url": URL, "title": "fix: x", "state": "OPEN", "draft": false, "branch": branch, "sha": "aaa",
             "mergeable": "MERGEABLE", "merged_at": null, "checks": "PENDING", "comments": 0,
-            "reviews": 0, "threads": 0, "thread_comments": 0
+            "reviews": 0, "review": "NONE", "threads": 0, "thread_comments": 0, "open_threads": 0
         })
     }
 
@@ -711,6 +744,44 @@ mod tests {
         assert_ne!(sha_at(&c), old, "new sha: moved");
     }
 
+    /// "Title changed on the forge", "Thread resolved", "PR without a task", "Database from before
+    /// the change": the fields of the view "PRs" follow the forge and record no event.
+    #[test]
+    fn fields_of_the_view_record_no_event() {
+        let mut c = db::memory();
+        seed(&mut c);
+        let mut r = read("fix/x");
+        r["threads"] = 3.into();
+        r["thread_comments"] = 3.into();
+        r["open_threads"] = 3.into();
+        apply_reads(&mut c, "app", &reads(&[r.clone()]), "timer", false).unwrap();
+        r["title"] = "<b>new</b>".into();
+        r["open_threads"] = 2.into();
+        r["review"] = "CHANGES_REQUESTED".into();
+        let lines = apply_reads(&mut c, "app", &reads(&[r.clone()]), "timer", false).unwrap();
+        assert!(lines.is_empty(), "{lines:?}");
+        let s = snapshot(&c, URL).unwrap().unwrap();
+        assert_eq!(
+            (
+                s.title.as_str(),
+                s.review.as_str(),
+                s.threads,
+                s.open_threads
+            ),
+            ("<b>new</b>", "changes_requested", 3, 2)
+        );
+        assert_eq!(s.merged_at, None);
+        r["state"] = "MERGED".into();
+        r["merged_at"] = "2026-12-07T10:00:00Z".into();
+        apply_reads(&mut c, "app", &reads(&[r.clone()]), "timer", false).unwrap();
+        let date = |c: &Connection| snapshot(c, URL).unwrap().unwrap().merged_at;
+        assert_eq!(date(&c).as_deref(), Some("2026-12-07T10:00:00Z"));
+        c.execute("UPDATE prs SET merged_at = NULL", []).unwrap();
+        let lines = apply_reads(&mut c, "app", &reads(&[r]), "timer", false).unwrap();
+        assert!(lines.is_empty(), "{lines:?}");
+        assert_eq!(date(&c).as_deref(), Some("2026-12-07T10:00:00Z"));
+    }
+
     /// "Missing field", and the other invalid outputs.
     #[test]
     fn invalid_outputs_are_refused_as_a_whole() {
@@ -719,13 +790,16 @@ mod tests {
         let err = parse(serde_json::to_string(&[no_sha]).unwrap().as_bytes()).unwrap_err();
         assert!(err.contains("missing field sha"), "{err}");
         let mut extra = read("fix/x");
-        extra["title"] = "x".into();
+        extra["color"] = "x".into();
         assert!(parse(serde_json::to_string(&[extra]).unwrap().as_bytes()).is_err());
         let mut typed = read("fix/x");
         typed["comments"] = "3".into();
         assert!(parse(serde_json::to_string(&[typed]).unwrap().as_bytes()).is_err());
         let mut bad = read("fix/x");
         bad["state"] = "DRAFT".into();
+        assert!(parse(serde_json::to_string(&[bad]).unwrap().as_bytes()).is_err());
+        let mut bad = read("fix/x");
+        bad["review"] = "COMMENTED".into();
         assert!(parse(serde_json::to_string(&[bad]).unwrap().as_bytes()).is_err());
         assert!(parse(b"{}").is_err());
         assert!(parse(b"[]").unwrap().is_empty());

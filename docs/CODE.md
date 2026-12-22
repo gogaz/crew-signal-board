@@ -94,7 +94,7 @@
   the edit of a note, `data-reject` on the choice of the refusal reason and `data-reason` (reason)
   on its buttons, `data-act="paused"` and `"resume"` on ⏸ Pause and ▶ Resume, `data-act="proposed"`
   on ♻️ Propose again, `data-act="back-to-proposed"` on ↩ Back to proposed of an `in-progress` task,
-`#tab-paused` on the "Paused" tab and `data-paused` on its pause date,
+  `data-filter="task-state"` on the filter of the task table and `data-paused` on a pause date,
   `data-act="validate-plan"` on "Approve the plan" of an epic, `data-act="skipper-mode"` on 🖐
   Manual and 🤖 Automatic, `data-act="epic-close"` on 🏁 Close the epic and `data-act="keep-open"`
   on ↩ Keep open, `data-closing-box` on the box of the closing reason with `data-act="send-close"`,
