@@ -113,13 +113,18 @@ cli(['add', '--fingerprint', 'test:pr', '--title', 'perf: pr', '--agent', 'liste
   '--state', 'in-review', '--pr', 'https://github.com/acme/app/pull/1', '--summary', 'With PR']);
 cli(['event', 'test:hostile', '--kind', 'diagnosis', '--body', '## Diagnostic\n<script>window.__pwned=7</script> **cause**']);
 
+// The condition must still hold once the page is quiet (`__quiet` of `ff_bidi.js`): the check that
+// follows reads a page that no late answer changes.
 async function waitFor(b, expr, what, ms = 20000) {
   if (process.env.CSB_DEBUG) console.log('waiting:', what);
   const end = Date.now() + ms;
   for (;;) {
-    if (await b.eval(expr)) return;
+    if (await b.eval(expr)) {
+      await b.eval('window.__quiet()');
+      if (await b.eval(expr)) return;
+    }
     if (Date.now() > end) throw new Error(`timeout: ${what}`);
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 25));
   }
 }
 
@@ -3322,7 +3327,7 @@ async function crewChecks(b, url) {
     await crewChecks(b, url);
     console.log('crew line: OK');
   } finally { await b.close(); }
-  b = await launch({ dark: true, port: 9334 });
+  b = await launch({ dark: true });
   try {
     await b.navigate(url + '#task=1');
     await waitFor(b, `document.querySelector('.modal')`, 'dark dialog');

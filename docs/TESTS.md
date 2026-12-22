@@ -46,7 +46,9 @@
   dump to the temporary folder. No git, no network.
 - The test server listens on a free port (`--port 0` prints the chosen port on stdout).
 - The Firefox test uses a temporary profile and WebDriver BiDi (`tests/ff_bidi.js`), without an
-  npm dependency.
+  npm dependency. Firefox chooses a free port, so two runs can go at the same time. The helper makes
+  each `setInterval` of the page of 1 s or more run every 250 ms: a check waits for a refresh without
+  the real 5 s.
 - A fixed bug gets a test that failed before the fix.
 - Hostile text to keep in the tests: `<script>`, `<img src=x onerror=…>`, `javascript:` link,
   `x-data`/`@click` in the text.
