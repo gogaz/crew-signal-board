@@ -548,6 +548,128 @@ fn wakes_of(p: u16, tok: &str) -> serde_json::Value {
     serde_json::from_str(&res.body).unwrap()
 }
 
+/// Spec `wake-events`, "Interval lifted", "Wake delivered in the meantime", "Review": the route of ▶
+/// launches nothing, the next tick starts the session. `cancel` stays its own action.
+#[test]
+fn skip_interval_waits_for_the_tick() {
+    let r = Root::new("skip-interval");
+    r.set_config("pr_watch", serde_json::json!(["echo", "[]"]));
+    r.ok(&["pass", "unblocker-watch", "--summary", "Scheduled pass"]);
+    sql(
+        &r,
+        "INSERT INTO wakes (id, agent, kind, at) VALUES
+           (11, 'unblocker', 'note', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1 minute')),
+           (12, 'unblocker', 'note', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1 minute')),
+           (13, 'review', 'review-asked', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));",
+    );
+    let srv = start(&r);
+    let p = srv.port;
+    let tok = token(p);
+    let hold = |i: usize| wakes_of(p, &tok)["pending"][i]["hold"].clone();
+    let path = "/api/wakes/11/skip-interval";
+    third_party_refused(p, &tok, path, "{}");
+    assert_eq!(post(p, &tok, path, r#"{"x": "y"}"#).status, 400);
+    assert_eq!(
+        post(p, &tok, "/api/wakes/99999/skip-interval", "{}").status,
+        404
+    );
+    assert_eq!(
+        post(p, &tok, "/api/wakes/13/skip-interval", "{}").status,
+        400,
+        "a review has no interval"
+    );
+    assert_eq!(post(p, &tok, "/api/wakes/11/cancel", "{}").status, 400);
+    let holds: Vec<_> = wakes_of(p, &tok)["pending"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|w| w["agent"] == "unblocker")
+        .map(|w| w["hold"].clone())
+        .collect();
+    assert_eq!(holds, ["interval", "interval"], "no refusal lifts it");
+    sql(&r, "DELETE FROM wakes WHERE id = 13");
+
+    let res = post(p, &tok, path, "{}");
+    assert_eq!(res.status, 200, "{}", res.body);
+    let v: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+    assert_eq!(v["agent"], "unblocker");
+    assert_eq!((hold(0), hold(1)), ("".into(), "".into()));
+    assert!(r.fake_calls().is_empty(), "no session at the click");
+    let out = r.cmd_as("timer").args(["tick"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(text.contains("woke unblocker (2 events)"), "{text}");
+    wait_until("unblocker woken", || r.fake_calls().len() == 1);
+    let res = post(p, &tok, path, "{}");
+    assert_eq!(res.status, 400);
+    assert!(res.body.contains("no longer pending"), "{}", res.body);
+}
+
+/// Spec `wake-events`, "Interval, then checks", "Checks lifted for one PR", "Wake without a PR":
+/// each route lifts one hold, and the tick delivers the PR of the click alone.
+#[test]
+fn skip_checks_lifts_the_checks_of_one_pr() {
+    let r = Root::new("skip-checks");
+    r.set_config("pr_watch", serde_json::json!(["echo", "[]"]));
+    std::fs::create_dir_all(r.dir.join("local")).unwrap();
+    std::fs::write(
+        r.dir.join("local/residents.json"),
+        serde_json::json!({ "residents": [
+            { "id": "unblocker", "icon": "🧹", "skill": "pr-driver", "routine": "unblocker-watch",
+              "pr_pass": "unblock", "wake_on": ["pr-commented"], "wake_after_checks": true }] })
+        .to_string(),
+    )
+    .unwrap();
+    r.ok(&["list"]); // Creates the database.
+    sql(
+        &r,
+        "INSERT INTO passes (agent, at, summary) VALUES
+           ('unblocker-watch', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'), 'scheduled');
+         INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments,
+                          reviews, threads, thread_comments, seen_at)
+           SELECT 'https://github.com/acme/app/pull/' || n, 'app', 'b', 's', 'open', 0, 'pending',
+                  0, 0, 0, 0, 0, 'x' FROM (SELECT 1 AS n UNION SELECT 2);
+         INSERT INTO wakes (id, agent, kind, ref_url, at)
+           SELECT 10 + n, 'unblocker', 'pr-commented', 'https://github.com/acme/app/pull/' || n,
+                  strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM (SELECT 1 AS n UNION SELECT 2);
+         INSERT INTO wakes (id, agent, kind, at) VALUES
+           (13, 'captain', 'note', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+           (14, 'review', 'review-asked', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));",
+    );
+    let srv = start(&r);
+    let p = srv.port;
+    let tok = token(p);
+    let path = "/api/wakes/11/skip-checks";
+    let holds = || -> Vec<String> {
+        wakes_of(p, &tok)["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|w| w["agent"] == "unblocker")
+            .map(|w| w["hold"].as_str().unwrap().to_string())
+            .collect()
+    };
+    third_party_refused(p, &tok, path, "{}");
+    for (id, code) in [(13, 400), (14, 400), (99999, 404)] {
+        let res = post(p, &tok, &format!("/api/wakes/{id}/skip-checks"), "{}");
+        assert_eq!(res.status, code, "{id}: {}", res.body);
+    }
+    sql(&r, "DELETE FROM wakes WHERE id IN (13, 14)");
+    assert_eq!(holds(), ["interval", "interval"]);
+    let res = post(p, &tok, "/api/wakes/11/skip-interval", "{}");
+    assert_eq!(res.status, 200, "{}", res.body);
+    assert_eq!(holds(), ["checks", "checks"]);
+    let res = post(p, &tok, path, "{}");
+    assert_eq!(res.status, 200, "{}", res.body);
+    assert_eq!(holds(), ["", "checks"]);
+    assert!(r.fake_calls().is_empty(), "no session at the click");
+    let out = r.cmd_as("timer").args(["tick"]).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(text.contains("woke unblocker (1 event)"), "{text}");
+    assert!(text.contains("keeps 1 event for https://github.com/acme/app/pull/2"));
+    wait_until("unblocker woken", || r.fake_calls().len() == 1);
+    assert_eq!(post(p, &tok, path, "{}").status, 400, "delivered");
+}
+
 /// Spec `agent-launch`, "Unblock a PR", "Pawn already on the PR", "Tick timer stopped"; spec
 /// `team`, "Unblock route"; spec `wake-events`, "Click on 👊", "Two clicks before the tick",
 /// "Cancel before the tick", "Cancel of a fact", "Cancel from a third-party site", "Read without

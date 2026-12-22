@@ -772,9 +772,13 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
             <template x-if="w.hold"><span class="wake-hold" :data-hold="w.hold" x-text="holdWords(w.hold)"></span></template>
             <template x-if="w.attempts > 0"><span class="muted" x-text="'attempts: ' + w.attempts"></span></template>
             <template x-if="w.reason"><span class="wake-reason" data-wake-reason x-text="w.reason"></span></template>
-            <template x-if="isAsked(w.kind)">
-              <span class="row-acts"><span title="Cancel the request: it leaves the queue, the task keeps a record">
-                <button type="button" data-wake-cancel @click="cancelWake(w)" :disabled="busy" aria-label="Cancel">✕</button></span></span>
+            <template x-if="skipTitle(w.hold) || isAsked(w.kind)">
+              <span class="row-acts">
+                <template x-if="skipTitle(w.hold)"><span :title="skipTitle(w.hold)">
+                  <button type="button" data-wake-skip @click="skipHold(w)" :disabled="busy" aria-label="Lift the hold">▶</button></span></template>
+                <template x-if="isAsked(w.kind)"><span title="Cancel the request: it leaves the queue, the task keeps a record">
+                  <button type="button" data-wake-cancel @click="cancelWake(w)" :disabled="busy" aria-label="Cancel">✕</button></span></template>
+              </span>
             </template>
           </div>
         </template>

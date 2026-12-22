@@ -1015,3 +1015,29 @@ time SHALL give the full date and the hour.
 #### Scenario: Event of yesterday
 - **WHEN** a wake recorded yesterday evening still waits
 - **THEN** its row starts with the day and the month of yesterday
+
+### Requirement: Button that lifts a hold
+In the "Waiting" block, each row whose hold is `interval` or `checks` SHALL carry a ▶ button
+(`[data-wake-skip]`) at its end, with a title that says which hold the click lifts. No other row
+SHALL carry one. A click SHALL lift the hold that the row shows, and no other (the interval of the
+agent, or the wait for the checks of the PR of the row), and reload the block. When the server refuses, the block SHALL show the error.
+
+#### Scenario: Click on ▶
+- **WHEN** `unblocker` has three rows held by the interval and the operator clicks ▶ on one of them
+- **THEN** the three rows stay in the block without `data-hold="interval"` and without ▶, and no session starts at the click
+
+#### Scenario: Request held by the interval
+- **WHEN** an `unblock-asked` wake is held by the interval
+- **THEN** its row carries ▶ and the cancel button, and a click on ▶ does not cancel the request
+
+#### Scenario: Click on ▶ of the checks
+- **WHEN** `unblocker` has a row held by `checks` for the PR 123 and one for the PR 124, and the operator clicks ▶ on the first
+- **THEN** the row of the PR 123 loses `data-hold="checks"` and ▶, the row of the PR 124 keeps both, and no session starts at the click
+
+#### Scenario: Interval, then checks
+- **WHEN** the operator clicks ▶ on a row held by the interval, and the checks of its PR still run
+- **THEN** the row shows `held: checks running` with ▶ again
+
+#### Scenario: Other hold
+- **WHEN** a wake is held by `hours`, `running`, `login`, `lock` or `reviews`, or has no hold, or the row is a planned schedule
+- **THEN** its row carries no ▶

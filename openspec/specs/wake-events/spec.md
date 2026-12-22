@@ -120,7 +120,8 @@ of a skipper pass.
 ### Requirement: Interval between two wakes of an agent
 The tick MUST NOT start a session of an agent whose last pass started less than `wake.interval_min`
 minutes ago (config, 10 by default, from 1 to 1440). The wakes SHALL stay pending until the first
-tick after this interval.
+tick after this interval, or until the first tick after the operator lifts it (requirement
+"Interval lifted by the operator").
 
 #### Scenario: Idle agent
 - **WHEN** the last pass of `captain` started one hour ago, an event for `captain` is recorded at 10:01, and the ticks run every 2 minutes
@@ -286,8 +287,8 @@ again, the engine MUST NOT record a wake for the events that it missed.
 For a resident that carries `wake_after_checks`, the tick SHALL keep a pending wake that concerns
 an open PR whose snapshot carries the checks `pending`. The PR of a wake SHALL be the PR that the
 wake names, else the PR of its task. The tick SHALL deliver the kept wakes when the checks leave
-`pending`. A wake without a PR, and a wake of a resident without the flag, MUST NOT be kept by
-this rule.
+`pending` or when the operator lifts the wait. A wake without a PR, and a wake of a resident
+without the flag, MUST NOT be kept.
 
 #### Scenario: Comment during the checks
 - **WHEN** `unblocker` carries `wake_after_checks`, has a pending `pr-commented` wake for the PR 123, and the snapshot of the PR 123 carries `pending`
@@ -486,13 +487,17 @@ tick SHALL write it only when it differs from the stored reason.
 ### Requirement: Hold of a pending wake
 At each read of the pending wakes, csb SHALL compute why the next tick would keep each one: the
 first that applies among `hours` (outside the active hours), `running` (the lock of the agent is
-taken), `interval` (its last pass started less than `wake.interval_min` minutes ago) and `lock`
-(asked kind only: a lock covers the task or the PR), else the empty string. The hold MUST NOT
-carry a time. The requirement "Hold of a review asked" gives the holds of a `review-asked` wake.
+taken), `interval` (its last pass started less than `wake.interval_min` minutes ago, not lifted)
+and `lock` (asked kind only: a lock covers the task or the PR), else the empty string. The hold
+MUST NOT carry a time. "Hold of a review asked" gives the holds of a `review-asked` wake.
 
 #### Scenario: Hold of the interval
 - **WHEN** a pass of `unblocker` started 4 minutes ago and ended, `wake.interval_min` is 10, the hour is active, and `unblocker` has a pending `unblock-asked` wake
 - **THEN** the hold of the wake is `interval`
+
+#### Scenario: Interval lifted
+- **WHEN** the operator lifts the interval of `unblocker` in the same state, and no lock covers the task or its PR
+- **THEN** the hold of the wake is the empty string
 
 ### Requirement: Hold of the running checks
 A pending wake that the tick keeps for the running checks of its PR (requirement "Wakes kept while
@@ -681,3 +686,78 @@ its step of the wakes, so that a wake recorded by a schedule is delivered by the
 #### Scenario: Schedule fired and delivered in one tick
 - **WHEN** the schedule 3 of `resident captain` is due, inside the active hours, with no lock and no recent wake of `captain`
 - **THEN** one tick records the `scheduled` wake and launches the session
+
+### Requirement: Interval lifted by the operator
+From a pending wake, the operator SHALL be able to lift the interval of its agent for one session.
+The request MUST NOT launch anything: the next tick delivers the wakes, as if the interval had
+passed. It SHALL cover every wake of the agent that is pending at the request. It MUST NOT lift
+another hold. A repeated request SHALL change nothing.
+
+#### Scenario: Interval lifted
+- **WHEN** a pass of `unblocker` started at 10:00 and ended, `wake.interval_min` is 20, `unblocker` has three pending wakes, the operator lifts the interval at 10:05 from one of them, and the ticks run every 2 minutes
+- **THEN** no session starts at the request, and the tick of 10:06 starts one session of `unblocker` with the three events
+
+#### Scenario: Other agent
+- **WHEN** `unblocker` and `captain` are both held by the interval, and the operator lifts the interval of `unblocker`
+- **THEN** the next tick starts a session of `unblocker` and none of `captain`
+
+#### Scenario: Checks still running
+- **WHEN** the only pending wake of `unblocker` is a `pr-commented` wake kept for the running checks of its PR, and the operator lifted the interval
+- **THEN** the next tick starts no session of `unblocker`, and the hold of the wake is `checks`
+
+#### Scenario: Evening
+- **WHEN** the operator lifts the interval outside the active hours
+- **THEN** no session starts before the active hours
+
+### Requirement: Lifted interval used once
+The session that a tick starts for an agent SHALL end the lift of its interval, for the wakes it
+delivers and for the wakes it leaves pending.
+
+#### Scenario: Event after the session
+- **WHEN** the operator lifted the interval, the tick of 10:06 started a session of `unblocker` that ended at 10:08, `wake.interval_min` is 20, and an event for `unblocker` is recorded at 10:09
+- **THEN** no session of `unblocker` starts before 10:26
+
+#### Scenario: Failed session
+- **WHEN** the session started after a lift ends `failed` and its wakes go back to `pending`
+- **THEN** the hold of these wakes is `interval` until the interval has passed
+
+### Requirement: Checks lifted by the operator
+From a pending wake that has a PR, the operator SHALL be able to lift the wait for the checks of this
+PR, for the wakes of the same agent on this PR that are pending at the request. The request MUST NOT
+launch anything and MUST NOT lift another hold: the next tick delivers these wakes under the other
+rules. A wake of another PR, of another agent, or recorded after the request MUST NOT be covered. The
+delivery of a wake SHALL end its lift.
+
+#### Scenario: Checks lifted for one PR
+- **WHEN** `unblocker` has a kept wake for the PR 123 and one for the PR 124, both with checks `pending`, its interval has passed, and the operator lifts the checks from the first
+- **THEN** no session starts at the request, the hold of the first wake is the empty string and the one of the second is `checks`, and the next tick starts one session of `unblocker` with the wake of the PR 123 only
+
+#### Scenario: Interval, then checks
+- **WHEN** a kept wake of `unblocker` is held by `interval`, and the operator lifts the interval, then the checks
+- **THEN** its hold is `checks` after the first request and the empty string after the second
+
+#### Scenario: Event after the lift of the checks
+- **WHEN** the operator lifted the checks of the PR 123, and a comment on this PR is recorded before the next tick, while the checks run
+- **THEN** the session of this tick does not receive the comment, whose hold is `checks`
+
+#### Scenario: Failed session after a lift of the checks
+- **WHEN** the session that received a wake after a lift of the checks ends `failed`, the interval has passed, and the checks still run
+- **THEN** the hold of the wake is `checks`
+
+### Requirement: Refused lift of a hold
+csb SHALL refuse to lift the interval or the checks from an unknown wake (code 1, HTTP 404), from a wake that is
+no longer pending, and from a `review-asked` wake, which has neither (code 2, HTTP 400). It
+SHALL refuse to lift the checks from a wake without a PR that the watch knows (code 2, HTTP 400). A
+refusal SHALL write nothing.
+
+#### Scenario: Wake delivered in the meantime
+- **WHEN** the tick delivered the wake 12 and the operator then lifts the interval from it
+- **THEN** the answer is 400, the message says that the wake is no longer pending, and the database does not change
+
+#### Scenario: Review
+- **WHEN** the request names a pending `review-asked` wake
+- **THEN** the answer is 400 and the database does not change
+
+#### Scenario: Wake without a PR
+- **WHEN** the operator lifts the checks from a pending `answer` wake without a PR
+- **THEN** the answer is 400 and the database does not change

@@ -8,7 +8,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-pub const SCHEMA_VERSION: i64 = 18;
+pub const SCHEMA_VERSION: i64 = 19;
 /// Full schema of a new database, at `SCHEMA_VERSION`.
 const SCHEMA: &str = include_str!("../schema.sql");
 /// `MIGRATIONS[n]` takes the database from version `n + 1` to `n + 2`. Each step ends in the same
@@ -206,6 +206,9 @@ const MIGRATIONS: &[&str] = &[
        CHECK (review IN ('none', 'approved', 'changes_requested'));
      ALTER TABLE prs ADD COLUMN open_threads INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE prs ADD COLUMN merged_at TEXT;",
+    // v18 → v19: the holds that the operator lifted (interval, checks). No wake from before has one.
+    "ALTER TABLE wakes ADD COLUMN skip_interval INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE wakes ADD COLUMN skip_checks INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub const STATES: [&str; 7] = [
@@ -4039,9 +4042,42 @@ mod tests {
         memory()
     }
 
+    /// A fresh database brought back to version 18.
+    fn v18() -> Connection {
+        let c = mem();
+        c.execute_batch(
+            "ALTER TABLE wakes DROP COLUMN skip_checks;
+             ALTER TABLE wakes DROP COLUMN skip_interval;
+             PRAGMA user_version = 18;",
+        )
+        .unwrap();
+        c
+    }
+
+    /// v18 → v19: a pending wake stays, with no hold lifted.
+    #[test]
+    fn migration_v18_adds_the_lifted_holds() {
+        let mut old = v18();
+        old.execute_batch(
+            "INSERT INTO wakes (agent, kind, at) VALUES ('captain', 'pr-merged', 'a');",
+        )
+        .unwrap();
+        migrate(&mut old, Path::new(":memory:")).unwrap();
+        assert_eq!(user_version(&old).unwrap(), SCHEMA_VERSION);
+        assert_eq!(shape(&old), shape(&mem()), "migrated v18 = fresh schema");
+        let row: (String, i64, i64) = old
+            .query_row(
+                "SELECT state, skip_interval, skip_checks FROM wakes",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("pending".into(), 0, 0));
+    }
+
     /// A fresh database brought back to version 17.
     fn v17() -> Connection {
-        let c = mem();
+        let c = v18();
         c.execute_batch(
             "ALTER TABLE prs DROP COLUMN title;
              ALTER TABLE prs DROP COLUMN review;

@@ -195,7 +195,11 @@ same during the session of the browser tab. The header and the outages show in e
   (👅 "review" for a review that you asked), the task or the PR, and why the next tick would keep
   it, in words: "held: outside the active hours", "held: the agent is running", "held: interval",
   "held: lock on the PR", "held: reviews running", "held: checks running". A failed launch or a
-  failed session shows its reason. A request of 👊 or 👅 carries ✕ to cancel it. The head says
+  failed session shows its reason. A request of 👊 or 👅 carries ✕ to cancel it. An event
+  "held: interval" carries ▶: the agent skips the interval once and runs at the next tick with all
+  its events. An event "held: checks running" carries ▶ too: the next tick delivers the events of
+  this PR without the end of its checks. ▶ launches nothing at the click and lifts only the hold
+  that its row shows. The head says
   "Next tick: within 2 min", or that the tick timer is stopped (with the time of the last tick, and
   `csb-tick.timer` and `csb tick`). Below, one block per past tick that delivered or dropped an
   event, the newest first: what it woke (the session and the outcome of its pass) or dropped (the

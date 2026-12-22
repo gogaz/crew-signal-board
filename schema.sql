@@ -306,7 +306,11 @@ CREATE TABLE IF NOT EXISTS wakes (
   tick_at      TEXT,
   reason       TEXT NOT NULL DEFAULT '',
   -- Schedule that recorded a `scheduled` wake: one pending wake per schedule. NULL otherwise.
-  schedule_id  INTEGER
+  schedule_id  INTEGER,
+  -- 1: the operator lifted the interval of the agent until its next session.
+  skip_interval INTEGER NOT NULL DEFAULT 0,
+  -- 1: the operator lifted the wait of this wake for the checks of its PR.
+  skip_checks  INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS wakes_pending ON wakes (agent) WHERE state = 'pending';
@@ -361,4 +365,4 @@ CREATE TABLE IF NOT EXISTS schedules (
   CHECK ((cron IS NULL) <> (at IS NULL))
 );
 
-PRAGMA user_version = 18;
+PRAGMA user_version = 19;

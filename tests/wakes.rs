@@ -1114,6 +1114,129 @@ fn a_killed_session_gets_its_wakes_once_more() {
     assert!(wakes_of(&r, "unblocker").is_empty());
 }
 
+/// Lifts the interval of `agent` as `wakes::skip_interval` does: the page alone has the action, and
+/// `tests/server.rs` covers its route.
+fn lift(r: &Root, agent: &str) {
+    db(r)
+        .execute(
+            "UPDATE wakes SET skip_interval = 1 WHERE state = 'pending' AND agent = ?1",
+            [agent],
+        )
+        .unwrap();
+}
+
+/// Spec `wake-events`: "Interval lifted", "Failed session", "Event after the session". A lift
+/// serves one session, even one that fails.
+#[test]
+fn a_lifted_interval_serves_one_session() {
+    let r = setup("wake-lifted");
+    let t = ready_task(&r, "l:1", "proposed");
+    sql(
+        &r,
+        "INSERT INTO passes (agent, at, summary) VALUES \
+         ('unblocker-watch', strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'), 'scheduled');",
+    );
+    for _ in 0..3 {
+        answered(&r, "unblocker", t);
+    }
+    let kept = "wake kept: unblocker passed at";
+    assert!(tick_ok(&r, &[]).contains(kept));
+    lift(&r, "unblocker");
+    assert!(r.fake_calls().is_empty(), "the lift launches nothing");
+    assert!(wakes_of(&r, "unblocker").iter().all(|w| w["hold"] == ""));
+    assert!(
+        wakes_of(&r, "unblocker")[0].get("skip_interval").is_none(),
+        "the field stays inside the engine"
+    );
+    set_act(&r, Some("kill -9 $PPID"));
+    let out = tick_ok(&r, &[]);
+    assert!(out.contains("woke unblocker (3 events)"), "{out}");
+    wait_until("killed pass", || {
+        last_pass(&r, "unblocker-watch").0.as_deref() == Some("failed")
+    });
+    // The failed session gives its wakes back: the interval holds them, with a new event.
+    set_act(&r, None);
+    answered(&r, "unblocker", t);
+    let held = wakes_of(&r, "unblocker");
+    assert_eq!(held.len(), 4);
+    assert!(held.iter().all(|w| w["hold"] == "interval"), "{held:?}");
+    assert!(tick_ok(&r, &[]).contains(kept));
+    assert_eq!(agents_called(&r), ["unblocker-watch"], "one session");
+}
+
+/// Spec `wake-events`, "Checks still running": the lift of a wake kept for the checks of its PR
+/// starts nothing, and the hold says why.
+#[test]
+fn a_lift_does_not_pass_the_running_checks() {
+    let r = setup("wake-lifted-checks");
+    subscribe_waiting_unblocker(&r);
+    set_prs(&r, json!([pr_activity(123, "PENDING", 0, 0)]));
+    tick_ok(&r, &[]);
+    r.ok(&["pass", "unblocker-watch", "--summary", "Scheduled pass"]);
+    set_prs(&r, json!([pr_activity(123, "PENDING", 1, 0)]));
+    tick_ok(&r, &[]);
+    assert_eq!(wakes_of(&r, "unblocker")[0]["hold"], "interval");
+    lift(&r, "unblocker");
+    assert_eq!(wakes_of(&r, "unblocker")[0]["hold"], "checks");
+    let out = tick_ok(&r, &[]);
+    assert!(out.contains("unblocker: keeps 1 event"), "{out}");
+    assert!(unblocker_sessions(&r).is_empty());
+}
+
+/// Spec `wake-events`: "Checks lifted for one PR", "Event after the lift of the checks", "Failed
+/// session after a lift of the checks". The flag is set as `wakes::skip_checks` does.
+#[test]
+fn lifted_checks_serve_one_delivery_of_one_pr() {
+    let r = setup("wake-lifted-checks-pr");
+    subscribe_waiting_unblocker(&r);
+    let prs = |a: u32, b: u32| {
+        json!([
+            pr_activity(123, "PENDING", a, 0),
+            pr_activity(124, "PENDING", b, 0)
+        ])
+    };
+    set_prs(&r, prs(0, 0));
+    tick_ok(&r, &[]);
+    set_prs(&r, prs(1, 1));
+    tick_ok(&r, &[]);
+    let holds = || -> Vec<(String, String)> {
+        wakes_of(&r, "unblocker")
+            .iter()
+            .map(|w| {
+                let pr = w["ref"].as_str().unwrap().rsplit('/').next().unwrap();
+                (pr.to_string(), w["hold"].as_str().unwrap().to_string())
+            })
+            .collect()
+    };
+    let pair = |pr: &str, hold: &str| (pr.to_string(), hold.to_string());
+    assert_eq!(holds(), [pair("123", "checks"), pair("124", "checks")]);
+    sql(
+        &r,
+        "UPDATE wakes SET skip_checks = 1 WHERE state = 'pending' AND ref_url LIKE '%/123'",
+    );
+    assert_eq!(holds(), [pair("123", ""), pair("124", "checks")]);
+    assert!(unblocker_sessions(&r).is_empty(), "the lift starts nothing");
+    // The watch of the next tick records a second comment on the PR: the lift does not cover it.
+    set_prs(&r, prs(2, 1));
+    set_act(&r, Some("kill -9 $PPID"));
+    let out = tick_ok(&r, &[]);
+    for pr in ["123", "124"] {
+        let line =
+            format!("unblocker: keeps 1 event for https://github.com/acme/app/pull/{pr}: checks");
+        assert!(out.contains(&line), "{out}");
+    }
+    assert!(out.contains("woke unblocker (1 event)"), "{out}");
+    wait_until("killed pass", || {
+        last_pass(&r, "unblocker-watch").0.as_deref() == Some("failed")
+    });
+    // The failed session gives its wake back: it waits for the checks again.
+    age_passes(&r, "unblocker-watch");
+    let held = holds();
+    assert_eq!(held.len(), 3);
+    assert!(held.iter().all(|(_, h)| h == "checks"), "{held:?}");
+    assert!(!tick_ok(&r, &[]).contains("woke unblocker"));
+}
+
 /// Spec `wake-events`, "Failure after a published pass".
 #[test]
 fn a_published_pass_keeps_its_wakes_delivered() {

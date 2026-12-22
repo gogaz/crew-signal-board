@@ -142,6 +142,11 @@ var HOLDS = {
   checks: 'held: checks running',
   login: 'held: login outage',
 };
+// Holds that ▶ lifts, one at a time (`POST api/wakes/<id>/skip-<hold>`), with the title of the button.
+var SKIPS = {
+  interval: 'Skip the interval: the agent runs at the next tick, with all its events',
+  checks: 'Skip the wait for the checks: the next tick delivers the events of this PR while its checks run',
+};
 // States of the crew (same list as `wakes::Crew`): the mark and the words of the line of the header.
 var CREW = {
   asleep: { mark: '⚠', label: 'Asleep' },
@@ -2667,6 +2672,17 @@ function board() {
     cancelWake: function (w) {
       var self = this;
       return self.post('api/wakes/' + w.id + '/cancel', {}, 'wakesError').then(function (j) {
+        if (j) self.loadWakes();
+        return j;
+      });
+    },
+
+    skipTitle: function (hold) { return SKIPS[hold] || ''; },
+
+    // Lifts the hold that the row of `w` shows, and no other: the next tick delivers.
+    skipHold: function (w) {
+      var self = this;
+      return self.post('api/wakes/' + w.id + '/skip-' + w.hold, {}, 'wakesError').then(function (j) {
         if (j) self.loadWakes();
         return j;
       });

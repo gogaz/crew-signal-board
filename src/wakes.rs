@@ -90,6 +90,12 @@ pub struct Wake {
     pub tick_at: Option<String>,
     /// Why it was dropped, or the last failure of a pending wake; empty otherwise.
     pub reason: String,
+    /// The operator lifted the interval of the agent (`skip_interval`). `hold` tells the readers.
+    #[serde(skip)]
+    pub skip_interval: bool,
+    /// The operator lifted its wait for the checks of its PR (`skip_checks`).
+    #[serde(skip)]
+    pub skip_checks: bool,
 }
 
 impl Wake {
@@ -106,6 +112,8 @@ impl Wake {
             attempts: r.get(8)?,
             tick_at: r.get(9)?,
             reason: r.get(10)?,
+            skip_interval: r.get(11)?,
+            skip_checks: r.get(12)?,
         })
     }
 
@@ -124,7 +132,7 @@ impl Wake {
 
 const WAKE_SELECT: &str =
     "SELECT id, agent, kind, task_id, ref_url, at, state, session, attempts, \
-     tick_at, reason FROM wakes";
+     tick_at, reason, skip_interval, skip_checks FROM wakes";
 
 /// True when `author` is the agent `agent`: the same name, the routine of the resident, or its id.
 fn is_author(reg: &Residents, agent: &str, author: &str) -> bool {
@@ -537,14 +545,15 @@ fn waits_for_checks(agent: &str) -> bool {
 
 /// The PR for which the tick keeps a wake (design D3 of `wakes-after-checks`): the agent waits for
 /// the checks, the wake has a PR that the snapshot shows open with its checks `pending`, and the
-/// wake is younger than `checks_wait_min` minutes. Computed at each tick; nothing is written.
+/// wake is younger than `checks_wait_min` minutes, and the operator did not lift it. Computed at each tick; nothing is written.
 fn kept_for(
     conn: &Connection,
     w: &Wake,
     now: DateTime<Utc>,
     wait_min: i64,
 ) -> Result<Option<String>> {
-    if is_asked(&w.kind)
+    if w.skip_checks
+        || is_asked(&w.kind)
         || !waits_for_checks(&w.agent)
         || w.at <= fmt_time(now - chrono::Duration::minutes(wait_min))
     {
@@ -628,6 +637,12 @@ fn decide(
     }
 }
 
+/// True when the operator lifted the interval of the agent whose next session takes `ready`: one of
+/// these wakes carries the flag. A flag on a kept wake alone lifts nothing.
+fn lifted(ready: &[Wake]) -> bool {
+    ready.iter().any(|w| w.skip_interval)
+}
+
 /// Launches the session of a woken agent: a resident with `launch_events`, a skipper with
 /// `launch_skipper` and the list of the kinds as its reason.
 fn launch(
@@ -664,13 +679,21 @@ fn launch(
     )
 }
 
-/// Marks the wakes `ids` delivered to `session` by the tick that started at `tick_at`.
+/// Marks the wakes `ids` delivered to `session` by the tick that started at `tick_at`. The session
+/// uses up the lifted interval: every pending wake of the agent loses the flag, so a wake that a
+/// failed session gives back waits for the interval again. A delivered wake also loses the lift of
+/// its checks; the wakes left pending keep theirs.
 pub fn deliver(conn: &mut Connection, ids: &[i64], session: &str, tick_at: &str) -> Result<()> {
     db::write(conn, |tx| {
         for id in ids {
             tx.execute(
+                "UPDATE wakes SET skip_interval = 0 WHERE state = 'pending' AND skip_interval = 1 \
+                 AND agent = (SELECT agent FROM wakes WHERE id = ?1)",
+                [id],
+            )?;
+            tx.execute(
                 "UPDATE wakes SET state = 'delivered', session = ?1, delivered_at = ?2, \
-                 tick_at = ?2, reason = '' WHERE id = ?3 AND state = 'pending'",
+                 tick_at = ?2, reason = '', skip_checks = 0 WHERE id = ?3 AND state = 'pending'",
                 params![session, tick_at, id],
             )?;
         }
@@ -742,7 +765,12 @@ fn dispatch(
             continue;
         }
         let scheduled = wakes.iter().any(|w| w.kind == SCHEDULED);
-        match decide(conn, &agent, now, cfg.wake.interval_min, scheduled)? {
+        let interval = if lifted(&wakes) {
+            0
+        } else {
+            cfg.wake.interval_min
+        };
+        match decide(conn, &agent, now, interval, scheduled)? {
             Decision::Gone(why) => {
                 if dry {
                     lines.push(format!("would drop {n} of {agent}: {why}"));
@@ -1197,6 +1225,69 @@ pub fn cancel(conn: &mut Connection, id: i64, author: &str) -> Result<Option<i64
     })
 }
 
+/// The pending wake `id` whose hold the operator lifts. Code 1 for an unknown id, code 2 for a wake
+/// that is no longer pending or a `review-asked` wake, which has no interval and no checks.
+fn liftable(tx: &Connection, id: i64) -> Result<Wake> {
+    let w = tx
+        .query_row(
+            &format!("{WAKE_SELECT} WHERE id = ?1"),
+            [id],
+            Wake::from_row,
+        )
+        .optional()?
+        .ok_or_else(|| AppError::not_found(format!("wake not found: {id}")))?;
+    if w.state != "pending" {
+        return Err(AppError::usage(format!(
+            "wake {id} is no longer pending ({})",
+            w.state
+        )));
+    }
+    if w.kind == REVIEW_ASKED {
+        return Err(AppError::usage(format!(
+            "wake {id} is a {REVIEW_ASKED} request: a review waits for no interval and no checks"
+        )));
+    }
+    Ok(w)
+}
+
+/// Lifts the interval of the agent of the pending wake `id` for its next session: sets the flag on
+/// every pending wake of this agent, and answers the agent. Launches nothing. Refusals: `liftable`.
+/// The page only: no command, so an agent cannot lift its own limit.
+pub fn skip_interval(conn: &mut Connection, id: i64) -> Result<String> {
+    db::write(conn, |tx| {
+        let w = liftable(tx, id)?;
+        tx.execute(
+            "UPDATE wakes SET skip_interval = 1 WHERE state = 'pending' AND agent = ?1 \
+             AND skip_interval = 0",
+            [&w.agent],
+        )?;
+        Ok(w.agent)
+    })
+}
+
+/// Lifts the wait for the checks of the PR of the pending wake `id`: sets the flag on the pending
+/// wakes of its agent on this PR, and answers the agent. Launches nothing. Refusals: `liftable`,
+/// and code 2 for a wake without a PR of the snapshot. The page only, like `skip_interval`.
+pub fn skip_checks(conn: &mut Connection, id: i64) -> Result<String> {
+    db::write(conn, |tx| {
+        let w = liftable(tx, id)?;
+        let Some((pr, _, _)) = snapshot_pr(tx, &w)? else {
+            return Err(AppError::usage(format!(
+                "wake {id} has no PR that the watch knows: it waits for no checks"
+            )));
+        };
+        for x in pending(tx)? {
+            if x.agent == w.agent
+                && !x.skip_checks
+                && snapshot_pr(tx, &x)?.is_some_and(|(key, _, _)| key == pr)
+            {
+                tx.execute("UPDATE wakes SET skip_checks = 1 WHERE id = ?1", [x.id])?;
+            }
+        }
+        Ok(w.agent)
+    })
+}
+
 /// The pending `review-asked` wakes, the oldest first: the tick step "reviews" serves them.
 pub fn asked_reviews(conn: &Connection) -> Result<Vec<Wake>> {
     let mut stmt = conn.prepare(&format!(
@@ -1249,6 +1340,13 @@ pub fn holds(
                 last_pass_at(conn, &agent, false)?.is_some_and(|p| p > next),
             )
         };
+        // The wakes that the next session would take, as in `dispatch`.
+        let lift = if interval {
+            let (ready, _) = split_kept(conn, wakes.clone(), now, cfg.wake.checks_wait_min)?;
+            lifted(&under_lock(conn, ready)?.0)
+        } else {
+            false
+        };
         for w in wakes {
             let hold = if !active {
                 "hours"
@@ -1264,7 +1362,8 @@ pub fn holds(
                 }
             } else if running {
                 "running"
-            } else if interval {
+            } else if interval && !lift && !w.skip_interval {
+                // A wake with the flag that a lock or its checks keep says so below.
                 "interval"
             } else if is_asked(&w.kind) && task_locked(conn, w.task_id)? {
                 "lock"
@@ -2023,6 +2122,8 @@ mod tests {
             attempts: 0,
             tick_at: None,
             reason: String::new(),
+            skip_interval: false,
+            skip_checks: false,
         };
         let v: serde_json::Value = serde_json::from_str(&w.data_line()).unwrap();
         assert_eq!(v["task"], 40);
@@ -2589,6 +2690,176 @@ mod tests {
             "by agent"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// "Interval lifted" (every pending wake of the agent), "Other agent", a repeated request,
+    /// "Wake delivered in the meantime", "Review".
+    #[test]
+    fn a_lift_covers_the_pending_wakes_of_its_agent() {
+        let mut c = db::memory();
+        let t = review_task(&mut c, "a:40");
+        let when = "2026-12-07T10:01:00Z";
+        let old = put(&mut c, "unblocker", "pr-pushed", Some(t), when);
+        deliver(&mut c, &[old], "sess-0001-aaaa", "2026-12-07T10:02:00Z").unwrap();
+        let asked = put(&mut c, "unblocker", UNBLOCK_ASKED, Some(t), when);
+        let fact = put(&mut c, "unblocker", "pr-pushed", Some(t), when);
+        let cap = put(&mut c, "captain", "pr-merged", None, when);
+        let review = put(&mut c, REVIEW_ROLE, REVIEW_ASKED, Some(t), when);
+        let before = dump(&c);
+        let code = |c: &mut Connection, id: i64| skip_interval(c, id).unwrap_err();
+        assert_eq!(code(&mut c, 999).code, crate::EXIT_NOT_FOUND);
+        let e = code(&mut c, old);
+        assert_eq!(e.code, crate::EXIT_USAGE);
+        assert!(e.message.contains("no longer pending"), "{}", e.message);
+        assert_eq!(code(&mut c, review).code, crate::EXIT_USAGE);
+        assert_eq!(dump(&c), before, "a refusal writes nothing");
+
+        assert_eq!(skip_interval(&mut c, fact).unwrap(), "unblocker");
+        let flags = [old, asked, fact, cap, review].map(|id| row(&c, id).skip_interval);
+        assert_eq!(flags, [false, true, true, false, false]);
+        let once = dump(&c);
+        skip_interval(&mut c, asked).unwrap();
+        assert_eq!(dump(&c), once, "a repeated request changes nothing");
+    }
+
+    /// "Interval lifted", "Other agent", "Evening": the tick and the hold follow the same rule. An
+    /// event recorded after the request joins; a lock on the PR still holds the request.
+    #[test]
+    fn a_lifted_interval_holds_no_longer() {
+        let (dir, paths, cfg) = root(
+            "lift",
+            serde_json::json!({ "from": "09:00", "to": "19:00" }),
+        );
+        let mut c = db::memory();
+        let t = review_task(&mut c, "a:40");
+        put_pass(&mut c, "routine-unblocker", "2026-12-07T10:00:00Z");
+        put_pass(&mut c, "captain-test", "2026-12-07T10:00:00Z");
+        let when = "2026-12-07T10:01:00Z";
+        let asked = put(&mut c, "unblocker", UNBLOCK_ASKED, Some(t), when);
+        put(&mut c, "captain", "pr-merged", None, when);
+        let (now, day) = ("2026-12-07T10:06:00Z", "2026-12-07 10:06");
+        let of_holds = |c: &Connection, day: &str| -> Vec<(String, &'static str)> {
+            holds(c, &cfg, at(now), local(day))
+                .unwrap()
+                .into_iter()
+                .map(|h| (h.wake.agent, h.hold))
+                .collect()
+        };
+        let pair = |a: &str, h: &'static str| (a.to_string(), h);
+        let held = [pair("unblocker", "interval"), pair("captain", "interval")];
+        assert_eq!(of_holds(&c, day), held);
+        skip_interval(&mut c, asked).unwrap();
+
+        // A lock keeps the only wake with the flag: the event recorded since still waits.
+        put(&mut c, "unblocker", "pr-pushed", Some(t), when);
+        db::take_lock(&mut c, PR40, 60, "pawn", "sentinel")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            of_holds(&c, day),
+            [
+                pair("unblocker", "lock"),
+                pair("unblocker", "interval"),
+                pair("captain", "interval")
+            ]
+        );
+        let l = dry_tick(&paths, &cfg, &mut c, now, day);
+        assert!(!l.iter().any(|x| x.starts_with("would wake")), "{l:?}");
+        db::release_lock_if(&mut c, PR40, "pawn").unwrap();
+
+        assert_eq!(
+            of_holds(&c, day),
+            [
+                pair("unblocker", ""),
+                pair("unblocker", ""),
+                pair("captain", "interval")
+            ]
+        );
+        let l = dry_tick(&paths, &cfg, &mut c, now, day);
+        assert!(l.contains(&"would wake unblocker (2 events)".to_string()));
+        assert!(
+            l.iter()
+                .any(|x| x.starts_with("wake kept: captain passed at")),
+            "{l:?}"
+        );
+
+        let evening = "2026-12-07 22:00";
+        assert!(of_holds(&c, evening).iter().all(|(_, h)| *h == "hours"));
+        let l = dry_tick(&paths, &cfg, &mut c, now, evening);
+        assert!(!l.iter().any(|x| x.starts_with("would wake")), "{l:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// "Checks lifted for one PR", "Wake without a PR": the flag on the wakes of the agent on the PR,
+    /// by its URL or by its task, and on no other wake. The delivery clears it on what it delivers.
+    #[test]
+    fn a_lift_of_the_checks_covers_one_pr_of_one_agent() {
+        let mut c = db::memory();
+        let t = review_task(&mut c, "a:40");
+        for url in [PR40, "https://github.com/acme/app/pull/41"] {
+            c.execute(
+                "INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, \
+                 comments, reviews, threads, thread_comments, seen_at) \
+                 VALUES (?1, 'app', 'b', 's', 'open', 0, 'pending', 0, 0, 0, 0, 0, 'x')",
+                [url],
+            )
+            .unwrap();
+        }
+        let when = "2026-12-07T10:01:00Z";
+        let by_url = put(&mut c, "unblocker", "pr-commented", Some(t), when);
+        let by_task = put(&mut c, "unblocker", "pr-reviewed", Some(t), when);
+        let other_pr = put(&mut c, "unblocker", "pr-commented", None, when);
+        c.execute("UPDATE wakes SET ref_url = NULL WHERE id = ?1", [by_task])
+            .unwrap();
+        c.execute(
+            "UPDATE wakes SET ref_url = 'https://github.com/acme/app/pull/41' WHERE id = ?1",
+            [other_pr],
+        )
+        .unwrap();
+        let no_pr = put(&mut c, "unblocker", "answer", None, when);
+        let cap = put(&mut c, "captain", "pr-commented", Some(t), when);
+        let review = put(&mut c, REVIEW_ROLE, REVIEW_ASKED, Some(t), when);
+        let before = dump(&c);
+        for (id, code) in [
+            (999, crate::EXIT_NOT_FOUND),
+            (no_pr, crate::EXIT_USAGE),
+            (review, crate::EXIT_USAGE),
+        ] {
+            assert_eq!(skip_checks(&mut c, id).unwrap_err().code, code, "{id}");
+        }
+        assert_eq!(dump(&c), before, "a refusal writes nothing");
+
+        assert_eq!(skip_checks(&mut c, by_url).unwrap(), "unblocker");
+        let flags = |c: &Connection| {
+            [by_url, by_task, other_pr, no_pr, cap, review].map(|id| row(c, id).skip_checks)
+        };
+        assert_eq!(flags(&c), [true, true, false, false, false, false]);
+        assert!(!row(&c, by_url).skip_interval, "the interval stays");
+        let once = dump(&c);
+        skip_checks(&mut c, by_task).unwrap();
+        assert_eq!(dump(&c), once, "a repeated request changes nothing");
+
+        deliver(&mut c, &[by_url], "sess-0001-aaaa", "2026-12-07T10:06:00Z").unwrap();
+        assert_eq!(flags(&c), [false, true, false, false, false, false]);
+        let e = skip_checks(&mut c, by_url).unwrap_err();
+        assert!(e.message.contains("no longer pending"), "{}", e.message);
+    }
+
+    /// Requirement "Lifted interval used once": the delivery clears the flag of the delivered wakes
+    /// and of the wakes left pending, not the one of another agent.
+    #[test]
+    fn a_delivery_uses_up_the_lift() {
+        let mut c = db::memory();
+        let when = "2026-12-07T10:01:00Z";
+        let taken = put(&mut c, "unblocker", "pr-pushed", None, when);
+        let left = put(&mut c, "unblocker", "pr-commented", None, when);
+        let cap = put(&mut c, "captain", "pr-merged", None, when);
+        skip_interval(&mut c, taken).unwrap();
+        skip_interval(&mut c, cap).unwrap();
+        deliver(&mut c, &[taken], "sess-0001-aaaa", "2026-12-07T10:06:00Z").unwrap();
+        let flags = [taken, left, cap].map(|id| row(&c, id).skip_interval);
+        assert_eq!(flags, [false, false, true]);
+        assert_eq!(row(&c, left).state, "pending");
     }
 
     /// "Wake kept during a long pass" (no write between two ticks), "Launch refused" (one write).

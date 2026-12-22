@@ -152,7 +152,7 @@
   `#wakes-panel` on the events of this tab, `data-wakes-waiting` on their "Waiting" block,
   `data-next-tick` and `data-tick-late` on its head, `data-wake` (id) on a pending wake with
   `data-kind`, `data-agent`, `data-asked`, `data-hold` (hold), `data-wake-reason` and
-  `data-wake-cancel` inside, `data-bulk` (tick time) on a past bulk with `data-bulk-at`,
+  `data-wake-cancel` and `data-wake-skip` (▶) inside, `data-bulk` (tick time) on a past bulk with `data-bulk-at`,
   `data-bulk-summary`, `data-bulk-wake` (id) with `data-result` and `data-outcome`, and
   `data-quiet-ticks` on the line about the quiet ticks, `data-planned` (schedule id) on a planned
   wake of the "Waiting" block with `data-hold="planned"` and `data-planned-reason` inside,

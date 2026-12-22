@@ -346,6 +346,12 @@ fn handle(st: &mut State, mut req: Request) {
         ("events", Ok(n)) => db::edit_note(&mut st.conn, n, &text_of(&body, "body"), "board")
             .map(|task| json!({ "task_id": task })),
         ("tasks", Ok(n)) => act(st, n, &action, &body),
+        ("wakes", Ok(n)) if action == "skip-interval" => {
+            wakes::skip_interval(&mut st.conn, n).map(|agent| json!({ "agent": agent }))
+        }
+        ("wakes", Ok(n)) if action == "skip-checks" => {
+            wakes::skip_checks(&mut st.conn, n).map(|agent| json!({ "agent": agent }))
+        }
         ("wakes", Ok(n)) => {
             wakes::cancel(&mut st.conn, n, "board").map(|task| json!({ "task_id": task }))
         }
@@ -537,7 +543,7 @@ fn token_ok(st: &State, req: &Request) -> bool {
 /// `/api/admiral`, `/api/epics`, `/api/epics/<id>/<launch|skipper-mode|close|keep>`, `/api/tasks`, `/api/tasks/<id>/<action>`, `/api/outages/<id>/<resolve|explain>`,
 /// `/api/questions/<id>/<answer|withdraw>`, `/api/todos/<id>/<done|drop>`, `/api/events/<id>/edit`,
 /// `/api/signals/<id|family>/<mute|unmute|task|epic>`, `/api/signals/annotate`, `/api/memory`,
-/// `/api/wakes/<id>/cancel`,
+/// `/api/wakes/<id>/<cancel|skip-interval|skip-checks>`,
 /// `/api/memory/remove` or `/api/residents/<resident id>/launch` → (target, id, action).
 fn parse_action(path: &str) -> Option<(&'static str, String, String)> {
     if path == "/api/epics" {
@@ -584,7 +590,11 @@ fn parse_action(path: &str) -> Option<(&'static str, String, String)> {
             id.parse::<i64>().is_ok(),
         ),
         "todos" => ("todos", &["done", "drop"], id.parse::<i64>().is_ok()),
-        "wakes" => ("wakes", &["cancel"], id.parse::<i64>().is_ok()),
+        "wakes" => (
+            "wakes",
+            &["cancel", "skip-interval", "skip-checks"],
+            id.parse::<i64>().is_ok(),
+        ),
         "schedules" => (
             "schedules",
             &["enable", "disable", "run", "delete"],

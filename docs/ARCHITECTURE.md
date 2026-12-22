@@ -67,7 +67,7 @@ handles the requests one by one and keeps no connection open.
 | `src/activity.rs` | Daily and weekly counts served to the page (`activity` of `/api/board`): tasks, passes by outcome, open tasks, signals, two ISO weeks per agent. |
 | `src/admiral.rs` | Admiral round: skippers of the epics, pawns of the ready subtasks (`admiral::pawns`, also run by the tick), limits of an epic, summary. |
 | `src/login.rs` | Login of the harness: the check of `harness.login`, the outage `login` (opened by a failed check, lifted by a passing one), the gate that refuses every launch while it is open, and the pawns held by a go-ahead during the outage (`login::start_held`). See Login of the harness. |
-| `src/wakes.rs` | Wake events: closed list of kinds, routing at the write (`wakes::record`, `record_to`), the requests of the operator and of the owner of a task (`wakes::ask`, `cancel`), pending wakes and their hold (`wakes::holds`), state of the crew (`wakes::crew`), past bulks (`wakes::bulks`), `csb wakes`, and `csb tick` (file lock and time of the last tick, steps, interval, active hours, dispatch). |
+| `src/wakes.rs` | Wake events: closed list of kinds, routing at the write (`wakes::record`, `record_to`), the requests of the operator and of the owner of a task (`wakes::ask`, `cancel`), the holds lifted by the operator (`wakes::skip_interval`, `skip_checks`), pending wakes and their hold (`wakes::holds`), state of the crew (`wakes::crew`), past bulks (`wakes::bulks`), `csb wakes`, and `csb tick` (file lock and time of the last tick, steps, interval, active hours, dispatch). |
 | `src/schedules.rs` | Schedules: the cron parser of 5 fields and its words, the store (`csb schedule`, `/api/schedules`) with the checks of the target, of the time rule and of the writer, the due rule and the missed runs, the firing (a `scheduled` wake, or a process of `csb schedule-exec` in its own unit), the end of a process read at a later tick, the planned wakes of the "Activity & events" tab (see Schedules). |
 | `src/prs.rs` | View "PRs": next step of each open PR and its reasons (`prs` of `/api/board`), counts of merged PRs by local day and week (`merged_prs`). Reads the database only. |
 | `src/watch.rs` | PR watch: runs `pr_watch` per repo, parses the output contract, snapshot `prs`, link by the branch suffix, merge, `watch` events, wake events of the PRs. |
@@ -90,7 +90,7 @@ handles the requests one by one and keeps no connection open.
 | `src/backup.rs` | Backup: SQL dump of the database in `backup/board.sql`, command `backup.command`, outage `csb:backup`, restore of a file, status. |
 | `web/index.html`, `web/app.js` | The page (Alpine.js). Embedded with `include_str!`. |
 | `web/vendor/alpine-3.17.5.min.js` | Alpine.js, vendored, embedded. |
-| `schema.sql` | Schema of the database (version 18), embedded. |
+| `schema.sql` | Schema of the database (version 19), embedded. |
 | `prompts/pawn.md`, `prompts/outage.md`, `prompts/pass.md`, `prompts/wake.md`, `prompts/wake-events.md`, `prompts/collect.md`, `prompts/skipper.md`, `prompts/review.md` | Prompt templates, read at run time (`local/prompts/<name>.md` first). `review.md` is the light template of a review profile; a repo may name another one. |
 | `prompts/routine.md` | Template of the routine of a resident, rendered by the assembly into `out/routines/<routine>.md` (see Private folder and assembly). |
 | `residents.json` | Registry of the base residents: `captain`, `unblocker`, `cartographer`, `lookout` (see Resident registry). |
@@ -339,7 +339,7 @@ No other dependency without a justification added here.
 
 ## Data
 
-Schema: `schema.sql`, version 18 in `PRAGMA user_version`. `schema.sql` is the full schema of a new
+Schema: `schema.sql`, version 19 in `PRAGMA user_version`. `schema.sql` is the full schema of a new
 database. `MIGRATIONS` in `db.rs` takes an older database to the same tables and columns, one step
 per version: v1 → v2 adds `todos` and `questions.todo_id`, v2 → v3 adds `events.before`, v3 → v4
 adds `signal_annotations`, v4 → v5 adds `memory`, v5 → v6 adds `prs`, `wakes` and `pawn_reports`, v6 → v7 rebuilds `passes` with `outcome` in place of `attention` (an old pass
@@ -358,7 +358,8 @@ once), v16 → v17 adds `schedules` and `wakes.schedule_id`, then writes one dis
 collect source declared under the root of the database, with the cron `0 8 * * 1-5` of today's
 collect timer and the reason "created by the migration" (`db::seed_v17`; no other schedule, no row
 deleted), v17 → v18 adds `prs.title` (empty), `prs.review` (`none`), `prs.open_threads` (0) and
-`prs.merged_at` (`NULL`), which the next watch fills. A change adds a migration, increments the
+`prs.merged_at` (`NULL`), which the next watch fills, v18 → v19 adds `wakes.skip_interval` and
+`wakes.skip_checks` (0 for every wake from before). A change adds a migration, increments the
 version and brings `schema.sql` to the same end state; a unit test migrates the v1 schema
 (`tests/fixtures/schema-v1.sql`) and compares it with a new database. A database newer than the
 binary is refused.
@@ -425,7 +426,10 @@ binary is refused.
   `delivered_at`, `attempts` (deliveries to sessions that the engine ended `failed`; the tick
   drops a wake at 2), `tick_at` (the start of the tick that delivered or dropped it: the wakes of
   one tick form its bulk), `reason` (a dropped wake: why; a pending wake: its last failure, `launch
-  failed: …` or `session <sid8> failed, to deliver again`; engine text, 240 characters at most).
+  failed: …` or `session <sid8> failed, to deliver again`; engine text, 240 characters at most),
+  `skip_interval` (1: the operator lifted the interval of the agent until its next session),
+  `skip_checks` (1: the operator lifted the wait of this wake for the checks of its PR). These two are
+  never in the API nor in `csb wakes --json`.
   The hold of a pending wake is never stored. Partial index `wakes_pending` on `agent` where `state = 'pending'`. The routing
   happens at the write: a later change of the registry does not reroute an old event. The tick
   deletes the delivered and dropped rows older than 7 days. The text of a task never enters a row:
@@ -1197,7 +1201,9 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   hours`, `held: the agent is running`, `held: interval`, `held: lock on the PR`, `held: reviews
   running`, `held: checks running`; no `data-hold` without a hold), the attempts above zero and the
   stored reason (`data-wake-reason`). A request carries `data-asked` and a cancel button
-  (`data-wake-cancel`, `POST /api/wakes/<id>/cancel`); no other wake has one. After the pending
+  (`data-wake-cancel`, `POST /api/wakes/<id>/cancel`); no other wake has one. A row with the hold
+  `interval` or `checks` carries ▶ (`data-wake-skip`, `POST /api/wakes/<id>/skip-interval` or
+  `skip-checks`: the hold that the row shows), before ✕ on a request; no other row has one. After the pending
   wakes, one row per planned wake (`planned` of `GET /api/wakes`, `data-planned` = schedule id,
   `data-kind="scheduled"`, `data-agent`): the time of its date, the kind, the agent, the epic, the
   hold `planned for <date>` (`data-hold="planned"`) and its reason (`data-planned-reason`). A
@@ -1370,6 +1376,8 @@ All the routes first check `Host` (∈ `127.0.0.1:<port>`, `localhost:<port>`).
 | POST | `/api/tasks/<id>/unblock` | `{}` | Queues an `unblock-asked` wake for the `pr_pass` resident (button 👊, `wakes::ask`, see Pass on a PR asked from the page), author `board`. Launches nothing, even when the tick timer is stopped. Response: `{ "wake_id", "queued", "tick_late" }` (`queued` false: a request of the task already waits, its id). 400: epic, state other than `in-review`, or `pr_url` that is not a GitHub PR. 404: task or `pr_pass` resident absent. A lock and a running pass refuse nothing: the wake waits. |
 | POST | `/api/tasks/<id>/review` | `{}` | Queues a `review-asked` wake for the engine role `review` (button 👅): the tick step "reviews" serves it (see Review pawn). Response: `{ "wake_id", "queued", "tick_late" }`. 400: epic, state other than `in-review`, no PR of a registry repo, a repo without a review profile, a PR that the watch does not know as open. 404: task absent. A running review and a lock refuse nothing. |
 | POST | `/api/wakes/<id>/cancel` | `{}` | Deletes a pending request (`unblock-asked` or `review-asked`, `wakes::cancel`) and adds an `unblock` or `review` event to its task: `<Unblock\|Review> request cancelled from the board.` Response: `{ "task_id" }`. 404: unknown id. 400: another kind (a fact is never cancelled), a wake that is no longer pending, or a body key. |
+| POST | `/api/wakes/<id>/skip-interval` | `{}` | Lifts the interval of the agent of this wake for its next session (button ▶, `wakes::skip_interval`): sets `skip_interval` on every pending wake of the agent. Launches nothing: the next tick does. No event on a task. Response: `{ "agent" }`. 404: unknown id. 400: a wake that is no longer pending, a `review-asked` wake (no interval), or a body key. |
+| POST | `/api/wakes/<id>/skip-checks` | `{}` | Lifts the wait for the checks of the PR of this wake (button ▶, `wakes::skip_checks`): sets `skip_checks` on the pending wakes of its agent on this PR. The other PRs, and an event recorded later, still wait. Launches nothing, no event on a task. Response: `{ "agent" }`. 404: unknown id. 400: a wake that is no longer pending, a `review-asked` wake, a wake without a PR of the snapshot, or a body key. |
 | POST | `/api/schedules` | `{ "target_kind", "target", "cron"?, "at"?, "reason"? }` | Creates an enabled schedule (`schedules::add`, author `board`). `at`: a local date and time `YYYY-MM-DDTHH:MM` (the `datetime-local` field of the form) or an RFC 3339 date. Response: `{ "id" }`. 400 with the message of the engine: an unknown kind or target, both or no time rule, a cron that does not parse, a date in the past, a long reason, another key (an `argv` included: the page cannot send a command). |
 | POST | `/api/schedules/<id>/enable`, `/disable` | `{}` | Enables or disables the schedule (author `board`). Response: `{ "id", "changed" }`. 404: unknown id. |
 | POST | `/api/schedules/<id>/run` | `{}` | "Run now": fires the schedule as the tick would (`schedules::run_now`), without changing its rule; a one-shot schedule stays. Response: `{ "id", "result", "detail" }`. 404: unknown id. |
@@ -2084,8 +2092,9 @@ Wait for the checks. A resident of the registry may carry `wake_after_checks` (a
 by default; it acts on the wakes of `wake_on`, a warning of `csb check` without it). The tick then
 keeps a pending wake of this resident (`wakes::kept_for`) while all of these hold: the wake has a
 PR (its `ref_url` when the snapshot knows it, else the `pr_url` of its task), the snapshot shows
-this PR `open` with its checks `pending`, and the wake is younger than `wake.checks_wait_min`
-minutes (45 by default, 1 to 1440). A merged or closed PR, checks that ended, or an older wake:
+this PR `open` with its checks `pending`, the wake is younger than `wake.checks_wait_min`
+minutes (45 by default, 1 to 1440), and the operator did not lift its wait (▶, `skip_checks`). The
+delivery clears this lift: a wake that a failed session gives back waits for the checks again. A merged or closed PR, checks that ended, or an older wake:
 the wake leaves with the others. The hold writes nothing; it is computed from the snapshot at each
 tick. A wake without a PR, and the wakes of a skipper or of a resident without the flag, are never
 kept. A kept wake does not count as seen by a pass that ran meanwhile (`may_wait_for_checks`): that
@@ -2213,7 +2222,10 @@ per repo, far under the GraphQL limit of 5,000 points per hour.
    whose lock is taken (`pass:<routine>`, or the lock of the epic of a skipper) starts nothing:
    `wake kept: <agent> is running (<n> events)`, no prompt prepared, no write. Then one session with
    all its other events, when its last pass (a resident: its id or its routine; a skipper:
-   `skipper-<id>`) started at least `wake.interval_min` minutes ago, whatever launched it. A
+   `skipper-<id>`) started at least `wake.interval_min` minutes ago, whatever launched it, or when the operator
+   lifted the interval (▶): one of the wakes of the session carries `skip_interval`. The delivery
+   clears this flag on every pending wake of the agent, so one click serves one session, even one
+   that fails; a failed launch keeps it. The lift passes no other hold. A
    resident starts with `agents::launch_events` (template `prompts/wake-events.md`, argv
    `session`, lock `pass:<routine>`, pass `Woken by the tick: <n> event(s), in progress.`), a
    skipper with `launch_skipper` and the reason `events: <kinds>`. Lock taken at the launch: `wake
@@ -2291,9 +2303,11 @@ rule. The tick fires it; the page and `csb schedule` show it.
 would keep each pending wake, with the tests of the tick, the first that applies (a `scheduled`
 wake takes the same holds as an event): `hours` (outside
 the active hours), `login` (the outage of `login` is open), `running` (the lock of the agent is taken), `interval` (its last pass started
-less than `wake.interval_min` minutes ago), `lock` (a request whose task or PR a lock covers),
+less than `wake.interval_min` minutes ago, and the operator did not lift it), `lock` (a request whose task or PR a lock covers),
 `checks` (a wake kept for the checks of its PR), else the empty string. A `review-asked` wake
 takes `hours`, `lock` or `reviews` (a review of its PR runs, or `review.max_running` reviews run).
+The interval is lifted when a wake that the next session would take carries `skip_interval`, as in
+the tick; a wake with the flag that a lock or its checks keep shows `lock` or `checks`.
 The hold carries no time and is never stored: it is the state at the read, not a promise.
 
 ### Login of the harness

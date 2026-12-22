@@ -1746,8 +1746,21 @@ async function wakesChecks(b, url) {
   const times = (await b.eval(`${row(asked)}.textContent`)).match(/\d\d:\d\d/g);
   assert.equal(times.length, 1, 'the time of the event only: ' + times);
   assert.equal(await b.eval(`document.querySelectorAll('#wakes-panel progress, #wakes-panel [data-countdown]').length`), 0, 'no countdown');
+  // "Request held by the interval", "Click on ▶": one click lifts the interval of every row of the
+  // agent (the request and the answers of the former checks), launches nothing, keeps the request.
+  const ofUnblocker = `[...document.querySelectorAll('[data-wakes-waiting] [data-wake][data-agent="unblocker"]')]`;
+  const rows = await b.eval(`${ofUnblocker}.map((x) => ({ asked: 'asked' in x.dataset, hold: !!x.querySelector('[data-hold="interval"]'),
+    skip: !!x.querySelector('[data-wake-skip]'), cancel: !!x.querySelector('[data-wake-cancel]') }))`);
+  assert.ok(rows.length >= 2 && rows.every((x) => x.hold && x.skip && x.cancel === x.asked), '▶ on each held row, ✕ on the request only: ' + JSON.stringify(rows));
+  assert.ok((await b.eval(`${row(asked)}.querySelector('[data-wake-skip]').parentElement.title`)).includes('next tick'), 'title of ▶');
+  await b.eval(`${row(asked)}.querySelector('[data-wake-skip]').click()`);
+  await waitFor(b, `${ofUnblocker}.length === ${rows.length} && ${ofUnblocker}.every((x) => !x.querySelector('[data-hold]') && !x.querySelector('[data-wake-skip]'))`,
+    'interval lifted for the agent', 15000);
+  assert.ok(await b.eval(`!!${row(asked)}.querySelector('[data-wake-cancel]')`), 'the request stays, with ✕');
+  assert.equal(calls().filter((x) => x.agent === 'unblocker-watch').length, 0, 'no session at the click on ▶');
   cliAs('unblocker', ['lock', 'pass:unblocker-watch', '--note', 'scheduled pass']);
   await waitFor(b, `${row(asked)}.querySelector('[data-hold="running"]')`, 'hold running', 15000);
+  assert.equal(await b.eval(`!!${row(asked)}.querySelector('[data-wake-skip]')`), false, 'no ▶ on another hold');
   assert.equal(await b.eval(`${row(asked)}.querySelector('[data-hold]').textContent`), 'held: the agent is running');
   cliAs('unblocker', ['unlock', 'pass:unblocker-watch']);
 
@@ -1771,12 +1784,22 @@ async function wakesChecks(b, url) {
   const head = await b.eval(`document.querySelector('[data-wakes-waiting] .feed-head').textContent`);
   assert.ok(head.includes(`${n + 3} events waiting`), head);
   db.prepare(`DELETE FROM reviews WHERE session IN ('s1', 's2')`).run();
-  // "Hold of the checks in words": the words of the hold `checks`, from a crafted read.
+  // "Hold of the checks in words", "Click on ▶ of the checks": a crafted read gives the hold; the
+  // click of the same step reaches the route of the checks, and lifts no interval.
+  db.prepare(`INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments, reviews, threads, thread_comments, seen_at)
+    VALUES ('https://github.com/acme/app/pull/8840', 'app', 'b', 's', 'open', 0, 'pending', 0, 0, 0, 0, 0, 'x')`).run();
   const checks = await b.eval(`(() => { const d = ${D}; const w = d.wakesData.pending.find((x) => x.agent === 'listener');
     d.wakesData = { ...d.wakesData, pending: [{ ...w, hold: 'checks', reason: '' }] };
     return new Promise((ok) => setTimeout(() => { const x = document.querySelector('[data-wakes-waiting] [data-hold]');
-      ok(x ? x.dataset.hold + ':' + x.textContent : ''); }, 50)); })()`);
-  assert.equal(checks, 'checks:held: checks running');
+      const s = document.querySelector('[data-wakes-waiting] [data-wake-skip]');
+      ok(x && s ? { text: x.dataset.hold + ':' + x.textContent, title: s.parentElement.title } : null); if (s) s.click(); }, 50)); })()`);
+  assert.equal(checks && checks.text, 'checks:held: checks running');
+  assert.ok(checks.title.includes('checks') && !checks.title.includes('interval'), checks.title);
+  await waitFor(b, `${row('[data-agent="listener"]')} && !${row('[data-agent="listener"]')}.querySelector('[data-hold], [data-wake-skip]')`, 'read after ▶ of the checks', 15000);
+  const flags = db.prepare(`SELECT skip_checks, skip_interval FROM wakes WHERE agent = 'listener' AND kind = 'pr-merged' AND task_id = ?`).get(t40);
+  assert.deepEqual({ ...flags }, { skip_checks: 1, skip_interval: 0 }, 'the wait for the checks alone is lifted');
+  assert.equal(await b.eval(`!!${row(review)}.querySelector('[data-wake-skip]')`), false, 'no ▶ on a review');
+  db.prepare(`DELETE FROM prs WHERE pr_key LIKE '%/8840'`).run();
   await b.eval(`${D}.loadWakes()`);
 
   // "Agent filter": the rows of the unblocker only.

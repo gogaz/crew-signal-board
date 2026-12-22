@@ -92,8 +92,8 @@ with `~/`.
 |---|---|---|
 | `days` | every day | Names of week days: `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. |
 | `from`, `to` | every hour | `HH:MM`, local time of the machine; `from` before `to`; both or neither. |
-| `interval_min` | `10` | From 1 to 1440. The tick starts no session of an agent whose last pass started less than this many minutes ago. |
-| `checks_wait_min` | `45` | From 1 to 1440. For a resident with `wake_after_checks` (`residents.json`), the tick keeps a wake about an open PR whose checks run, and delivers it when the checks end. A wake older than this many minutes leaves even if the checks still run: a stuck check does not freeze a PR. |
+| `interval_min` | `10` | From 1 to 1440. The tick starts no session of an agent whose last pass started less than this many minutes ago. ▶ in the "Waiting" block of the page lifts it for one session. |
+| `checks_wait_min` | `45` | From 1 to 1440. For a resident with `wake_after_checks` (`residents.json`), the tick keeps a wake about an open PR whose checks run, and delivers it when the checks end. A wake older than this many minutes leaves even if the checks still run: a stuck check does not freeze a PR. ▶ in the "Waiting" block of the page lifts this wait for the events of one PR. |
 
 Outside the active hours, the tick runs the PR watch only: it launches no woken agent, no pawn, no
 review and no report reading, and the wakes wait (3 days at most). A request of 👊 or 👅
