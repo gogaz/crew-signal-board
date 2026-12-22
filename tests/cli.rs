@@ -3125,6 +3125,55 @@ fn signal_annotation_cycle() {
 }
 
 #[test]
+fn memory_read_from_a_routine() {
+    let r = Root::new("memory-routine");
+    let text = "The operator wants one issue per module.";
+    r.ok_as("captain", &["memory", "set", "note-issues", "--body", text]);
+    // A session of a routine: no `--author`, the author comes from `CSB_AGENT`.
+    let routine = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_csb"))
+            .arg("--root")
+            .arg(&r.dir)
+            .args(args)
+            .env("CSB_AGENT", "captain-watch")
+            .output()
+            .unwrap()
+    };
+    let stdout = |args: &[&str]| {
+        let o = routine(args);
+        assert!(o.status.success(), "{args:?}: {o:?}");
+        String::from_utf8(o.stdout).unwrap()
+    };
+
+    assert_eq!(stdout(&["memory", "get", "note-issues"]).trim(), text);
+    let json = stdout(&["memory", "get", "note-issues", "--json"]);
+    assert!(json.contains("\"agent\": \"captain\""), "{json}");
+    assert!(stdout(&["memory", "history", "note-issues"]).contains(text));
+    let listed = r.ok_as("lookout", &["memory", "list", "--agent", "captain-watch"]);
+    assert!(listed.starts_with("captain\tnote-issues\t"), "{listed}");
+
+    for args in [["memory", "get", "absent"], ["memory", "history", "absent"]] {
+        let o = routine(&args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(err.contains("no memory entry: captain absent"), "{err}");
+    }
+
+    let ghost = routine(&["memory", "get", "note-issues", "--agent", "ghost"]);
+    assert_eq!(ghost.status.code(), Some(2));
+
+    for args in [
+        &["memory", "set", "x", "--body", "y"][..],
+        &["memory", "rm", "note-issues"][..],
+    ] {
+        assert_eq!(routine(args).status.code(), Some(2), "{args:?}");
+    }
+    let all = r.json(&["memory", "list", "--json"]);
+    assert_eq!(all.as_array().unwrap().len(), 1, "nothing written: {all}");
+    assert_eq!(all[0]["body"], text);
+}
+
+#[test]
 fn memory_cycle() {
     let r = Root::new("memory");
     let text = "The operator wants one issue per module.";

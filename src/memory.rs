@@ -6,7 +6,7 @@
 //! stale, so that its agent renews or removes it. Every agent reads every memory; only the agent
 //! itself and the operator write it.
 
-use crate::{db, signals, AppError, Result};
+use crate::{db, residents, signals, AppError, Result};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, Row};
 use serde::Serialize;
@@ -83,6 +83,20 @@ pub fn check_agent(conn: &Connection, agent: &str) -> Result<()> {
         agent,
         &db::board_agent_forms(),
     ))
+}
+
+/// The agent whose memory a read designates: `name` when it is an agent of an entry, otherwise the
+/// resident whose routine is `name`. An exact resident id wins over a routine of the same name.
+/// The writes do not use it: they are signed with the resident id.
+pub fn reader_agent(conn: &Connection, name: &str) -> Result<String> {
+    if db::is_board_agent(conn, name)? {
+        return Ok(name.to_string());
+    }
+    if let Some(r) = residents::get().by_agent(name) {
+        return Ok(r.id.clone());
+    }
+    check_agent(conn, name)?;
+    Ok(name.to_string())
 }
 
 /// Only the agent itself and the operator write the memory of an agent.
@@ -412,6 +426,21 @@ mod tests {
             1,
             "nothing written by the refusals"
         );
+    }
+
+    #[test]
+    fn a_read_takes_the_routine_of_a_resident() {
+        let mut c = db::memory();
+        assert_eq!(reader_agent(&c, "captain").unwrap(), "captain");
+        assert_eq!(reader_agent(&c, "captain-test").unwrap(), "captain");
+        let id = db::add_epic(&mut c, "E", "", "", "", "board").ok().unwrap();
+        let skipper = format!("skipper-{id}");
+        assert_eq!(reader_agent(&c, &skipper).unwrap(), skipper);
+        for name in ["ghost", "skipper-99"] {
+            let err = reader_agent(&c, name).unwrap_err();
+            assert_eq!(err.code, 2, "{name}");
+        }
+        assert_eq!(check_agent(&c, "captain-test").unwrap_err().code, 2);
     }
 
     #[test]

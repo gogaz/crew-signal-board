@@ -851,6 +851,9 @@ launches the pawn of a simple task and no slot is free.
 
 `csb memory set | get | list | rm | history | search`: the memory of the agents (see Data, table
 `memory`). `--body` accepts `@file` and `@-`; `--expires` takes an ISO date or `<n>d` (1 to 365).
+`get`, `history` and `list --agent` also accept the routine of a resident, and read the memory of
+this resident (`memory::reader_agent`); an exact resident id wins over a routine of the same name.
+`set` and `rm` take the resident id only.
 
 `csb epic skipper-mode <id> <auto|manual>`: the skipper mode of an open epic (see Data, Skipper
 mode), for the operator only (`board`, `operator`, `cli`; code 2 for an agent). `csb show <id>`

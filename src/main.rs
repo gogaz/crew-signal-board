@@ -2559,8 +2559,7 @@ fn memory_cmd(paths: &config::Paths, args: MemoryArgs, author: &str) -> Result<u
             println!("{agent} {}: {what}", key.trim());
         }
         MemoryCmd::Get { key, agent, json } => {
-            let agent = agent_of(agent);
-            memory::check_agent(&conn, &agent)?;
+            let agent = memory::reader_agent(&conn, &agent_of(agent))?;
             match memory::get(&conn, &agent, &key, now)? {
                 Some(e) if json => println!("{}", serde_json::to_string_pretty(&e)?),
                 Some(e) => println!("{}", e.body),
@@ -2574,9 +2573,7 @@ fn memory_cmd(paths: &config::Paths, args: MemoryArgs, author: &str) -> Result<u
             }
         }
         MemoryCmd::List { agent, stale, json } => {
-            if let Some(a) = &agent {
-                memory::check_agent(&conn, a)?;
-            }
+            let agent = agent.map(|a| memory::reader_agent(&conn, &a)).transpose()?;
             let list = memory::list(&conn, agent.as_deref(), stale, now)?;
             print_entries(&list, json)?;
         }
@@ -2586,8 +2583,7 @@ fn memory_cmd(paths: &config::Paths, args: MemoryArgs, author: &str) -> Result<u
             println!("{agent} {}: removed", key.trim());
         }
         MemoryCmd::History { key, agent, json } => {
-            let agent = agent_of(agent);
-            memory::check_agent(&conn, &agent)?;
+            let agent = memory::reader_agent(&conn, &agent_of(agent))?;
             let list = memory::history(&conn, &agent, &key, now)?;
             if list.is_empty() {
                 eprintln!("no memory entry: {agent} {}", key.trim());

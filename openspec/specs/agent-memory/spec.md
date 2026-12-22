@@ -88,3 +88,29 @@ The memory entries and their history SHALL enter the backup (`csb backup`).
 #### Scenario: Restore
 - **WHEN** the operator restores a backup
 - **THEN** `csb memory list` returns the backed-up current entries
+
+### Requirement: Read from a routine
+`csb memory get`, `csb memory history` and `csb memory list --agent` SHALL accept the routine of a
+resident as the agent, and SHALL then read the memory of this resident. A name that is a resident id
+SHALL designate this resident, even when another resident has a routine of this name. The output
+SHALL name the resident id. Any other unknown agent SHALL still exit with code 2.
+
+#### Scenario: Routine reads its memory
+- **WHEN** a session with `CSB_AGENT=captain-pass` (a routine of `captain`) runs `csb memory get note-issues`
+- **THEN** csb prints the entry `note-issues` of `captain`
+
+#### Scenario: Routine named by the option
+- **WHEN** an agent runs `csb memory list --agent captain-pass`
+- **THEN** csb lists the entries of `captain`
+
+#### Scenario: Missing entry
+- **WHEN** a session with `CSB_AGENT=captain-pass` runs `csb memory get absent`
+- **THEN** csb exits with code 1 and the message names `captain`
+
+#### Scenario: Unknown agent
+- **WHEN** an agent runs `csb memory get note-issues --agent ghost`
+- **THEN** csb exits with code 2
+
+#### Scenario: Unsigned write from a routine
+- **WHEN** a session with `CSB_AGENT=captain-pass` runs `csb memory set x --body "y"` without `--author`
+- **THEN** csb exits with code 2 and writes nothing

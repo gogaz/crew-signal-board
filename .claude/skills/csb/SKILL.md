@@ -613,6 +613,9 @@ csb --author lookout memory rm note-issues    # empty version, kept in the histo
   future (`2026-12-31`) or `<n>d` from 1 to 365; without it, no expiry.
 - `get <key> [--agent A] [--json]`: every agent reads every memory. Prints the text. Code 1 when
   the entry does not exist, is removed or is expired.
+- Reads from a routine: the agent of `get`, `history` and `list --agent` may be the routine of a
+  resident (`CSB_AGENT` in its sessions). They read the memory of this resident, and the output
+  names its id. `set` and `rm` need the resident id: sign them with `--author <id>`.
 - `list [--agent A] [--stale] [--json]`: the current entries (not removed, not expired), by agent
   then key: `agent<TAB>key<TAB>at<TAB>mark<TAB>first line`. Mark: `stale` (not written for 60
   days), `expires <date>`, or `-`. `--stale`: only the stale entries; renew them (`set`) or remove
