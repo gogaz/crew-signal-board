@@ -190,7 +190,8 @@ same during the session of the browser tab. The header and the outages show in e
   entry (text and expiry), 🗑️ removes it (it stays in the history). Every edit is a new version of
   author `board`.
 - **Events** (under the feed, in the "Activity & events" tab, whose count is the pending wake events): a timeline. On top, "Waiting": the
-  events that wait for the tick, grouped by agent, with the time of the event, its kind, the agent
+  events that wait for the tick, grouped by agent, with the time of the event (its date when it is
+  not today), its kind, the agent
   (👅 "review" for a review that you asked), the task or the PR, and why the next tick would keep
   it, in words: "held: outside the active hours", "held: the agent is running", "held: interval",
   "held: lock on the PR", "held: reviews running", "held: checks running". A failed launch or a

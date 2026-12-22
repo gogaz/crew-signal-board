@@ -1581,7 +1581,16 @@ async function scheduleChecks(b, url) {
   const planned = `document.querySelector('#wakes-panel [data-wakes-waiting] [data-planned="${seven}"]')`;
   await waitFor(b, planned, 'planned wake', 15000);
   const p7 = await b.eval(`(() => { const x = ${planned}; return { agent: x.dataset.agent, hold: x.querySelector('[data-hold]').textContent,
-    reason: x.querySelector('[data-planned-reason]').textContent, text: x.textContent }; })()`);
+    reason: x.querySelector('[data-planned-reason]').textContent, text: x.textContent,
+    at: x.querySelector('.wake-at').textContent, title: x.querySelector('.wake-at').title }; })()`);
+  assert.match(p7.at, /^\d\d\/\d\d$/, 'another day shows its date, not its hour');
+  assert.ok(p7.title.includes('09:00'), p7.title);
+  const clocks = await b.eval(`(() => { const d = document.querySelector('[x-data]')._x_dataStack[0]; const now = new Date();
+    const noon = (n) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12, 30).toISOString();
+    return [d.clockOrDay(noon(0)), d.clockOrDay(noon(-1)), d.clockOrDay('')]; })()`);
+  assert.equal(clocks[0], '12:30', 'today shows the hour');
+  assert.match(clocks[1], /^\d\d\/\d\d$/, 'yesterday shows its date');
+  assert.equal(clocks[2], '');
   assert.equal(p7.agent, 'skipper-' + epic);
   assert.ok(p7.hold.startsWith('planned for ') && p7.hold.includes('09:00'), p7.hold);
   assert.equal(p7.reason, 'measure of the collect');

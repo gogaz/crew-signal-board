@@ -993,3 +993,20 @@ choice, in a zone of the epics or on the "Launch" row. The "Rejected" metric MUS
 #### Scenario: Metrics
 - **WHEN** the operator pauses a task
 - **THEN** the "Rejected" metric does not change
+
+### Requirement: Date of a waiting row of another day
+A row of the "Waiting" block, pending wake or planned wake, SHALL start with the hour of its time
+when it is today in the local time of the browser, else with its day and month. The title of this
+time SHALL give the full date and the hour.
+
+#### Scenario: Planned tomorrow
+- **WHEN** the date is 22 December and a one-shot schedule is planned for 23 December at 12:30
+- **THEN** its row starts with "23/12", and its title gives the date and 12:30
+
+#### Scenario: Planned today
+- **WHEN** a one-shot schedule is planned for today at 18:45
+- **THEN** its row starts with "18:45"
+
+#### Scenario: Event of yesterday
+- **WHEN** a wake recorded yesterday evening still waits
+- **THEN** its row starts with the day and the month of yesterday

@@ -2635,6 +2635,14 @@ function board() {
       return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     },
 
+    // The time of a waiting row: the hour today, the day and the month on another day.
+    clockOrDay: function (iso) {
+      if (!iso) return '';
+      var d = new Date(iso);
+      if (d.toDateString() === new Date().toDateString()) return this.clock(iso);
+      return d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
+    },
+
     // The task of a wake (`#id title`), or null when the board does not know it.
     wakeTask: function (w) {
       var t = w.task_id ? this.task(w.task_id) : null;

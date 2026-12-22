@@ -764,7 +764,7 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
       <div>
         <template x-for="w in g.wakes" :key="w.id">
           <div class="wake-row" :data-wake="w.id" :data-kind="w.kind" :data-agent="w.agent" :data-asked="isAsked(w.kind) ? '' : null">
-            <span class="wake-at" :title="date(w.at)" x-text="clock(w.at)"></span>
+            <span class="wake-at" :title="date(w.at)" x-text="clockOrDay(w.at)"></span>
             <span class="wake-kind" x-text="w.kind"></span>
             <span :title="wakeAgent(w.agent).name" x-text="wakeAgent(w.agent).icon + ' ' + wakeAgent(w.agent).name"></span>
             <template x-if="wakeTask(w)"><a class="wake-task" @click="open(w.task_id)" x-text="wakeTask(w).label"></a></template>
@@ -782,7 +782,7 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
     </template>
     <template x-for="pl in plannedRows" :key="'planned-' + pl.schedule_id">
       <div class="wake-row" :data-planned="pl.schedule_id" :data-kind="pl.kind" :data-agent="pl.agent">
-        <span class="wake-at" :title="date(pl.at)" x-text="clock(pl.at)"></span>
+        <span class="wake-at" :title="date(pl.at)" x-text="clockOrDay(pl.at)"></span>
         <span class="wake-kind" x-text="pl.kind"></span>
         <span :title="wakeAgent(pl.agent).name" x-text="wakeAgent(pl.agent).icon + ' ' + wakeAgent(pl.agent).name"></span>
         <template x-if="wakeTask(pl)"><a class="wake-task" @click="open(pl.task_id)" x-text="wakeTask(pl).label"></a></template>
