@@ -408,7 +408,7 @@ fn tick_now(st: &State) -> wakes::TickInfo {
     wakes::tick_info(&st.paths, &st.cfg, now, local)
 }
 
-/// `GET /api/wakes`, the "Events" tab: the tick, the pending wakes with their hold and reason, the
+/// `GET /api/wakes`, the events of the "Activity & events" tab: the tick, the pending wakes with their hold and reason, the
 /// past bulks. Writes nothing; no text of a task.
 fn wakes_read(st: &State, req: Request) {
     let built = (|| -> Result<Value> {
@@ -847,15 +847,36 @@ fn create_task(st: &mut State, req: Request, body: &BTreeMap<String, Value>) {
     }
 }
 
+/// The version of `/api/board`: what the page shows changes only when one of these parts does. The
+/// days (UTC for the signals, local for the operator) and the state of the crew change without a
+/// write. Never the time of the last tick: it would load the board again every 2 minutes.
+fn version(
+    nonce: &str,
+    data_version: i64,
+    writes: u64,
+    crew: &wakes::Crew,
+    utc: chrono::NaiveDate,
+    local: chrono::NaiveDate,
+) -> String {
+    format!(
+        "{nonce}-{data_version}-{writes}-{}-{utc}-{local}",
+        crew.tag()
+    )
+}
+
 fn board(st: &State, req: Request) {
     let built = (|| -> Result<(String, Value)> {
-        // The UTC day is part of the version: the signal timeline changes at midnight without a write.
         let today = signals::today();
-        let version = format!(
-            "{}-{}-{}-{today}",
-            st.nonce,
+        let now = chrono::Utc::now();
+        let local = now.with_timezone(&chrono::Local).naive_local();
+        let crew = wakes::crew(&st.paths, &st.cfg, &st.conn, now, local)?;
+        let version = version(
+            &st.nonce,
             db::data_version(&st.conn)?,
-            st.writes
+            st.writes,
+            &crew,
+            today,
+            local.date(),
         );
         let tasks = db::list(&st.conn, &[], true, None, db::Scope::All)?;
         let mut events: BTreeMap<String, Vec<db::Event>> = BTreeMap::new();
@@ -895,7 +916,7 @@ fn board(st: &State, req: Request) {
                     "reviews": reviews, "signals": signals, "residents": &residents.residents,
                     "roles": residents.roles(), "collects": collects, "results": results,
                     "repos": repos(), "memory": memory, "activity": activity, "slots": slots,
-                    "wakes": wakes }),
+                    "wakes": wakes, "crew": crew }),
         ))
     })();
     match built {
@@ -1083,6 +1104,32 @@ fn act(st: &mut State, id: i64, action: &str, body: &BTreeMap<String, Value>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Midnight in local time", "Quiet tick": the parts of the version, and no time in it.
+    #[test]
+    fn the_version_follows_the_days_and_the_crew() {
+        let day = |s: &str| s.parse::<chrono::NaiveDate>().unwrap();
+        let crew = |state, reason, running: &[&str]| wakes::Crew {
+            state,
+            reason,
+            running: running.iter().map(|k| k.to_string()).collect(),
+            holds: Vec::new(),
+        };
+        let (mon, tue) = (day("2026-12-21"), day("2026-12-22"));
+        let of = |c: &wakes::Crew, utc, local| version("n", 3, 1, c, utc, local);
+        let idle = crew("idle", "", &[]);
+        let base = of(&idle, mon, mon);
+        assert_eq!(base, of(&idle, mon, mon));
+        assert_ne!(base, of(&idle, mon, tue), "local midnight");
+        assert_ne!(base, of(&idle, tue, mon), "UTC midnight");
+        assert_ne!(base, of(&crew("asleep", "tick", &[]), mon, mon), "state");
+        let held = |reason| of(&crew("held", reason, &[]), mon, mon);
+        assert_ne!(held("slots"), held("login"), "reason");
+        let url = "https://github.com/acme/app/pull/1";
+        let one = of(&crew("awake", "running", &[url]), mon, mon);
+        assert_ne!(one, of(&crew("awake", "running", &[url, "4"]), mon, mon));
+        assert!(!one.contains("github"), "no key of a lock in the ETag");
+    }
 
     #[test]
     fn actions() {

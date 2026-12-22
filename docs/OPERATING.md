@@ -120,7 +120,7 @@ csb wakes ask 40 --pass unblock                  # queue a pass of the unblocker
 ```
 
 👊 and 👅 need the timer: without it, a request waits until `csb tick` runs by hand. A tick records
-its start time in `runs/tick.lock`; the "Events" tab says when no tick started in the last 6 minutes.
+its start time in `runs/tick.lock`; the "Activity & events" tab says when no tick started in the last 6 minutes.
 
 A resident with `wake_on` no longer needs its scheduled task: pause it in the harness.
 

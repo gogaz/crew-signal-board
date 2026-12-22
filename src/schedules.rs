@@ -843,7 +843,7 @@ fn gone(paths: &Paths, cfg: &Config, conn: &Connection, s: &Schedule) -> Result<
 }
 
 /// A one-shot schedule of a resident or of a skipper that is not due yet: the "Waiting" block of
-/// the "Events" tab shows it as a planned wake.
+/// the "Activity & events" tab shows it as a planned wake.
 #[derive(Serialize, Clone, Debug)]
 pub struct Planned {
     pub schedule_id: i64,

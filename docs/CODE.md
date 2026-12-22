@@ -135,7 +135,7 @@
   the feed and `data-collect-failed` on its "⚠ failure", `data-upload-status` on the message of the
   image upload, `.verdict` and `data-verdict` (state) on the mark of the last review of a PR,
   `data-stale` on a stale mark, `data-verdict-line` on the verdict line of the modal,
-  `data-todos` on the "To do" zone, `data-todo` (id) on a to-do line, `data-act="todo-open"`,
+  `data-todos` on the "To do" zone, `data-todo` (id) on a to-do line, `data-act="todo-open"`, `"todo-title"`,
   `"todo-done"`, `"todo-drop"`, `"todo-copy"` and `"todo-task"` on its buttons and its task link,
   `data-todo-modal` (id) on the modal of a to-do, `data-todo-body` on its body box,
   `data-todo-target` on its target, `data-copy-error` on the message of a refused copy,
@@ -145,7 +145,11 @@
   to its earlier try and of a followed task to its next try, `data-slots` on the PR slots of the
   header and `data-slots-full` on it when no slot is free,
   `data-queued` on 👊 and 👅 while their request waits, `data-flash` on the note of a click,
-  `#tab-wakes` and `#wakes-panel` on the "Events" tab, `data-wakes-waiting` on its "Waiting" block,
+  `#view-tasks` and `#view-agents` on the views, `#tasks-view` and `#agents-view` on their panels,
+  `#tab-activity` and `#activity-panel` on the "Activity & events" tab, `data-needs-none` on "Nothing needs
+  you", `data-count-questions` and `data-count-todos` on the counts of the header, `data-act="crew"` and `data-crew` (state) on
+  the crew line, with `data-crew-label`, `data-crew-text` and `data-crew-last` inside,
+  `#wakes-panel` on the events of this tab, `data-wakes-waiting` on their "Waiting" block,
   `data-next-tick` and `data-tick-late` on its head, `data-wake` (id) on a pending wake with
   `data-kind`, `data-agent`, `data-asked`, `data-hold` (hold), `data-wake-reason` and
   `data-wake-cancel` inside, `data-bulk` (tick time) on a past bulk with `data-bulk-at`,

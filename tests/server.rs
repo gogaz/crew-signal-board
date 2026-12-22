@@ -209,6 +209,48 @@ fn security_checks() {
     assert!(page.head.contains("X-Content-Type-Options: nosniff"));
 }
 
+/// Spec `crew-state`, "Fresh state on an unchanged board": "Quiet tick", "Timer that stops". The
+/// tick file changes, the database does not.
+#[test]
+fn the_board_follows_the_crew_without_a_write() {
+    let r = Root::new("crew");
+    r.add("a:1");
+    let tick = |minutes_ago: i64| {
+        let at = chrono::Utc::now() - chrono::Duration::minutes(minutes_ago);
+        std::fs::create_dir_all(r.dir.join("runs")).unwrap();
+        let line = format!("{}\n", at.format("%Y-%m-%dT%H:%M:%SZ"));
+        std::fs::write(r.dir.join("runs/tick.lock"), line).unwrap();
+    };
+    tick(3);
+    let s = start(&r);
+    let tok = token(s.port);
+    let poll = |etag: &str| {
+        req(
+            s.port,
+            "GET",
+            "/api/board",
+            &[("X-Board-Token", &tok), ("If-None-Match", etag)],
+            "",
+        )
+    };
+    let first = poll("\"none\"");
+    assert_eq!(first.status, 200);
+    let v: serde_json::Value = serde_json::from_str(&first.body).unwrap();
+    assert_eq!(
+        v["crew"],
+        serde_json::json!({ "state": "idle", "reason": "", "running": [], "holds": [] })
+    );
+    let etag = format!("\"{}\"", v["version"].as_str().unwrap());
+    tick(0);
+    assert_eq!(poll(&etag).status, 304, "a quiet tick changes nothing");
+    tick(10);
+    let late = poll(&etag);
+    assert_eq!(late.status, 200, "the tick is late, nothing was written");
+    let v: serde_json::Value = serde_json::from_str(&late.body).unwrap();
+    assert_eq!(v["crew"]["state"], "asleep");
+    assert_eq!(v["crew"]["reason"], "tick");
+}
+
 #[test]
 fn board_etag_and_actions() {
     let r = Root::new("act");
@@ -643,8 +685,21 @@ fn unblock_queues_a_wake_for_the_tick() {
     assert_eq!(v["pending"][0]["hold"], "lock");
     assert_eq!(v["bulks"], serde_json::json!([]));
 
-    // A tick that delivers nothing changes neither the database nor the version.
-    let before = board_of(p, &tok)["version"].clone();
+    // A tick that delivers nothing does not change the database (nonce, data version and writes).
+    // The first one changes the state of the crew: the tick is no longer late.
+    let writes = |v: &serde_json::Value| -> Vec<String> {
+        let v = v["version"].as_str().unwrap();
+        v.split('-').take(3).map(String::from).collect()
+    };
+    let late = board_of(p, &tok);
+    assert_eq!(late["crew"]["state"], "asleep");
+    let out = r.cmd_as("timer").args(["tick"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let awake = board_of(p, &tok);
+    assert_eq!(awake["crew"]["state"], "awake", "the lock of the PR");
+    assert_eq!(writes(&awake), writes(&late), "no write");
+    // The next one leaves the state as it is: the version does not change.
+    let before = awake["version"].clone();
     let out = r.cmd_as("timer").args(["tick"]).output().unwrap();
     assert_eq!(
         out.status.code(),
@@ -3924,7 +3979,7 @@ fn schedule_routes() {
         404
     );
 
-    // A planned wake of the "Events" tab.
+    // A planned wake of the "Activity & events" tab.
     r.ok_as(
         &format!("skipper-{e}"),
         &[

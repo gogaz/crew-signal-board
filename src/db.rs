@@ -2839,6 +2839,14 @@ pub fn locks(conn: &Connection) -> Result<Vec<Lock>> {
     Ok(out)
 }
 
+/// Keys of the locks held at `now`, the oldest first. Without the tasks they cover: cheaper than
+/// `locks`.
+pub fn held_keys(conn: &Connection, now: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT key FROM locks WHERE expires_at > ?1 ORDER BY at, key")?;
+    let rows = stmt.query_map([now], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// True when the lock `key` itself is held and not expired. A read: it takes nothing.
 pub fn lock_held(conn: &Connection, key: &str) -> Result<bool> {
     Ok(conn.query_row(

@@ -1279,6 +1279,101 @@ pub fn holds(
     Ok(out)
 }
 
+/// The state of the crew, the first that applies: `asleep`, `off`, `awake`, `held` or `idle`. No
+/// time in it: the version of `/api/board` follows it (`Crew::tag`).
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct Crew {
+    pub state: &'static str,
+    /// Why, in one closed word: `tick`, `hours`, `running`, `login`, `slots`, `wakes`, or empty.
+    pub reason: &'static str,
+    /// Keys of the held locks when the state is `awake`: who runs.
+    pub running: Vec<String>,
+    /// Distinct holds of the pending wakes when the reason is `wakes`.
+    pub holds: Vec<&'static str>,
+}
+
+impl Crew {
+    fn new(state: &'static str, reason: &'static str) -> Crew {
+        Crew {
+            state,
+            reason,
+            running: Vec::new(),
+            holds: Vec::new(),
+        }
+    }
+
+    /// The part of the version of the board, made of closed words and one count (it goes in an
+    /// ETag). The count is enough for `running`: between two writes, a lock can only expire.
+    pub fn tag(&self) -> String {
+        format!(
+            "{}.{}.{}.{}",
+            self.state,
+            self.reason,
+            self.running.len(),
+            self.holds.join(".")
+        )
+    }
+}
+
+/// True when a `ready` task waits for a pawn that needs a PR slot: a simple task without a PR that
+/// is not forbidden. A subtask of an epic takes no slot into account (`agents::check_slots`).
+fn pawn_waits(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tasks WHERE state = 'ready' AND parent_id IS NULL \
+         AND agent <> ?1 AND complexity <> 'forbidden' AND trim(coalesce(pr_url, '')) = '')",
+        [db::SKIPPER],
+        |r| r.get(0),
+    )?)
+}
+
+/// The state of the crew at `now` (`local` for the active hours). Runs at each poll of the page:
+/// one file and a few small queries, no process, no write.
+pub fn crew(
+    paths: &Paths,
+    cfg: &Config,
+    conn: &Connection,
+    now: DateTime<Utc>,
+    local: NaiveDateTime,
+) -> Result<Crew> {
+    let tick = tick_info(paths, cfg, now, local);
+    if tick.late {
+        return Ok(Crew::new("asleep", "tick"));
+    }
+    if !tick.active {
+        return Ok(Crew::new("off", "hours"));
+    }
+    let running = db::held_keys(conn, &fmt_time(now))?;
+    if !running.is_empty() {
+        return Ok(Crew {
+            running,
+            ..Crew::new("awake", "running")
+        });
+    }
+    if login::outage_open(conn)? {
+        return Ok(Crew::new("held", "login"));
+    }
+    if db::slots(conn, cfg.open_prs_max)?.full() && pawn_waits(conn)? {
+        return Ok(Crew::new("held", "slots"));
+    }
+    let mut words: Vec<&'static str> = Vec::new();
+    for h in holds(conn, cfg, now, local)? {
+        if h.hold.is_empty() {
+            // The next tick delivers it: nothing is held back.
+            return Ok(Crew::new("idle", ""));
+        }
+        if !words.contains(&h.hold) {
+            words.push(h.hold);
+        }
+    }
+    if words.is_empty() {
+        return Ok(Crew::new("idle", ""));
+    }
+    Ok(Crew {
+        holds: words,
+        ..Crew::new("held", "wakes")
+    })
+}
+
 /// A wake of a bulk: the data of its event.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct BulkWake {
@@ -2765,6 +2860,121 @@ mod tests {
             t.lines
         );
         assert_eq!(row(&c, id).state, "pending");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn crew_at(paths: &Paths, cfg: &Config, c: &Connection, now: &str, day: &str) -> Crew {
+        crew(paths, cfg, c, at(now), local(day)).unwrap()
+    }
+
+    fn tick_file(paths: &Paths, at: &str) {
+        std::fs::create_dir_all(paths.runs()).unwrap();
+        std::fs::write(paths.runs().join("tick.lock"), format!("{at}\n")).unwrap();
+    }
+
+    /// `n` open PRs in the snapshot.
+    fn full_slots(c: &Connection, n: i64) {
+        for i in 1..=n {
+            c.execute(
+                "INSERT OR REPLACE INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, \
+                 comments, reviews, threads, thread_comments, seen_at) \
+                 VALUES (?1, 'acme/app', 'b', 's', 'open', 0, 'none', 0, 0, 0, 0, 0, 'x')",
+                [format!("https://github.com/acme/app/pull/{i}")],
+            )
+            .unwrap();
+        }
+    }
+
+    /// Spec `crew-state`, "State of the crew": "Timer stopped", "Evening", "Pawn at work",
+    /// "Nothing waits".
+    #[test]
+    fn the_crew_has_one_state() {
+        let (dir, paths, cfg) = root(
+            "crew",
+            serde_json::json!({ "from": "08:00", "to": "20:00" }),
+        );
+        let mut c = db::memory();
+        let (now, day, night) = (
+            "2026-12-07T10:03:00Z",
+            "2026-12-07 10:03",
+            "2026-12-07 22:03",
+        );
+        assert_eq!(crew_at(&paths, &cfg, &c, now, day).state, "asleep", "never");
+        tick_file(&paths, "2026-12-07T09:56:00Z");
+        for hour in [day, night] {
+            let k = crew_at(&paths, &cfg, &c, now, hour);
+            assert_eq!((k.state, k.reason), ("asleep", "tick"), "{hour}");
+        }
+        tick_file(&paths, "2026-12-07T10:02:00Z");
+        let idle = crew_at(&paths, &cfg, &c, now, day);
+        assert_eq!((idle.state, idle.reason), ("idle", ""));
+        let t = task(&mut c, "a:1", "cli");
+        // Written by SQL: `take_lock` reads the real clock.
+        c.execute(
+            "INSERT INTO locks (key, author, at, expires_at, note) \
+             VALUES (?1, 'captain', '2026-12-07T10:00:00Z', '2026-12-07T10:05:00Z', 'pawn')",
+            [t.to_string()],
+        )
+        .unwrap();
+        let awake = crew_at(&paths, &cfg, &c, now, day);
+        assert_eq!((awake.state, awake.reason), ("awake", "running"));
+        assert_eq!(awake.running, [t.to_string()], "it names who runs");
+        assert_ne!(awake.tag(), idle.tag());
+        assert_eq!(crew_at(&paths, &cfg, &c, now, night).state, "off");
+        // The lock expires without a write: the state and its tag change.
+        let after = "2026-12-07T10:06:00Z";
+        let k = crew_at(&paths, &cfg, &c, after, day);
+        assert_eq!((k.state, k.tag()), ("idle", idle.tag()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Spec `crew-state`, "Work held back": "No free slot", "Slots full with nothing to launch",
+    /// "Harness logged out", the held wakes, and the order of the causes.
+    #[test]
+    fn a_held_crew_names_its_cause() {
+        let (dir, paths, mut cfg) = root("crew-held", serde_json::json!({}));
+        cfg.open_prs_max = Some(15);
+        let mut c = db::memory();
+        let day = "2026-12-07 10:03";
+        let see = |c: &Connection| crew_at(&paths, &cfg, c, "2026-12-07T10:03:00Z", day);
+        let why = |c: &Connection| (see(c).state, see(c).reason);
+        tick_file(&paths, "2026-12-07T10:02:00Z");
+        full_slots(&c, 15);
+        assert_eq!(why(&c), ("idle", ""), "slots full, nothing to launch");
+
+        // Every pending wake is held (interval), then one is not.
+        put(&mut c, "captain", "pr-merged", None, "2026-12-07T10:01:00Z");
+        put_pass(&mut c, "captain-test", "2026-12-07T10:00:00Z");
+        assert_eq!(why(&c), ("held", "wakes"));
+        assert_eq!(see(&c).holds, ["interval"]);
+        let free = put(&mut c, "sentinel", "note", None, "2026-12-07T10:01:00Z");
+        assert_eq!(why(&c), ("idle", ""), "the next tick delivers one");
+        c.execute("DELETE FROM wakes WHERE id = ?1", [free])
+            .unwrap();
+
+        // Tasks that no pawn of a slot takes: forbidden, with a PR.
+        let t = task(&mut c, "a:1", "cli");
+        let set = |c: &Connection, col: &str, v: Option<&str>| {
+            c.execute(
+                &format!("UPDATE tasks SET {col} = ?1 WHERE id = ?2"),
+                params![v, t],
+            )
+            .unwrap();
+        };
+        set(&c, "complexity", Some("forbidden"));
+        assert_eq!(why(&c), ("held", "wakes"), "forbidden");
+        set(&c, "complexity", Some("easy"));
+        set(&c, "pr_url", Some("https://github.com/acme/app/pull/1"));
+        assert_eq!(why(&c), ("held", "wakes"), "it has its PR");
+        set(&c, "pr_url", None);
+        assert_eq!(why(&c), ("held", "slots"), "before the wakes");
+        c.execute("DELETE FROM prs WHERE pr_key LIKE '%/15'", [])
+            .unwrap();
+        assert_eq!(why(&c), ("held", "wakes"), "a slot is free");
+
+        db::report_outage(&mut c, login::TOOL, "logged out", "log in", "timer").unwrap();
+        full_slots(&c, 15);
+        assert_eq!(why(&c), ("held", "login"), "before the slots");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

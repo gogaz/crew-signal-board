@@ -248,11 +248,11 @@ With the install done and the harness file in place:
    `TODO` or a `FIXME`. The report gives the counts: seen, new, due. On the first day, no signal is
    due: csb wakes no agent.
 
-2. See the signals: `csb signal list --all`, or the "Signals" tab of the page, then "Show all". A
+2. See the signals: `csb signal list --all`, or the "Signals" tab of the view "Agents", then "Show all". A
    signal is "weak" until the collect sees it on 3 days out of 7 (key `signals` of the config).
 
 3. Make a task from a signal: ➕ on its row. Your click is the go-ahead: the task appears in the
-   "Open" tab, in the state "ready", with the agent `watcher`, the days seen in its facts and the
+   "Open" tab of the view "Tasks", in the state "ready", with the agent `watcher`, the days seen in its facts and the
    investigation mark, and its cloud pawn starts at once: an agent that opens a PR; it spends
    tokens. ⛵ on the row makes an epic instead, for a problem of several PRs.
 
@@ -268,7 +268,7 @@ With the install done and the harness file in place:
    reads the due signals of every resident, creates the task of the best ones, launches their
    pawns while a PR slot is free (`open_prs_max`, `csb slots`), and declines the rest. A declined
    signal comes back only if it goes on, with a lower strength. The passes show in the activity
-   feed. The source `ci-failures` works the same way with the failed workflows of your base branch
+   feed (view "Agents"). The source `ci-failures` works the same way with the failed workflows of your base branch
    (`gh run list`).
 
 From here, change the crew to fit your project: [write your own residents](docs/RESIDENTS.md).

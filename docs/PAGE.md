@@ -4,6 +4,29 @@ The reference of the web page at `http://127.0.0.1:8737/`. Start with the [READM
 The words resident, pawn, skipper, admiral and arbiter are defined in the
 [glossary](CONFIGURATION.md#glossary).
 
+The page has two views, "Tasks" (the default: where does the work stand?) and "Agents" (what do the
+agents see and do?). Click a view, or use the arrows, Home and End. The view and its tab stay the
+same during the session of the browser tab. The header and the outages show in both views.
+
+| View | Content |
+|---|---|
+| Tasks | "Decisions to make", "To do", "🛠️ Manual epics", "⛵ Managed epics", then the board with the tabs "Open" (default), "Closed" and "Paused", then "Strongest signals". |
+| Agents | The tabs "Activity & events" (default: the activity feed, then the wake events), "Signals", "Results", "Memory" and "Schedules". |
+
+- **Crew line**, in the header, in every view: do the agents work? A mark, the state in words, the
+  reason or who runs, and the age of the last pass with work. A click opens the activity feed. The
+  first state that applies:
+
+  | State | Meaning |
+  |---|---|
+  | ⚠ Asleep | No tick started in the last 6 minutes: nothing starts by itself. Enable `csb-tick.timer` or run `csb tick`. The line turns red. |
+  | ☾ Off hours | The tick runs, outside the active hours (`wake`). |
+  | ▶ Awake | An agent or a pawn runs: the line names it. "Runs" means that it holds a lock, so a lock that nobody released keeps this state until it expires (120 minutes by default). |
+  | ⏸ Held | Work waits and cannot start: the harness is logged out, or a ready task finds no free PR slot, or every pending event is held. The line says which one. |
+  | ○ Idle | Nothing waits, or the next tick starts it. |
+
+- **❓ N questions** and **☑️ N actions to do**, in the header after the PR slots: the open questions
+  and to-dos, each hidden at zero, in every view. The header stays on screen when the page scrolls.
 - **Outage banner**, in red at the very top: a tool of the agents is down and waits for an action
   from you (expired token, OAuth to redo). It says what to do. "💬 Explain" opens a local session
   that explains the cause and the repair step by step; the outage then shows the command
@@ -11,12 +34,13 @@ The words resident, pawn, skipper, admiral and arbiter are defined in the
   again puts it back. The tab title then starts with "⚠". The outage `login` (the harness is logged
   out) shows the login command with a Copy button; run it in a terminal, and the next tick lifts
   the outage and starts what waited.
-- **Decisions to make**, left of the activity feed: the open questions of the agents (`csb ask`). A
+- **Decisions to make**, on top of "Tasks": the open questions of the agents (`csb ask`). A
   question takes two lines: the text, with the icon of the agent, then one button per proposed
   answer (the recommended one is filled and marked "(recommended)") and `…`, which opens a field
   for a free answer. A click on the text opens the task, or the PR of a question without a task.
-  Your answer closes the question and enters the history of the task. Without a question, the column
-  says "Nothing to decide." and stays discreet. The tab title starts with "(n)". A question about a
+  Your answer closes the question and enters the history of the task. Without a question, the zone
+  says "Nothing to decide."; without a question and a to-do, one line "Nothing needs you" replaces
+  both zones. The tab title starts with "(n)". A question about a
   to-do shows "📨 Open the to-do". An agent may add a detail to its question, the context behind
   the decision: the card then keeps its line and its buttons and gains "Details", which opens a
   dialog with the detail, the link of the task or of the PR, the options and the free answer. An
@@ -28,13 +52,13 @@ The words resident, pawn, skipper, admiral and arbiter are defined in the
 - **To do**, under "Decisions to make": the actions that only you can do outside the board, left by
   the agents (`csb todo add`): 📨 a text to send, 🛠️ commands to run. One line per to-do: title,
   where to send it, the task (a click opens it), age, "Open" and "✓ Done" (when no result is
-  expected; on this list the first click turns the button into "Confirm?" for 3 s, the second marks it done). "Open" shows the text in a box: "Copy the message" copies the exact text; for an action,
+  expected; on this list the first click turns the button into "Confirm?" for 3 s, the second marks it done). "Open", or a click on the title, shows the text in a box: "Copy the message" copies the exact text; for an action,
   each code block has its own "Copy". When the agent expects a result, paste it (an image too) and
   click "✓ Done" (or Ctrl+Enter); "Drop" closes a to-do that is no longer needed. The task keeps a
   record and the agent reads the result. The row of a task, a kanban card and the row of an epic show
   📨 and the number of open to-dos. The zone hides when there is nothing to do. No secret in a
   result.
-- **Activity feed**: four cards on top (tasks created today, tasks merged today, open tasks,
+- **Activity feed** ("Activity & events" tab of "Agents"): four cards on top (tasks created today, tasks merged today, open tasks,
   signals seen today), the first two with one bar per day over 14 days. Then one row per agent that
   ran a pass in the last 7 days, the most recent on top: the agent, the time of its last pass, one bar
   per day over 7 days with "N today", the summary of its last pass with work, then the time of that
@@ -66,13 +90,13 @@ The words resident, pawn, skipper, admiral and arbiter are defined in the
   refusals with their reasons. An agent with a high refusal rate has a skill to fix.
 - **Agent filter** ("All agents", at the top): filters the feed, the board and the metrics. "Skipper"
   keeps the passes of the skippers and those of the admiral.
-- **⛵ Managed epics** (area under "🛠️ Manual epics"): one row per open automatic epic (the finished ones are in the "Closed"
+- **⛵ Managed epics** (view "Tasks", under "🛠️ Manual epics"): one row per open automatic epic (the finished ones are in the "Closed"
   tab): its emoji, its title, where it stands, the number of subtasks by state, of open PRs and of
   questions (those of the epic and of its subtasks). A click opens the epic. Neither the open epics
   nor their subtasks are in the board: the subtasks live in the kanban of their epic, in no tab. The
   metrics always count them. A question of a subtask arrives in "Decisions to make" and opens the
   subtask.
-- **🛠️ Manual epics** (area under the metrics, right above "⛵ Managed epics", hidden when empty):
+- **🛠️ Manual epics** (top of the view "Tasks", right above "⛵ Managed epics", hidden when empty):
   the open epics that move only when you ask, with the same row. 🖐 "Manual" on the row of an epic moves it there; 🤖 "Automatic"
   moves it back. Neither button starts a session. A paused manual epic is in the "Paused" tab only.
 - **＋ New task** (at the top, next to "New epic"): title, PR link, source link, repo and notes.
@@ -98,13 +122,13 @@ The words resident, pawn, skipper, admiral and arbiter are defined in the
   ⏳ running, ❔ failed; the tooltip gives the verdict, the short sha and the reason, and "stale"
   when the PR has a newer commit than the reviewed one. The modal repeats the mark, the verdict, the
   reason and the sha, and the verdict enters the history with the full answer. 🔒 marks a task locked by an agent (`csb lock`), with its author and its
-  time: a lock on its id, or on its PR whatever the spelling. Eight tabs above the board, with their count: "Open" (default), "Closed", "Paused",
-  "Signals", "Results", "Memory", "Events" and "Schedules". "Closed" shows only the merged and ignored tasks, epics included, the
+  time: a lock on its id, or on its PR whatever the spelling. Three tabs above the board, with their
+  count: "Open" (default), "Closed" and "Paused". "Closed" shows only the merged and ignored tasks, epics included, the
   most recently updated first. "Paused" shows the paused tasks and epics, with the pause date. No
   tab shows a subtask of an epic: it is in the kanban of its epic. The arrows, Home and End change
   the tab; the chosen tab stays the same during the session of the browser tab. The page updates by
   itself.
-- **Strongest signals** (under the board, on the "Open" tab): the strongest due signals and
+- **Strongest signals** (under the table, on the "Open" tab: a preview of the next tasks): the strongest due signals and
   families (a family when it is due as a family) that no open task answers: what the arbiter may
   pick next. Weak, muted and backlog signals stay out. As many rows as `open_prs_max` (10 when it
   is not set), hidden when empty. A row, in columns that line up: strength, agent, title, days seen
@@ -118,7 +142,7 @@ The words resident, pawn, skipper, admiral and arbiter are defined in the
   place. A tie counts for half, and a signal alone in its source takes half of the rank. Each
   decline divides it: by 2 after one decline, by 3 after two. A signal back after the merge of its
   task (`persistent`) keeps its full strength.
-- **Signals** (fourth tab): what the agents saw in the last 14 days (`csb signal`). One row per
+- **Signals** (tab of "Agents"): what the agents saw in the last 14 days (`csb signal`). One row per
   signal: state, strength, agent, title and fingerprint, link, days seen out of 7 and out of 14,
   and a strip of the last 14 days (one filled cell per day seen, the tooltip gives the count). States: "due"
   (seen on 3 of the last 7 days, or a family of 5 fingerprints over 7 days: the rule comes from
@@ -146,13 +170,13 @@ The words resident, pawn, skipper, admiral and arbiter are defined in the
   it ("no public equivalent: do not check again", the workaround of a tool problem). Its first
   line shows under the title; a click unfolds the full text and its earlier versions. ✏️ edits it
   (a new version of author `board`; an empty text clears it).
-- **Memory** (sixth tab): what each agent knows that is tied to no task and no signal
+- **Memory** (tab of "Agents"): what each agent knows that is tied to no task and no signal
   (`csb memory`). One row per entry: agent, key, first line, date, and "stale" (not written for 60
   days: the agent renews or removes it) or the expiry date. The agent filter and the "Filter…"
   field apply. A click on the first line unfolds the text and its earlier versions. ✏️ edits the
   entry (text and expiry), 🗑️ removes it (it stays in the history). Every edit is a new version of
   author `board`.
-- **Events** (seventh tab, count: the pending wake events): a timeline. On top, "Waiting": the
+- **Events** (under the feed, in the "Activity & events" tab, whose count is the pending wake events): a timeline. On top, "Waiting": the
   events that wait for the tick, grouped by agent, with the time of the event, its kind, the agent
   (👅 "review" for a review that you asked), the task or the PR, and why the next tick would keep
   it, in words: "held: outside the active hours", "held: the agent is running", "held: interval",
@@ -166,7 +190,7 @@ The words resident, pawn, skipper, admiral and arbiter are defined in the
   tab shows no countdown and no time of the future, except the date of a planned wake: a skipper
   that asked to come back shows in "Waiting" with "planned for <date>" and its reason. The agent
   filter applies.
-- **Schedules** (eighth tab): when each agent and each script runs (see Schedules). One row per
+- **Schedules** (tab of "Agents"): when each agent and each script runs (see Schedules). One row per
   schedule, the enabled ones first, the next run first: the target with its icon, the rule as cron
   and in words ("Monday to Friday, at 09:55, 11:55, …"), the next run, the last run with its result
   (`fired`, `kept`, `failed`, `skipped`) and its detail, the reason. A switch enables or disables
@@ -210,13 +234,13 @@ The words resident, pawn, skipper, admiral and arbiter are defined in the
     | Merged | none |
 
     👊 and 👅 start no session: they queue a request, the page says "Queued" (and says when the
-    tick timer is stopped), and the button stays greyed with the tooltip "Queued: see the Events
+    tick timer is stopped), and the button stays greyed with the tooltip "Queued: see the Activity & events
     tab" until the tick delivers it. 👊 waits for the interval of the unblocker and the active
     hours; its session receives the request with the other pending events of the unblocker, and
     limits itself to the PRs of the requests when it has nothing else. 👅 waits for the next tick of
     an active hour with a free review slot, then reviews the head sha, even when it has a verdict. A
     pawn on the PR, a running unblocker or a running review makes the request wait, never refuses
-    it. ✕ in the "Events" tab cancels a request.
+    it. ✕ in the "Activity & events" tab cancels a request.
   - History: one line per event, the most recent first; a click on the line shows the full text, a
     second click folds it. The filter "Operator and decisions" (default) keeps your notes and the
     decisions, answers, questions and state changes; "All" shows every event. The heading gives

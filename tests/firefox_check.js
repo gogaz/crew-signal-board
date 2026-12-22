@@ -124,6 +124,15 @@ async function waitFor(b, expr, what, ms = 20000) {
 }
 
 const D = 'Alpine.$data(document.body)';
+// Opens a tab of the page from any view: the button of its view, then its own. The checks start and
+// end on the tab "Open" of the view "Tasks".
+const TASK_TABS = ['open', 'closed', 'paused'];
+async function tabTo(b, tab) {
+  await b.eval(`document.getElementById('view-${TASK_TABS.includes(tab) ? 'tasks' : 'agents'}').click()`);
+  await waitFor(b, `document.getElementById('tab-${tab}')`, `button of the tab "${tab}"`);
+  await b.eval(`document.getElementById('tab-${tab}').click()`);
+  await waitFor(b, `document.getElementById('tab-${tab}').getAttribute('aria-selected') === 'true'`, `tab "${tab}"`);
+}
 // Rejected tasks of the week and of the previous one, as the "Results" tab shows them.
 const WEEK_REJECTED = `(() => { const m = ${D}.weekCards.find((x) => x.key === 'rejected'); return 'Rejected ' + m.cur + ' (' + m.prev + ')'; })()`;
 // The history of the modal is folded (one line per event). UNFOLD clicks the folded events;
@@ -151,22 +160,28 @@ async function startServer() {
   return { srv, url };
 }
 
+const TABS_TEXT = `[...document.querySelectorAll('[role=tablist] [role=tab]')].map((t) => [t.textContent, t.getAttribute('aria-selected'), t.tabIndex].join('|'))`;
 async function tableChecks(b, url) {
   await b.navigate(url);
   await waitFor(b, `window.Alpine && ${D}.loadedAt && document.querySelectorAll('tbody tr').length > 0`, 'rows');
   assert.equal(await b.eval(`document.querySelectorAll('tbody tr').length`), 2, 'closed tasks hidden by default');
-  const tabs = await b.eval(`[...document.querySelectorAll('[role=tablist] [role=tab]')].map((t) => [t.textContent, t.getAttribute('aria-selected'), t.tabIndex].join('|'))`);
-  assert.deepEqual(tabs, ['Open (2)|true|0', 'Closed (1)|false|-1', 'Paused (0)|false|-1', 'Signals (0)|false|-1', 'Results|false|-1', 'Memory (0)|false|-1', 'Events (0)|false|-1', 'Schedules|false|-1'], 'tabs');
+  const tabs = await b.eval(TABS_TEXT);
+  assert.deepEqual(tabs, ['Tasks|true|0', 'Agents|false|-1', 'Open (2)|true|0', 'Closed (1)|false|-1', 'Paused (0)|false|-1'], 'views, then tabs of "Tasks"');
+  await tabTo(b, 'activity');
+  assert.deepEqual(await b.eval(TABS_TEXT), ['Tasks|false|-1', 'Agents|true|0', 'Activity & events (0)|true|0', 'Signals (0)|false|-1', 'Results|false|-1', 'Memory (0)|false|-1', 'Schedules|false|-1'], 'views, then tabs of "Agents"');
+  await tabTo(b, 'open');
   await b.eval(`document.getElementById('tab-open').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`);
   await waitFor(b, `document.activeElement.id === 'tab-closed' && document.getElementById('tab-closed').getAttribute('aria-selected') === 'true'
     && document.querySelectorAll('tbody tr').length === 1 && document.querySelector('tbody tr .badge').textContent === 'Merged'`, '"Closed" tab with the keyboard, closed tasks only');
   await b.navigate(url);
-  await waitFor(b, `${D}.loadedAt && ${D}.tab === 'closed' && document.querySelectorAll('tbody tr').length === 1`, 'tab kept on reload');
+  await waitFor(b, `${D}.loadedAt && ${D}.taskTab === 'closed' && document.querySelectorAll('tbody tr').length === 1`, 'tab kept on reload');
   await b.eval(`document.getElementById('tab-closed').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
   await waitFor(b, `document.querySelectorAll('tbody tr').length === 2 && document.activeElement.id === 'tab-open'`, 'back to "Open"');
   const rowH = await b.eval(`document.querySelector('tbody tr[data-id="1"]').getBoundingClientRect().height`);
   assert.ok(rowH < 90, `long row limited to 3 lines (height ${rowH})`);
   assert.equal(await b.eval(`document.querySelector('tbody tr[data-id="1"] td:nth-child(5)').textContent.includes('<script>')`), true);
+  await b.screenshot(path.join(OUT, 'table.png'));
+  await tabTo(b, 'activity');
   // One row per agent with a pass in the last 7 days: the 9-day-old run of the sentinel is out.
   await waitFor(b, `document.querySelectorAll('.feed-list li').length === 3`, 'activity feed');
   const feed = await b.eval(`[...document.querySelectorAll('.feed-list li')].map((li) => ({
@@ -209,14 +224,19 @@ async function tableChecks(b, url) {
   const pick = (v) => b.eval(`(() => { const s = document.querySelector('[data-filter="agent"]'); s.value = '${v}';
     s.dispatchEvent(new Event('change')); })()`);
   await pick('lookout');
-  await waitFor(b, `document.querySelectorAll('tbody tr').length === 1 && document.querySelectorAll('.feed-list li').length === 0`, 'filter by agent');
+  await waitFor(b, `document.querySelector('.feed') && document.querySelectorAll('.feed-list li').length === 0`, 'filter by agent, feed');
+  await tabTo(b, 'open');
+  await waitFor(b, `document.querySelectorAll('tbody tr').length === 1`, 'filter by agent, board');
   assert.equal(await b.eval(`document.querySelector('tbody tr').dataset.id`), '1');
   await pick('sentinel');
+  await tabTo(b, 'activity');
   await waitFor(b, `document.querySelectorAll('.feed-list li').length === 1`, 'filtered feed');
   await pick('');
-  await waitFor(b, `document.querySelectorAll('tbody tr').length === 2 && document.querySelectorAll('.feed-list li').length === 3`, 'filter removed');
+  await waitFor(b, `document.querySelectorAll('.feed-list li').length === 3`, 'filter removed, feed');
   assert.equal(await b.eval(`!!document.querySelector('.metrics, [data-metric="runs"], [data-week]')`), false, 'no "This week" strip outside the "Results" tab');
-  await b.screenshot(path.join(OUT, 'table.png'));
+  await b.screenshot(path.join(OUT, 'activity.png'));
+  await tabTo(b, 'open');
+  await waitFor(b, `document.querySelectorAll('tbody tr').length === 2`, 'filter removed, board');
 
   await b.navigate(url + '#task=1');
   await waitFor(b, `document.querySelector('.modal')`, 'dialog');
@@ -281,6 +301,8 @@ async function tableChecks(b, url) {
 // The captain launches by hand from the feed; the lock prevents a double launch.
 async function feedChecks(b, url) {
   await b.navigate(url);
+  await waitFor(b, `${D}.loadedAt`, 'page loaded');
+  await tabTo(b, 'activity');
   const brain = `document.querySelector('[data-act="run-agent"][data-agent="captain"]')`;
   await waitFor(b, brain, 'captain button');
   assert.equal(await b.eval(`!!document.querySelector('[data-act="run-agent"][data-agent="sentinel"]')`), false, 'no button for a resident that is not launchable');
@@ -305,6 +327,7 @@ async function feedChecks(b, url) {
   assert.ok(c[0].stdin.includes('/out/routines/captain-watch.md') && /^[0-9a-f-]{36}$/.test(c[0].session), JSON.stringify(c[0]));
   await waitFor(b, `!${brain}.disabled`, 'captain lock removed', 15000);
   await b.screenshot(path.join(OUT, 'feed.png'));
+  await tabTo(b, 'open');
 }
 
 async function actionChecks(b, url) {
@@ -391,14 +414,14 @@ async function actionChecks(b, url) {
   await waitFor(b, `${D}.tasks.find((t) => t.id === ${id}).state === 'ignored' && !${rowBtn('ignored')}`, 'rejection from the row');
   assert.equal(await b.eval(`${D}.tasks.find((t) => t.id === ${id}).closed_reason`), 'duplicate', 'reason from the row');
   assert.equal(await b.eval(`!!document.querySelector('.overlay')`), false, 'the row button does not open the dialog');
-  await b.eval(`document.getElementById('tab-closed').click()`);
+  await tabTo(b, 'closed');
   await waitFor(b, `${rowBtn('proposed')} && !${rowBtn('proposed')}.disabled`, 'rejected task in "Closed"');
   assert.deepEqual(await rowActs(id), ['proposed:false:Propose again:♻️', 'paused:false:Pause:⏸'], 'buttons of a rejected task: ♻️ then ⏸, no ✅');
   assert.match(await b.eval(`${rowBtn('proposed')}.parentElement.title`), /^Propose again: moves the rejected task back to proposed/, '♻️ tooltip');
   assert.equal(await b.eval(`[...document.querySelectorAll('[data-act]')].filter((x) => x.textContent.trim() === '♻️' && x.dataset.act !== 'proposed').length`), 0, '♻️ only on this button');
   await b.eval(`${rowBtn('proposed')}.focus(); document.activeElement.click()`);
   await waitFor(b, `${D}.tasks.find((t) => t.id === ${id}).state === 'proposed'`, 'back to proposed from the row with the keyboard');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   await waitFor(b, `${rowBtn('ready')}`, 'back to "Open"');
   assert.deepEqual(await rowActs(id), ['ready:false:Ready:✅', 'ignored:false:Reject:🚫'], 'task proposed again');
   await b.eval(`${rowBtn('ready')}.click()`);
@@ -458,10 +481,10 @@ async function actionChecks(b, url) {
 
   // Closed: a merged task has no button.
   cli(['update', String(running), '--state', 'merged']);
-  await b.eval(`document.getElementById('tab-closed').click()`);
+  await tabTo(b, 'closed');
   await waitFor(b, `document.querySelector('tbody tr[data-id="${running}"]')`, 'merged task in "Closed"', 15000);
   assert.deepEqual(await rowActs(running), [], 'no button on a merged task');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   for (const x of [proposed, inquiry, withPr]) cli(['update', String(x), '--state', 'merged']);
   const c = calls();
   const local = c.find((x) => x.agent === `pawn-${id}` && x.argv.includes('-p'));
@@ -525,11 +548,14 @@ async function outageChecks(b, url) {
 }
 
 // The questions of the agents: "Decisions to make" column, answer by option or free text, withdrawal in the dialog.
+const ZONES = `(() => { const on = (sel) => { const el = document.querySelector(sel); return el && el.offsetParent !== null ? el : null; };
+  const none = on('[data-needs-none]'); const count = ['questions', 'todos'].map((k) => on('header [data-count-' + k + ']')).filter(Boolean).map((x) => x.textContent).join(' | ');
+  return { none: none && none.textContent, decisions: !!on('.zone .decisions'), todos: !!on('[data-todos]'), count: count }; })()`;
 async function questionChecks(b, url) {
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
-  assert.ok(await b.eval(`!!document.querySelector('.zone.calm') && document.querySelector('.decisions').textContent.includes('Nothing to decide.')`),
-    'quiet column without a question');
+  assert.deepEqual(await b.eval(ZONES), { none: 'Nothing needs you', decisions: false, todos: false, count: '' },
+    'one line in place of the two zones');
   const q1 = cliAs('unblocker', ['ask', '1', '--question', 'Review question: <img src=x onerror="window.__pwned=12"> nil → 500, what to do?',
     '--option', '🐛 Bug to fix', '--option', '🤷 Accept the risk', '--option', '🙅 Refuse', '--recommended', '1']).trim();
   const q2 = cliAs('sentinel', ['ask', '--ref', 'https://example.com/pull/5', '--question', 'No task?']).trim();
@@ -553,6 +579,7 @@ async function questionChecks(b, url) {
   assert.deepEqual(q.buttons.map((x) => x.t), ['🐛 Bug to fix (recommended)', '🤷 Accept the risk', '🙅 Refuse', '…']);
   assert.deepEqual(q.buttons.map((x) => x.rec), [true, false, false, false]);
   assert.equal(new Set(q.buttons.slice(0, 3).map((x) => x.c)).size, 3, 'one color per option');
+  assert.deepEqual(await b.eval(ZONES), { none: null, decisions: true, todos: false, count: '❓ 3 questions' });
   assert.ok(!q.calm && q.title === '⚠ (3) Crew Signal Board', JSON.stringify(q));
   assert.equal(await b.eval(`(() => { const a = document.querySelector('.q[data-question="${q2}"] a.q-text');
     return a && a.getAttribute('href') === 'https://example.com/pull/5' && a.target === '_blank'; })()`), true, 'question without a task: link to the PR');
@@ -580,6 +607,7 @@ async function questionChecks(b, url) {
   await b.eval(`document.querySelector('.modal [data-act="question-withdraw"]').click()`);
   await waitFor(b, `!document.querySelector('.q[data-question="${q3}"]') && (${hist}).includes('withdrawn without an answer: To withdraw?')`, 'question withdrawn');
   await waitFor(b, `!!document.querySelector('.zone.calm') && document.title === '⚠ Crew Signal Board'`, 'nothing left to decide');
+  assert.equal((await b.eval(ZONES)).none, 'Nothing needs you');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
   await b.eval(`document.querySelector('.modal .close').click()`);
   await waitFor(b, `!document.querySelector('.modal')`, 'dialog closed');
@@ -824,6 +852,12 @@ async function todoChecks(b, url) {
   await waitFor(b, `location.hash === '#task=${id}' && document.querySelector('.modal')`, 'task title: task opened');
   await b.eval(`document.querySelector('.modal .close').click()`);
 
+  // Text of the line: the dialog of the to-do, not the task.
+  await b.eval(`document.querySelector('[data-todos] [data-todo="${send}"] [data-act="todo-title"]').click()`);
+  await waitFor(b, `document.querySelector('[data-todo-modal="${send}"]') && ${D}.openId === null`, 'text of a to-do: its dialog');
+  await b.eval(`${D}.todoId = null`);
+  await waitFor(b, `!document.querySelector('[data-todo-modal]')`, 'dialog closed');
+
   // Text to send: the stored body as text, in a scrolled box, one Copy button that copies it as is.
   await b.eval(FAKE_CLIPBOARD(false));
   await b.eval(`document.querySelector('[data-todo="${send}"] [data-act="todo-open"]').click()`);
@@ -952,7 +986,7 @@ async function verdictChecks(b, url) {
     .run(id, 'Health 4/5 · sha abcdef0 · Clean', `health:${hid}`);
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
-  await b.eval(`document.getElementById('tab-closed').click()`);
+  await tabTo(b, 'closed');
   const mark = `document.querySelector('tbody tr[data-id="${id}"] .verdict')`;
   await waitFor(b, `${mark} && ${mark}.textContent === '⚠️'`, 'gaps on the row', 15000);
   const p = await b.eval(`({ state: ${mark}.dataset.verdict, stale: ${mark}.dataset.stale || null, title: ${mark}.title,
@@ -986,7 +1020,7 @@ async function verdictChecks(b, url) {
   await b.eval(`document.querySelector('[data-history-filter="decisions"]').click()`);
   db.close();
   await b.eval(`document.querySelector('.modal .close').click()`);
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
 }
 
@@ -1044,6 +1078,7 @@ async function epicChecks(b, url) {
   assert.equal(await b.eval(`!!document.querySelector('tbody tr[data-id="${epic}"]')`), false, 'the epic outside the board');
   assert.equal(await b.eval(`!!document.querySelector('tbody tr[data-id="${open}"]')`), false, 'subtask outside the board');
   const launcher = `document.querySelector('[data-act="run-skipper"][data-epic="${epic}"]')`;
+  await tabTo(b, 'activity');
   await waitFor(b, `${launcher} && ${launcher}.textContent === '🚀' && !${launcher}.disabled`, 'skipper button', 15000);
   await waitFor(b, `[...document.querySelectorAll('.feed-list li')].some((li) => li.dataset.agent === 'skipper-${epic}' && li.querySelector('.feed-ico').textContent === '⛵'
     && li.querySelector('.feed-name').textContent === 'skipper 🚀')`, 'skipper pass in the feed', 15000);
@@ -1060,6 +1095,7 @@ async function epicChecks(b, url) {
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal(calls().length, n, 'an answer launches no skipper');
 
+  await tabTo(b, 'open');
   // Actions of the epic row: launch a skipper and approve the plan without opening the dialog.
   const epicBtn = (act) => `document.querySelector('.epic-row[data-epic="${epic}"] [data-row-acts] [data-act="${act}"]')`;
   assert.deepEqual(await b.eval(`[...document.querySelectorAll('.epic-row[data-epic="${epic}"] [data-row-acts] button')].map((x) => x.dataset.act)`),
@@ -1071,6 +1107,7 @@ async function epicChecks(b, url) {
   assert.equal(JSON.parse(cli(['show', String(epic), '--json'])).state, 'ready');
   const ready = subAdd('dark-mode:retry', ['--state', 'ready']);
   const m = calls().length;
+  await tabTo(b, 'activity');
   await b.eval(`document.querySelector('[data-act="run-admiral"]').click()`);
   await waitFor(b, `[...document.querySelectorAll('.feed-list li')].some((li) => li.dataset.agent === 'admiral' && li.querySelector('.feed-ico').textContent === '⚓'
     && li.textContent.includes('skippers launched: 1, pawns launched: 1'))`, 'admiral round in the feed', 15000);
@@ -1082,17 +1119,19 @@ async function epicChecks(b, url) {
     return li && li.querySelector('.feed-ico').textContent === '🔍'; })()`, 'reviewer icon in the feed', 15000);
 
   cliAs('cli', ['update', String(epic), '--state', 'merged']);
-  await waitFor(b, `!document.querySelector('.epic-row[data-epic="${epic}"]') && !${launcher}`, 'finished epic outside the area', 15000);
+  await waitFor(b, `document.querySelector('.feed') && !${launcher}`, 'no launch button of a finished epic', 15000);
   await waitFor(b, `![...document.querySelectorAll('.feed-list li')].some((li) => li.dataset.agent === 'skipper-${epic}')`,
     'skipper of a closed epic outside the feed', 15000);
-  await b.eval(`document.getElementById('tab-closed').click()`);
+  await tabTo(b, 'open');
+  assert.equal(await b.eval(`!!document.querySelector('.epic-row[data-epic="${epic}"]')`), false, 'finished epic outside the area');
+  await tabTo(b, 'closed');
   await waitFor(b, `document.querySelector('tbody tr').dataset.id === '${epic}' && !document.querySelector('tbody tr[data-id="${done}"]')`, 'finished epic in "Closed", newest first, without its subtask');
   await b.eval(`document.querySelector('tbody tr[data-id="${epic}"]').click()`);
   await waitFor(b, `document.querySelectorAll('.modal [data-col="merged"] [data-card]').length === 1 && document.querySelectorAll('.modal [data-kanban] [data-card]').length === 3`, 'kanban of the finished epic');
   await b.eval(`document.querySelector('.modal [data-col="merged"] [data-card="${done}"]').click()`);
   await waitFor(b, `location.hash === '#task=${done}' && document.querySelector('.modal [data-act="open-epic"]')`, 'finished subtask and link to the epic');
   await b.eval(`document.querySelector('.modal .close').click()`);
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
 }
 
@@ -1123,10 +1162,11 @@ async function signalChecks(b, url) {
   const lonely = cli(['add', '--fingerprint', 'test:no-signal', '--title', 'fix: no signal', '--agent', 'sentinel', '--complexity', 'easy']).trim();
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   await waitFor(b, `document.getElementById('tasks-panel')`, '"Open" tab');
   assert.equal(await b.eval(`!!document.getElementById('signals-panel') || !!document.getElementById('results-panel')`), false,
     'panels of hidden tabs absent from the DOM');
+  await tabTo(b, 'open');
   // "Strongest signals": due only, no open task, no backlog, the strongest first, hostile title as text.
   const zone = `document.querySelector('[data-strongest]')`;
   const zrow = (k) => `[...document.querySelectorAll('[data-strongest] [data-strong]')].find((el) => el.dataset.strong === '${k}')`;
@@ -1161,10 +1201,10 @@ async function signalChecks(b, url) {
     s.dispatchEvent(new Event('change')); })()`);
   const shown = `[...document.querySelectorAll('#signals-panel [data-signal]')].map((el) => el.dataset.signal)`;
   // Opening the tab: the due signals only, the filter reads "due".
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page reloaded');
-  await b.eval(`document.getElementById('tab-signals').click()`);
+  await tabTo(b, 'signals');
   await waitFor(b, `${row('sentry:FF1')} && ${row('sentry:FF1')}.offsetParent !== null && !document.getElementById('tasks-panel')`, 'signal row', 15000);
   assert.equal(await b.eval(`document.querySelector('[data-filter="signal-state"]').value`), 'due');
   const def = await b.eval(shown);
@@ -1290,12 +1330,14 @@ async function signalChecks(b, url) {
   await waitFor(b, `document.querySelector('[data-flash]').textContent === 'Pawn started'`, 'pawn started note');
   assert.ok(JSON.parse(cli(['locks', '--json'])).some((l) => l.key === String(task.id)), 'the pawn holds the lock of the task');
   assert.equal(await b.eval(`!!document.querySelector('.overlay')`), false, 'no dialog');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   await waitFor(b, `document.querySelector('tbody tr[data-id="${task.id}"]')`, 'task in "Open"');
   // Signal with an open task: out of the zone.
+  await tabTo(b, 'open');
   await waitFor(b, `${zone} && !${zrow('sentry:FF1')}`, 'a signal with a ready task leaves the zone');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
   await signalPageChecks(b, url, row);
+  await tabTo(b, 'open');
   await taskSignalChecks(b, url, born, lonely);
 }
 
@@ -1314,7 +1356,7 @@ async function signalIgnoreEpicChecks(b, url) {
   const muted = (k) => JSON.parse(cli(['signal', 'show', k, '--json'])).state === 'muted';
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   const zrow = (k) => `[...document.querySelectorAll('[data-strongest] [data-strong]')].find((el) => el.dataset.strong === '${k}')`;
   const ign = `${zrow('sentry:ig1')}.querySelector('[data-act="mute-signal"]')`;
   await waitFor(b, `${zrow('sentry:ig1')} && ${ign}.textContent === 'Ignore'`, 'Ignore in the zone', 15000);
@@ -1330,7 +1372,7 @@ async function signalIgnoreEpicChecks(b, url) {
   await b.eval(`${ign}.click()`);
   await waitFor(b, `!${zrow('sentry:ig1')}`, 'an ignored signal leaves the zone', 15000);
   assert.equal(muted('sentry:ig1'), true, 'muted by the second click');
-  await b.eval(`document.getElementById('tab-signals').click()`);
+  await tabTo(b, 'signals');
   await b.eval(`(() => { const s = document.querySelector('[data-filter="signal-state"]'); s.value = 'muted'; s.dispatchEvent(new Event('change')); })()`);
   const row = (e) => `document.querySelector('#signals-panel [data-signal="${e}"]')`;
   await waitFor(b, `${row('sentry:ig1')} && ${row('sentry:ig1')}.querySelector('[data-act="unmute-signal"]').textContent === 'Unignore'`, 'Unignore', 15000);
@@ -1351,6 +1393,7 @@ async function signalIgnoreEpicChecks(b, url) {
   const shown = JSON.parse(cli(['signal', 'show', 'sentry:ep1', '--json']));
   assert.ok(shown.linked_task === epic.id && shown.state === 'task', JSON.stringify(shown));
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
+  await tabTo(b, 'open');
   // The checks of the manual epics start without a manual epic.
   cliAs('cli', ['update', String(epic.id), '--state', 'ignored']);
 }
@@ -1367,8 +1410,9 @@ async function signalPageChecks(b, url, row) {
   }
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt && ${D}.signals.signals.length > 120`, 'bulk signals loaded');
+  await tabTo(b, 'open');
   await waitFor(b, `document.querySelectorAll('[data-strongest] [data-strong]').length === 10`, 'zone of 10 rows without open_prs_max');
-  await b.eval(`document.getElementById('tab-signals').click()`);
+  await tabTo(b, 'signals');
   await waitFor(b, `document.getElementById('signals-panel')`, '"Signals" tab');
   const pick = (name, v) => b.eval(`(() => { const s = document.querySelector('[data-filter="${name}"]'); s.value = '${v}';
     s.dispatchEvent(new Event('change')); })()`);
@@ -1392,7 +1436,7 @@ async function signalPageChecks(b, url, row) {
   await waitFor(b, `document.querySelectorAll('#signals-panel [data-signal]').length === 12 && ${page}.offsetParent === null`, 'few rows: no page control');
   await b.eval(`${D}.query = ''`);
   await pick('signal-state', 'due');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
 }
 
 // Tab "Signals (N)" of the modal of a task, next to its history.
@@ -1426,7 +1470,7 @@ async function taskSignalChecks(b, url, born, lonely) {
 // with history, edit and remove by the operator, hostile text inert.
 // Change `schedules`: the "Schedules" tab (rows, words of a cron, last result, switch, "Run now",
 // "Remove" in two clicks, the form and its refusal, text as data), and the planned wakes of the
-// "Events" tab.
+// "Activity & events" tab.
 async function scheduleChecks(b, url) {
   const db = new DatabaseSync(path.join(APP, 'board.db'));
   const list = () => JSON.parse(cliAs('cli', ['schedule', 'list', '--all', '--json']));
@@ -1443,9 +1487,10 @@ async function scheduleChecks(b, url) {
   const local = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T09:00`;
   const seven = Number(cliAs(`skipper-${epic}`, ['schedule', 'add', '--skipper', epic, '--at', local, '--reason', 'measure of the collect']).trim());
   await b.navigate(url);
-  await waitFor(b, `document.getElementById('tab-schedules')`, 'schedules tab');
+  await waitFor(b, `${D}.loadedAt`, 'page loaded');
+  await tabTo(b, 'activity');
   assert.equal(await b.eval(`!!document.getElementById('schedules-panel')`), false, 'panel absent from the DOM');
-  await b.eval(`document.getElementById('tab-schedules').click()`);
+  await tabTo(b, 'schedules');
   const row = (n) => `document.querySelector('#schedules-panel tr[data-schedule="${n}"]')`;
   await waitFor(b, `${row(three)} && ${row(five)} && ${row(seven)}`, 'rows of the schedules');
 
@@ -1514,8 +1559,8 @@ async function scheduleChecks(b, url) {
   const made = list().find((x) => x.cron === '30 7 * * *');
   assert.ok(made && made.author === 'board', JSON.stringify(made));
 
-  // "Skipper that asked to come back": the "Waiting" block of the "Events" tab.
-  await b.eval(`document.getElementById('tab-wakes').click()`);
+  // "Skipper that asked to come back": the "Waiting" block of the "Activity & events" tab.
+  await tabTo(b, 'activity');
   const planned = `document.querySelector('#wakes-panel [data-wakes-waiting] [data-planned="${seven}"]')`;
   await waitFor(b, planned, 'planned wake', 15000);
   const p7 = await b.eval(`(() => { const x = ${planned}; return { agent: x.dataset.agent, hold: x.querySelector('[data-hold]').textContent,
@@ -1528,7 +1573,7 @@ async function scheduleChecks(b, url) {
 
   for (const x of list()) cliAs('cli', ['schedule', 'rm', String(x.id)]);
   cliAs('cli', ['update', epic, '--state', 'ignored']);
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
 }
 
 async function memoryChecks(b, url) {
@@ -1541,11 +1586,13 @@ async function memoryChecks(b, url) {
   cliAs('reviewer', ['memory', 'rm', 'gone']);
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt && ${D}.memory.length === 3`, 'memory loaded');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   await waitFor(b, `document.getElementById('tasks-panel')`, '"Open" tab');
   assert.equal(await b.eval(`!!document.getElementById('memory-panel')`), false, 'memory panel absent from the DOM');
+  await tabTo(b, 'activity');
+  assert.equal(await b.eval(`!!document.getElementById('memory-panel')`), false, 'memory panel absent from another tab');
   assert.equal(await b.eval(`document.getElementById('tab-memory').textContent`), 'Memory (3)', 'tab count');
-  await b.eval(`document.getElementById('tab-memory').click()`);
+  await tabTo(b, 'memory');
   const mrow = (k) => `document.querySelector('#memory-panel [data-memory="${k}"]')`;
   await waitFor(b, `${mrow('lookout/note-issues')} && !document.getElementById('tasks-panel') && !document.getElementById('signals-panel')`, 'memory rows');
   const keys = await b.eval(`[...document.querySelectorAll('#memory-panel [data-memory]')].map((r) => r.dataset.memory)`);
@@ -1589,12 +1636,12 @@ async function memoryChecks(b, url) {
   await b.eval(`${mrow('lookout/old-rule')}.querySelector('[data-act="memory-remove"]').click()`);
   await waitFor(b, `!${mrow('lookout/old-rule')} && document.getElementById('tab-memory').textContent === 'Memory (2)'`, 'entry removed', 15000);
   assert.ok(cli(['memory', 'history', 'old-rule', '--agent', 'lookout']).includes('(removed)'));
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
 }
 
 // A third-party site (other origin) tries to read the board and launch an agent.
-// Change `queued-wakes-tab`: 👊 and 👅 queue a wake; the "Events" tab shows the queue and the past
+// Change `queued-wakes-tab`: 👊 and 👅 queue a wake; the "Activity & events" tab shows the queue and the past
 // ticks, without a time of the future.
 async function wakesChecks(b, url) {
   const db = new DatabaseSync(path.join(APP, 'board.db'));
@@ -1605,7 +1652,7 @@ async function wakesChecks(b, url) {
   const t40 = mk('wakes:40', 'fix: export of task 40', 'https://github.com/acme/app/pull/8840');
   const hostile = mk('wakes:hostile', '<img src=x onerror="window.__pwned=40">', 'https://github.com/acme/app/pull/8841');
   const pending = () => JSON.parse(cli(['wakes', '--json'])).length;
-  const tabText = `document.getElementById('tab-wakes').textContent`;
+  const tabText = `document.getElementById('tab-activity').textContent`;
   const btn = (act) => `document.querySelector('tbody tr[data-id="${t40}"] [data-row-acts] [data-act="${act}"]')`;
   await b.navigate(url);
   await waitFor(b, `${btn('unblock')}`, 'task 40 in review');
@@ -1614,9 +1661,13 @@ async function wakesChecks(b, url) {
     if (String(a[0]).includes('api/wakes')) window.__wakeReads++; return f(...a); }; })()`);
   await b.eval(`${D}.load(true)`);
   assert.equal(await b.eval(`!!document.getElementById('wakes-panel')`), false, 'panel absent from the DOM');
+  await tabTo(b, 'results');
+  await b.eval(`${D}.load(true)`);
+  assert.equal(await b.eval(`!!document.getElementById('wakes-panel')`), false, 'panel absent from "Results"');
   assert.equal(await b.eval(`window.__wakeReads`), 0, 'no read of /api/wakes');
   const n = pending();
-  assert.equal(await b.eval(tabText), `Events (${n})`, 'tab count');
+  assert.equal(await b.eval(tabText), `Activity & events (${n})`, 'tab count');
+  await tabTo(b, 'open');
 
   // "Timer stopped", "Request waiting": no tick ran in this root.
   await b.eval(`${btn('unblock')}.click()`);
@@ -1626,11 +1677,12 @@ async function wakesChecks(b, url) {
   assert.equal(await b.eval(`${btn('review')}.disabled || ${btn('review')}.dataset.queued !== undefined`), false, '👅 stays active');
   const tip = await b.eval(`${btn('unblock')}.parentElement.title + ' ' + ${btn('unblock')}.textContent`);
   assert.ok(tip.includes('Queued') && !/\d\d:\d\d/.test(tip), tip);
-  await waitFor(b, `${tabText} === 'Events (${n + 1})'`, 'count + 1');
+  await tabTo(b, 'activity');
+  await waitFor(b, `${tabText} === 'Activity & events (${n + 1})'`, 'count + 1');
   assert.equal(calls().filter((x) => x.agent === 'unblocker-watch').length, 0, 'no session at the click');
 
   // The tab: the "Waiting" block, the warning of the stopped timer.
-  await b.eval(`document.getElementById('tab-wakes').click()`);
+  await tabTo(b, 'activity');
   await waitFor(b, `document.querySelector('#wakes-panel [data-wakes-waiting]') && ${D}.wakesData`, 'tab open');
   assert.ok(await b.eval(`window.__wakeReads > 0`), 'read at the opening');
   const row = (sel) => `document.querySelector('#wakes-panel [data-wakes-waiting] ${sel}')`;
@@ -1697,8 +1749,8 @@ async function wakesChecks(b, url) {
 
   // "Cancel from the tab".
   await b.eval(`${row(asked)}.querySelector('[data-wake-cancel]').click()`);
-  await waitFor(b, `!${row(asked)} && ${tabText} === 'Events (${n + 2})'`, 'request cancelled', 15000);
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await waitFor(b, `!${row(asked)} && ${tabText} === 'Activity & events (${n + 2})'`, 'request cancelled', 15000);
+  await tabTo(b, 'open');
   await waitFor(b, `${btn('unblock')} && !${btn('unblock')}.disabled && ${btn('unblock')}.dataset.queued === undefined`, '👊 active again');
 
   // "Request delivered": the tick delivers it; the next refresh frees the button.
@@ -1716,7 +1768,7 @@ async function wakesChecks(b, url) {
   ins.run('skipper-12', 'state', null, at(10, 1), 'dropped', null, null, at(10, 2), 'its epic is closed, paused or gone');
   ins.run('captain', 'pr-pushed', t40, at(10, 5), 'delivered', 'sess0002-beef', at(10, 6), at(10, 6), '');
   db.prepare(`INSERT INTO passes (agent, at, summary, session, outcome) VALUES ('captain-watch', ?, 'Ranked.', 'sess0001-cafe', 'work')`).run(at(10, 2));
-  await b.eval(`document.getElementById('tab-wakes').click()`);
+  await tabTo(b, 'activity');
   const bulk = (t) => `document.querySelector('#wakes-panel [data-bulk="${t}"]')`;
   await waitFor(b, `${bulk(at(10, 2))} && ${bulk(at(10, 6))}`, 'past bulks', 15000);
   const order = await b.eval(`[...document.querySelectorAll('#wakes-panel [data-wakes-waiting], #wakes-panel [data-bulk]')].map((x) => x.dataset.bulk || 'waiting')`);
@@ -1748,7 +1800,7 @@ async function wakesChecks(b, url) {
     await waitFor(b, `${btn('unblock')}.dataset.queued !== undefined`, '👊 queued for the night');
     const night = await b.eval(`${btn('unblock')}.parentElement.title + ' ' + ${btn('unblock')}.textContent`);
     assert.ok(!/\d\d:\d\d/.test(night), night);
-    await b.eval(`document.getElementById('tab-wakes').click()`);
+    await tabTo(b, 'activity');
     await waitFor(b, `document.querySelector('[data-next-tick]') && ${row(asked)}`, 'evening tab', 15000);
     assert.ok((await b.eval(`document.querySelector('[data-next-tick]').textContent`)).includes('outside the active hours: the wakes wait'));
     assert.equal(await b.eval(`${row(asked)}.querySelector('[data-hold]').dataset.hold + ':' + ${row(asked)}.querySelector('[data-hold]').textContent`),
@@ -1761,8 +1813,8 @@ async function wakesChecks(b, url) {
   db.close();
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'back to the first server');
-  await b.eval(`document.getElementById('tab-open').click()`);
-  await waitFor(b, `${D}.tab === 'open'`, 'tab "Open"');
+  await tabTo(b, 'open');
+  await waitFor(b, `${D}.view === 'tasks' && ${D}.taskTab === 'open'`, 'tab "Open"');
   cli(['update', String(t40), '--state', 'merged']);
   cli(['update', String(hostile), '--state', 'merged']);
 }
@@ -1842,16 +1894,21 @@ async function pauseChecks(b, url) {
   await waitFor(b, `${stateOf(withPr)} === 'paused' && !document.querySelector('tbody tr[data-id="${withPr}"]')`, 'paused task outside "Open"');
   assert.equal(await b.eval(`!!document.querySelector('.overlay')`), false, 'the row button does not open the dialog');
   assert.equal(await b.eval(metric), rejectedBefore, 'a pause is not a rejection');
-  await b.eval(`document.getElementById('tab-closed').click()`);
+  await tabTo(b, 'closed');
   await waitFor(b, `${rowBtn(rejected, 'paused')} && !${rowBtn(withPr, 'paused')}`, 'rejected task in "Closed"');
   await b.eval(`${rowBtn(rejected, 'paused')}.click()`);
   await waitFor(b, `${stateOf(rejected)} === 'paused' && !document.querySelector('tbody tr[data-id="${rejected}"]')`, 'rejected task paused');
   const epicBtn = (act) => `document.querySelector('.epic-row[data-epic="${epic}"] [data-row-acts] [data-act="${act}"]')`;
   const launcher = `document.querySelector('[data-act="run-skipper"][data-epic="${epic}"]')`;
-  await waitFor(b, `${epicBtn('paused')} && ${launcher}`, 'epic in the "Epics" area and the "Launch" line');
+  await waitFor(b, `${epicBtn('paused')}`, 'epic in the "Epics" area');
+  await tabTo(b, 'activity');
+  await waitFor(b, launcher, 'epic on the "Launch" line');
+  await tabTo(b, 'open');
   await b.eval(`${epicBtn('paused')}.click()`);
-  await waitFor(b, `${stateOf(epic)} === 'paused' && !document.querySelector('.epic-row[data-epic="${epic}"]') && !${launcher}`, 'paused epic outside the area and "Launch"');
-  await b.eval(`document.getElementById('tab-paused').click()`);
+  await waitFor(b, `${stateOf(epic)} === 'paused' && !document.querySelector('.epic-row[data-epic="${epic}"]')`, 'paused epic outside the area');
+  await tabTo(b, 'activity');
+  assert.equal(await b.eval(`!!document.querySelector('.feed') && !${launcher}`), true, 'paused epic outside "Launch"');
+  await tabTo(b, 'paused');
   await waitFor(b, `document.getElementById('tab-paused').textContent === 'Paused (3)'
     && [${withPr}, ${rejected}, ${epic}].every((id) => document.querySelector('tbody tr[data-id="' + id + '"] [data-paused]'))`, '"Paused" tab with the pause date');
   assert.equal(await b.eval(`document.querySelector('thead .c-at').textContent`), 'Paused since');
@@ -1867,7 +1924,7 @@ async function pauseChecks(b, url) {
   await waitFor(b, `${stateOf(rejected)} === 'proposed'`, 'rejected task resumed as proposed');
   await b.eval(`${rowBtn(epic, 'resume')}.click()`);
   await waitFor(b, `${stateOf(epic)} === 'ready' && document.getElementById('tab-paused').textContent === 'Paused (0)'`, 'epic resumed with an approved plan');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   await waitFor(b, `document.querySelector('.epic-row[data-epic="${epic}"]') && document.querySelector('tbody tr[data-id="${withPr}"]')`, 'back in "Open" and the "Epics" area');
   assert.equal(await b.eval(metric), rejectedBefore, 'metric unchanged');
   cliAs('cli', ['update', String(epic), '--state', 'merged']);
@@ -1920,7 +1977,9 @@ async function manualEpicChecks(b, url) {
 
   // One pass asked from the page: the skipper button of the manual row and of "Launch".
   const launcher = `document.querySelector('[data-act="run-skipper"][data-epic="${epic}"]')`;
+  await tabTo(b, 'activity');
   await waitFor(b, `${launcher} && !${launcher}.disabled`, 'skipper of a manual epic in "Launch"', 15000);
+  await tabTo(b, 'open');
   const rowSkipper = `document.querySelector('.epic-row[data-epic="${epic}"] [data-row-acts] [data-act="run-skipper"]')`;
   assert.equal(await b.eval(`${rowSkipper}.disabled`), false);
   await b.eval(`${rowSkipper}.click()`);
@@ -1944,12 +2003,12 @@ async function manualEpicChecks(b, url) {
   const pause = `document.querySelector('.epic-row[data-epic="${epic}"] [data-row-acts] [data-act="paused"]')`;
   await b.eval(`${pause}.click()`);
   await waitFor(b, `!(${row('manual')}) && !${shown('manual')}`, 'paused manual epic outside the area', 15000);
-  await b.eval(`document.getElementById('tab-paused').click()`);
+  await tabTo(b, 'paused');
   await waitFor(b, `document.querySelector('tbody tr[data-id="${epic}"] [data-paused]')`, 'manual epic in "Paused"');
   await b.eval(`document.querySelector('tbody tr[data-id="${epic}"] [data-row-acts] [data-act="resume"]').click()`);
   await waitFor(b, `${row('manual')}`, 'resumed, still manual', 15000);
   assert.equal(JSON.parse(cli(['show', id, '--json'])).skipper_mode, 'manual');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
 
   // Back to automatic, then a closed epic carries no mode button.
   await b.eval(`${btn}.click()`);
@@ -2090,7 +2149,7 @@ async function pausedHidingChecks(b, url) {
   cliAs('cli', ['resume', epic]);
   cliAs('cli', ['resume', s2]);
   cliAs('cli', ['resume', task]);
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   await waitFor(b, `${q(qTask)} && ${q(qS1)} && ${q(qS2)} && ${td(tdTask)} && ${td(tdEpic)}`, 'back after the resume', 15000);
   await waitFor(b, `document.querySelector('.epic-row[data-epic="${epic}"]')`, 'epic row back', 15000);
   now = await shown();
@@ -2107,7 +2166,7 @@ async function pausedHidingChecks(b, url) {
     acts: [...${mTodo(tdHostile)}.querySelectorAll('button')].map((x) => x.dataset.act),
     order: !!(document.querySelector('.modal .decisions-task [data-question="${qTask}"]').compareDocumentPosition(${mTodo(tdTask)}) & Node.DOCUMENT_POSITION_FOLLOWING),
     noLink: !document.querySelector('.modal [data-act="open-epic"]') })`);
-  assert.deepEqual(mt, { title: 'Say <img src=x onerror="window.__pwned=70">', imgs: 0, acts: ['todo-open', 'todo-done'], order: true, noLink: true });
+  assert.deepEqual(mt, { title: 'Say <img src=x onerror="window.__pwned=70">', imgs: 0, acts: ['todo-title', 'todo-open', 'todo-done'], order: true, noLink: true });
   await b.eval(`${mTodo(tdHostile)}.querySelector('[data-act="todo-open"]').click()`);
   await waitFor(b, `document.querySelector('[data-todo-modal="${tdHostile}"]')`, 'to-do dialog from the task dialog');
   await b.eval(`document.querySelector('[data-todo-modal="${tdHostile}"] .close').click()`);
@@ -2140,7 +2199,8 @@ async function pausedHidingChecks(b, url) {
 async function operatorTaskChecks(b, url) {
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
-  await b.eval(`(document.getElementById('tab-open').click(), ${D}.selected = '', ${D}.query = '')`);
+  await tabTo(b, 'open');
+  await b.eval(`(${D}.selected = '', ${D}.query = '')`);
   const before = calls().length;
   const form = `document.querySelector('[data-form="task"]')`;
   const send = `document.querySelector('[data-act="create-task"]')`;
@@ -2257,11 +2317,11 @@ async function kanbanChecks(b, url) {
   await waitFor(b, `${D}.loadedAt && document.querySelector('.epic-row[data-epic="${epic}"]')`, 'kanban epic');
   const tabsText = `[...document.querySelectorAll('[role=tab]')].map((t) => t.textContent).join('|')`;
   for (const tab of ['open', 'closed', 'paused']) {
-    await b.eval(`document.getElementById('tab-${tab}').click()`);
-    await waitFor(b, `${D}.tab === '${tab}'`, 'tab ' + tab);
+    await tabTo(b, tab);
+    await waitFor(b, `${D}.taskTab === '${tab}'`, 'tab ' + tab);
     assert.equal(await b.eval(`!!document.querySelector('tbody tr[data-id="${p}"], tbody tr[data-id="${pr}"]')`), false, `subtasks outside "${tab}"`);
   }
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   assert.equal(await b.eval(`${D}.tabTasks('open').some((t) => t.parent_id === ${epic})`), false, '"Open" count without the subtasks');
   assert.equal(await b.eval(`document.querySelector('.epic-row[data-epic="${epic}"] .pill.warn').textContent`), '1 question', 'subtask question counted on the epic');
 
@@ -2369,6 +2429,7 @@ async function activityChecks(b, url) {
 
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
+  await tabTo(b, 'activity');
   const pick = (v) => b.eval(`(() => { const s = document.querySelector('[data-filter="agent"]'); s.value = '${v}';
     s.dispatchEvent(new Event('change')); })()`);
   const row = (agent) => `document.querySelector('.feed-list li[data-agent="${agent}"]')`;
@@ -2433,7 +2494,7 @@ async function activityChecks(b, url) {
   // "Results" tab: week cards, agents of two weeks, list of the passes.
   assert.equal(await b.eval(`!!document.querySelector('.metrics, [data-week]')`), false, 'no week strip outside the tab');
   await pick('usage');
-  await b.eval(`document.getElementById('tab-results').click()`);
+  await tabTo(b, 'results');
   await waitFor(b, `document.querySelector('[data-week="merged"]') && document.querySelector('[data-week-agent="usage"]')`, 'activity blocks of the tab');
   assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-week]')].map((m) => m.textContent.replace(/\\s+/g, ' ').trim())`),
     ['Merged 1 2 last week', 'Rejected 0 0 last week', 'Stalled 0 0 last week']);
@@ -2488,7 +2549,7 @@ async function activityChecks(b, url) {
   assert.ok(closed.includes('Unit stopped (oom-kill) before the end, no pass published.') && !closed.includes('in progress'), closed);
   assert.equal(await b.eval(`${killed}.querySelectorAll('img, script').length`), 0);
   await b.screenshot(path.join(OUT, 'results-activity.png'));
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
   cliAs('cli', ['update', String(epic), '--state', 'merged']);
 }
 
@@ -2503,6 +2564,7 @@ async function collectChecks(b, url) {
   fs.writeFileSync(path.join(dir, 'crash.json'), JSON.stringify({ argv: ['./crash.sh'], author: 'owl' }));
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
+  await tabTo(b, 'activity');
   assert.equal(await b.eval(`document.querySelectorAll('[data-collect]').length`), 0, 'no row without a collect');
   cli(['collect', 'clean']);
   assert.throws(() => cli(['collect', 'crash']), 'collect failed: code 2');
@@ -2513,20 +2575,21 @@ async function collectChecks(b, url) {
   assert.deepEqual(rows.map((r) => r.source), ['crash'], 'a collect that succeeds has no row in the feed');
   assert.ok(rows[0].failed && rows[0].text.includes('exit code 5: <img src=x onerror="window.__pwned=40">'), rows[0].text);
   assert.equal(rows[0].active, 0, 'error shown as text');
-  await b.eval(`document.getElementById('tab-results').click()`);
+  await tabTo(b, 'results');
   await waitFor(b, `document.querySelectorAll('[data-collect-result]').length === 2`, 'one row per source in "Results"');
   const all = await b.eval(`[...document.querySelectorAll('[data-collect-result]')].map((li) => ({ source: li.dataset.collectResult,
     text: li.textContent.replace(/\\s+/g, ' '), active: li.querySelectorAll('img, script').length }))`);
   assert.deepEqual(all.map((r) => r.source), ['clean', 'crash']);
   assert.ok(all[0].text.includes('2 seen · 1 new · 0 due · 1 refused'), all[0].text);
   assert.ok(all[1].text.includes('<img src=x onerror="window.__pwned=40">') && all[1].active === 0, all[1].text);
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'activity');
   await waitFor(b, `[...document.querySelectorAll('.feed-list li')].some((li) => li.dataset.agent === 'collector'
     && li.querySelector('.feed-ico').textContent === '📥' && li.querySelector('.feed-name').textContent === 'collector')`, 'collector pass in the feed');
   await waitFor(b, `document.querySelector('.outage[data-outage="collect:crash"]')`, 'collect outage');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
   await b.screenshot(path.join(OUT, 'collects.png'));
   cli(['outage', 'resolve', 'collect:crash']);
+  await tabTo(b, 'open');
 }
 
 // Results: `csb outcome` on two tasks merged 20 days ago (signal seen again 10 days ago,
@@ -2548,7 +2611,7 @@ async function resultsChecks(b, url) {
   cli(['outcome']);
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
-  await b.eval(`document.getElementById('tab-results').click()`);
+  await tabTo(b, 'results');
   await waitFor(b, `${D}.tab === 'results' && document.querySelector('[data-result="owl"]')`, 'row of the added resident');
   // x-show applies the tab change after the render: wait for the state, not for a delay.
   await waitFor(b, `!document.getElementById('tasks-panel') && !document.getElementById('signals-panel')
@@ -2558,12 +2621,13 @@ async function resultsChecks(b, url) {
   assert.deepEqual(cells, { proposed: '3', accepted: '2 (67%)', merged: '2', median: '0 d', confirmed: '1', persistent: '1',
     no_proof: '0', pending: '0', refused: '1 (33%) Too big 1' }, JSON.stringify(cells));
   assert.equal(await b.eval(`document.querySelector('[data-result="owl"] .c-ico').textContent`), '🦉');
+  await b.screenshot(path.join(OUT, 'results.png'));
+  await tabTo(b, 'activity');
   await waitFor(b, `[...document.querySelectorAll('.feed-list li')].some((li) => li.dataset.agent === 'auditor'
     && li.querySelector('.feed-ico').textContent === '🔬' && li.querySelector('.feed-name').textContent === 'auditor')`, 'auditor pass in the feed');
-  await b.screenshot(path.join(OUT, 'results.png'));
   // A persistent outcome asks nothing: the signal goes back to the due list.
   assert.deepEqual(JSON.parse(cli(['questions', '--by', 'auditor', '--json'])), [], 'no question of the auditor');
-  await b.eval(`document.getElementById('tab-open').click()`);
+  await tabTo(b, 'open');
 }
 
 // History of the modal: one line per event, the most recent first, unfolded by a click and kept at
@@ -2654,6 +2718,7 @@ async function slotChecks(b, url) {
     assert.equal(h.text, `⛔ ${used} / 15 PR slots`, JSON.stringify(h));
     assert.equal(h.full, 'full');
     assert.match(h.title, /no free slot/);
+    await tabTo(b, 'open');
     // "Fifteen slots": the zone of the strongest signals takes 15 rows, the strongest first.
     await waitFor(b, `document.querySelectorAll('[data-strongest] [data-strong]').length === 15`, 'zone of 15 rows');
     const z = await b.eval(`[...document.querySelectorAll('[data-strongest] [data-strong] [data-strength]')].map((el) => Number(el.textContent))`);
@@ -2813,6 +2878,182 @@ async function editDiffChecks(b, url) {
   await b.eval(`document.querySelector('.modal .close').click()`);
 }
 
+// Change `three-view-page`, "Three views" and "Zones in every view": default view, keyboard, reload,
+// `csb-tab` of an older page, one view in the DOM, questions and to-dos above any view.
+async function viewChecks(b, url) {
+  const store = (o) => b.eval(`(() => { sessionStorage.clear(); for (const [k, v] of Object.entries(${JSON.stringify(o)})) sessionStorage.setItem(k, v); })()`);
+  const key = (k) => b.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true }))`);
+  const active = (view) => `${D}.loadedAt && document.activeElement.id === 'view-${view}' && document.getElementById('view-${view}').getAttribute('aria-selected') === 'true'`;
+  const built = `['tasks-view', 'tasks-panel', 'agents-view', 'activity-panel', 'wakes-panel', 'signals-panel', 'results-panel', 'memory-panel', 'schedules-panel'].filter((x) => document.getElementById(x))`;
+  const epic = autoEpic('Epic of the views', '🔀');
+  const task = cli(['add', '--fingerprint', 'view:task', '--title', 'fix: views', '--agent', 'sentinel', '--complexity', 'easy']).trim();
+
+  // "First load": the view "Tasks", the epics above the table, no row of the feed.
+  await store({});
+  await b.navigate(url);
+  await waitFor(b, `${D}.loadedAt && document.querySelector('.epic-row[data-epic="${epic}"]') && document.querySelector('tbody tr[data-id="${task}"]')`, 'first load');
+  assert.deepEqual(await b.eval(built), ['tasks-view', 'tasks-panel'], 'only the view "Tasks" is built');
+  assert.equal(await b.eval(`!!(document.querySelector('.epics').compareDocumentPosition(document.getElementById('tasks-panel')) & Node.DOCUMENT_POSITION_FOLLOWING)`), true, 'epics above the table');
+  assert.equal(await b.eval(`!!document.querySelector('.feed, .feed-list') || !document.querySelector('header [data-act="crew"]')`), false, 'the crew line stands for the feed');
+
+  // An epic created while its skipper does not start: the error shows in its modal, without the feed.
+  await b.eval(`(() => { const d = ${D}; window.__post = d.post; d.post = () => Promise.resolve({ id: ${epic}, skipper_error: 'no harness' }); d.newEpic(); d.createEpic(); })()`);
+  await waitFor(b, `document.querySelector('.modal') && [...document.querySelectorAll('.modal .act-error')].some((x) => x.offsetParent && x.textContent === 'Epic created, skipper not launched: no harness')`, 'skipper error in the modal of the epic');
+  await b.eval(`(() => { const d = ${D}; d.post = window.__post; d.actionError = ''; d.close(); })()`);
+  assert.equal(await b.eval(`document.getElementById('view-agents').getAttribute('aria-controls')`), 'agents-view');
+
+  // "Keyboard": arrows in a loop, Home, End.
+  await b.eval(`document.getElementById('view-tasks').focus()`);
+  await key('ArrowRight');
+  await waitFor(b, active('agents'), 'right arrow: "Agents"');
+  await waitFor(b, `document.getElementById('activity-panel')`, '"Activity" by default');
+  assert.deepEqual(await b.eval(built), ['agents-view', 'activity-panel', 'wakes-panel'], 'only the view "Agents" and its active tab are built');
+  assert.equal(await b.eval(`!!(document.querySelector('#activity-panel .feed').compareDocumentPosition(document.getElementById('wakes-panel')) & Node.DOCUMENT_POSITION_FOLLOWING)`), true, 'the feed, then the events');
+  await waitFor(b, `${D}.wakesData`, 'events read at the opening of the view');
+  await key('ArrowRight');
+  await waitFor(b, active('tasks'), 'back to the first view');
+  await key('End');
+  await waitFor(b, active('agents'), 'End');
+  await key('Home');
+  await waitFor(b, active('tasks'), 'Home');
+
+  // "Reload": the view and its tab stay. "Link to a task": the modal above the active view.
+  await tabTo(b, 'memory');
+  await b.navigate(url);
+  await waitFor(b, `${D}.loadedAt && document.getElementById('memory-panel')`, 'view and tab kept on reload');
+  assert.deepEqual(await b.eval(built), ['agents-view', 'memory-panel']);
+  await b.navigate(url + '#task=' + task);
+  await waitFor(b, `document.querySelector('.modal') && document.getElementById('memory-panel')`, 'modal above the active view');
+  await b.eval(`document.querySelector('.modal .close').click()`);
+
+  // The `csb-tab` of an older page.
+  for (const [old, want] of [['open', 'tasks/open'], ['closed', 'tasks/closed'], ['paused', 'tasks/paused'], ['results', 'agents/results'], ['wakes', 'agents/activity'], ['nonsense', 'tasks/open']]) {
+    await store({ 'csb-tab': old });
+    await b.navigate(url);
+    await waitFor(b, `${D}.loadedAt`, 'page loaded');
+    assert.equal(await b.eval(`${D}.view + '/' + (${D}.view === 'tasks' ? ${D}.taskTab : ${D}.tab)`), want, `old csb-tab "${old}"`);
+  }
+
+  // "Question while "Agents" is active": the count of the header, the zones in "Tasks" only. Then "Scrolled page" with a to-do in addition.
+  for (const q of JSON.parse(cli(['questions', '--json'])).filter((x) => x.state === 'open')) cli(['unask', String(q.id)]);
+  await tabTo(b, 'signals');
+  const before = await b.eval(`${D}.todos.length`);
+  const q = cliAs('sentinel', ['ask', task, '--question', 'Seen from the agents?', '--option', 'Yes']).trim();
+  const card = `document.querySelector('.zone .decisions .q[data-question="${q}"]')`;
+  await waitFor(b, `document.querySelector('header [data-count-questions]').offsetParent !== null`, 'question counted in the view "Agents"', 15000);
+  const hidden = await b.eval(ZONES);
+  assert.deepEqual([await b.eval(`${D}.view`), hidden.none, hidden.decisions, hidden.todos], ['agents', null, false, false], 'no zone in the view "Agents"');
+  await tabTo(b, 'open');
+  await waitFor(b, `${card} && ${card}.offsetParent !== null`, 'question in the view "Tasks"');
+  assert.equal(await b.eval(`!!(${card}.compareDocumentPosition(document.getElementById('tasks-view')) & Node.DOCUMENT_POSITION_FOLLOWING)`), true, 'above the epics');
+  const todo = cliAs('captain', ['todo', 'add', task, '--kind', 'send', '--title', 'Tell them', '--body', 'Hi']).trim();
+  const count = `document.querySelector('header [data-count-todos]')`;
+  const counts = `❓ 1 question | ☑️ ${before + 1} ${before ? 'actions' : 'action'} to do`;
+  await waitFor(b, `${ZONES}.count === '${counts}'`, 'counts of the header', 15000);
+  await b.viewport(1400, 500);
+  await b.eval(`window.scrollTo(0, document.documentElement.scrollHeight)`);
+  const far = await b.eval(`(() => { const r = ${count}.getBoundingClientRect(); return { y: scrollY, top: r.top, bottom: r.bottom, zone: ${card}.getBoundingClientRect().bottom }; })()`);
+  assert.ok(far.y > 200 && far.top >= 0 && far.bottom <= 500 && far.zone < 0, 'count visible on a scrolled page: ' + JSON.stringify(far));
+  await b.eval(`window.scrollTo(0, 0)`);
+  await waitFor(b, `(() => { const r = ${card}.getBoundingClientRect(); return r.top >= document.querySelector('.top').getBoundingClientRect().bottom && r.top < innerHeight; })()`, 'zones under the header at the top of the page');
+  await b.viewport(1400, 900);
+  await b.eval(`${card}.querySelector('[data-option="1"]').click()`);
+  await waitFor(b, `!${card}`, 'answered question', 15000);
+  cliAs('cli', ['todo', 'done', todo]);
+  cliAs('cli', ['update', epic, '--state', 'ignored']);
+  cli(['update', task, '--state', 'ignored']);
+  await tabTo(b, 'open');
+}
+
+// Spec `crew-state`, "Crew line": the five states in words, the reason, the last work, the click.
+async function crewChecks(b, url) {
+  const db = new DatabaseSync(path.join(APP, 'board.db'));
+  const iso = (ms) => new Date(Date.now() - ms).toISOString().slice(0, 19) + 'Z';
+  const tick = (min) => { fs.mkdirSync(path.join(APP, 'runs'), { recursive: true }); fs.writeFileSync(path.join(APP, 'runs', 'tick.lock'), iso(min * 60e3) + '\n'); };
+  const line = `document.querySelector('header [data-act="crew"]')`;
+  const read = () => b.eval(`(() => { const l = ${line}; const t = (k) => { const x = l.querySelector(k); return x.offsetParent !== null ? x.textContent : ''; };
+    return { state: l.dataset.crew, mark: t('.crew-mark'), label: t('[data-crew-label]'), text: t('[data-crew-text]'), last: t('[data-crew-last]'),
+      h: l.getBoundingClientRect().height, imgs: l.querySelectorAll('img').length }; })()`);
+  const seen = [];
+  const reach = async (state, text) => {
+    await waitFor(b, `${line} && ${line}.dataset.crew === '${state}'`, `crew ${state}`, 15000);
+    if (text) await waitFor(b, `${line}.textContent.includes('${text}')`, `crew ${state}: ${text}`, 15000);
+    const l = await read();
+    seen.push(l);
+    await b.screenshot(path.join(OUT, `crew-${state}.png`));
+    return l;
+  };
+  // Earlier checks leave locks, wakes and passes.
+  db.exec("DELETE FROM locks; DELETE FROM wakes; DELETE FROM passes WHERE outcome = 'work'");
+  db.prepare("INSERT INTO passes (agent, at, summary, outcome) VALUES ('sentinel-watch', ?, 'Two signals noted', 'work')").run(iso(38 * 60e3));
+  tick(1);
+  await b.navigate(url);
+  await tabTo(b, 'open');
+  const idle = await reach('idle');
+  assert.deepEqual([idle.label, idle.text, idle.last], ['Idle', '', 'last work 38 min ago'], '"Idle crew"');
+
+  // "Timer that stops": nothing writes on the board.
+  tick(10);
+  const asleep = await reach('asleep');
+  assert.ok(asleep.label === 'Asleep' && asleep.text.includes('csb-tick.timer'), '"Stopped crew": ' + JSON.stringify(asleep));
+  tick(0);
+
+  const task = cli(['add', '--fingerprint', 'crew:task', '--title', 'fix: crew', '--agent', 'sentinel', '--complexity', 'easy']).trim();
+  cliAs('captain', ['lock', 'pass:captain-watch', '--note', 'pass']);
+  cliAs('captain', ['lock', task, '--note', 'pawn']);
+  const awake = await reach('awake', 'pawn #' + task);
+  // Two locks of the same second come by key: the order is not checked.
+  assert.deepEqual([awake.label, ...awake.text.split(', ').sort()], ['Awake', `pawn #${task}`, '👑 captain']);
+  cliAs('captain', ['unlock', 'pass:captain-watch']);
+  cliAs('captain', ['unlock', task]);
+
+  // Held: every pending wake waits (interval), then the login outage, which comes first.
+  db.prepare("INSERT INTO passes (agent, at, summary, outcome) VALUES ('captain-watch', ?, '', 'quiet')").run(iso(0));
+  db.prepare("INSERT INTO wakes (agent, kind, at) VALUES ('captain', 'pr-merged', ?)").run(iso(0));
+  tick(0);
+  assert.equal((await reach('held', 'every pending event waits')).text, 'every pending event waits: interval');
+  cli(['outage', 'report', 'login', '--problem', 'logged out', '--action', 'log in']);
+  const held = await reach('held', 'login outage');
+  assert.deepEqual([held.label, held.text], ['Held', 'login outage: no session starts']);
+  cli(['outage', 'resolve', 'login']);
+  db.exec('DELETE FROM wakes');
+
+  // "Click": the view "Agents" on "Activity".
+  await tabTo(b, 'memory');
+  await tabTo(b, 'open');
+  await b.eval(`${line}.click()`);
+  await waitFor(b, `${D}.view === 'agents' && document.querySelector('#activity-panel .feed') && !document.getElementById('tasks-view')`, 'click: the feed');
+  assert.ok(await b.eval(`${line}.offsetParent !== null`), 'the line in the view "Agents" too');
+  await tabTo(b, 'open');
+
+  // Off hours and full slots: servers with another config.
+  const cfgPath = path.join(APP, 'config.json');
+  const cfg = fs.readFileSync(cfgPath, 'utf8');
+  const other = async (extra, check) => {
+    fs.writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(cfg), ...extra }));
+    const second = await startServer();
+    try { tick(0); await b.navigate(second.url); await check(); } finally { second.srv.kill(); fs.writeFileSync(cfgPath, cfg); }
+  };
+  await other({ wake: { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].filter((d, i) => i !== new Date().getDay()) } }, async () => {
+    const off = await reach('off');
+    assert.deepEqual([off.label, off.text], ['Off hours', 'outside the active hours']);
+  });
+  cliAs('cli', ['update', task, '--state', 'ready']);
+  db.exec('DELETE FROM locks');
+  db.prepare(`INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments, reviews, threads, thread_comments, seen_at)
+    VALUES ('https://github.com/acme/app/pull/899', 'acme/app', 'b', 's', 'open', 0, 'none', 0, 0, 0, 0, 0, 'x')`).run();
+  await other({ open_prs_max: 1 }, async () => {
+    assert.match((await reach('held', 'no free PR slot')).text, /^no free PR slot \(\d+ \/ 1\)$/);
+  });
+  db.prepare("DELETE FROM prs WHERE pr_key LIKE '%/899'").run();
+  cliAs('cli', ['update', task, '--state', 'ignored']);
+  db.close();
+
+  // No state relies on color alone: five marks and five visible words, one line each.
+  for (const k of ['mark', 'label']) assert.equal(new Set(seen.map((l) => l[k])).size, 5, `${k} per state: ` + JSON.stringify(seen));
+  assert.ok(seen.every((l) => l.mark && l.label && l.h < 40 && l.imgs === 0), JSON.stringify(seen));
+}
+
 (async () => {
   const { srv, url } = await startServer();
   server = srv;
@@ -2878,6 +3119,10 @@ async function editDiffChecks(b, url) {
     console.log('activity: OK');
     await operatorTaskChecks(b, url);
     console.log('operator task: OK');
+    await viewChecks(b, url);
+    console.log('views: OK');
+    await crewChecks(b, url);
+    console.log('crew line: OK');
   } finally { await b.close(); }
   b = await launch({ dark: true, port: 9334 });
   try {
@@ -2888,8 +3133,14 @@ async function editDiffChecks(b, url) {
     await b.navigate(url);
     await waitFor(b, `document.querySelectorAll('tbody tr').length > 0`, 'mobile rows');
     await b.screenshot(path.join(OUT, 'table-narrow-dark.png'));
+    await tabTo(b, 'activity');
+    await b.screenshot(path.join(OUT, 'activity-narrow-dark.png'));
+    const top = await b.eval(`(() => { const h = document.querySelector('header'); const l = h.querySelector('[data-act="crew"]').getBoundingClientRect();
+      return { w: h.scrollWidth, win: innerWidth, left: l.left, right: l.right, h: l.height }; })()`);
+    assert.ok(top.w <= top.win && top.left >= 0 && top.right <= top.win && top.h < 40, 'header at 390 pixels: ' + JSON.stringify(top));
     const pageWidth = await b.eval(`document.documentElement.scrollWidth`);
     // The zone of the strongest signals at 390 pixels: one line per row, no annotation, no scroll.
+    await tabTo(b, 'open');
     const zn = await b.eval(`(() => { const rows = [...document.querySelectorAll('[data-strongest] [data-strong]')];
       return { n: rows.length, hs: rows.map((r) => Math.round(r.getBoundingClientRect().height)),
         notes: rows.filter((r) => r.querySelector('[data-strong-note]').offsetParent !== null).length,

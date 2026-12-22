@@ -67,8 +67,8 @@ handles the requests one by one and keeps no connection open.
 | `src/activity.rs` | Daily and weekly counts served to the page (`activity` of `/api/board`): tasks, passes by outcome, open tasks, signals, two ISO weeks per agent. |
 | `src/admiral.rs` | Admiral round: skippers of the epics, pawns of the ready subtasks (`admiral::pawns`, also run by the tick), limits of an epic, summary. |
 | `src/login.rs` | Login of the harness: the check of `harness.login`, the outage `login` (opened by a failed check, lifted by a passing one), the gate that refuses every launch while it is open, and the pawns held by a go-ahead during the outage (`login::start_held`). See Login of the harness. |
-| `src/wakes.rs` | Wake events: closed list of kinds, routing at the write (`wakes::record`, `record_to`), the requests of the operator and of the owner of a task (`wakes::ask`, `cancel`), pending wakes and their hold (`wakes::holds`), past bulks (`wakes::bulks`), `csb wakes`, and `csb tick` (file lock and time of the last tick, steps, interval, active hours, dispatch). |
-| `src/schedules.rs` | Schedules: the cron parser of 5 fields and its words, the store (`csb schedule`, `/api/schedules`) with the checks of the target, of the time rule and of the writer, the due rule and the missed runs, the firing (a `scheduled` wake, or a process of `csb schedule-exec` in its own unit), the end of a process read at a later tick, the planned wakes of the "Events" tab (see Schedules). |
+| `src/wakes.rs` | Wake events: closed list of kinds, routing at the write (`wakes::record`, `record_to`), the requests of the operator and of the owner of a task (`wakes::ask`, `cancel`), pending wakes and their hold (`wakes::holds`), state of the crew (`wakes::crew`), past bulks (`wakes::bulks`), `csb wakes`, and `csb tick` (file lock and time of the last tick, steps, interval, active hours, dispatch). |
+| `src/schedules.rs` | Schedules: the cron parser of 5 fields and its words, the store (`csb schedule`, `/api/schedules`) with the checks of the target, of the time rule and of the writer, the due rule and the missed runs, the firing (a `scheduled` wake, or a process of `csb schedule-exec` in its own unit), the end of a process read at a later tick, the planned wakes of the "Activity & events" tab (see Schedules). |
 | `src/watch.rs` | PR watch: runs `pr_watch` per repo, parses the output contract, snapshot `prs`, link by the branch suffix, merge, `watch` events, wake events of the PRs. |
 | `src/reports.rs` | Pawn report: outcome line, report of a local pawn (its log) and of a cloud pawn (the `report` argv at the reading times), `report` event, return to `proposed`, PR named by the report. |
 | `src/reviews.rs` | Review pawns: the reviews asked (👅, `csb wakes ask --pass review`) and the PRs due for a review (step "reviews" of the tick), launch on a PR at its head sha, verdict line, verdict written by the engine, failed attempts, `csb review` (see Review pawn). |
@@ -1019,7 +1019,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   page). The note at the bottom of the page (`data-flash`) says `Queued`, or `Queued. The tick timer
   is stopped: enable csb-tick.timer or run csb tick` when the answer carries `tick_late`. While
   `wakes.asked` of `/api/board` holds a request of the task and of the kind, the button is
-  disabled, carries `data-queued` and the tooltip `Queued: see the Events tab` (`askAction`): no
+  disabled, carries `data-queued` and the tooltip `Queued: see the Activity & events tab` (`askAction`): no
   time, no countdown, no hold on the button. The state leaves at the first refresh after the
   delivery, the drop or the cancel. The page has no local agent, no ☁ cloud agent and
   no "Interact": the operator talks about a task with a note, which the captain reads (`csb events
@@ -1033,7 +1033,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   shows no health score and no list of scored PRs.
 - **To do**: the zone "To do" (`data-todos`) sits under "Decisions to make" and hides when empty.
   One line for each open to-do (`data-todo`, the oldest first): icon of the kind (📨 `send`, 🛠️
-  `do`), title, target, title of the task (button `data-act="todo-task"` that opens the task) or
+  `do`), title (button `data-act="todo-title"`, same dialog as "Open"), target, title of the task (button `data-act="todo-task"` that opens the task) or
   the URL, or "no task" (`data-todo-alone`) for a to-do on neither, age, "Open" (`todo-open`) and "✓ Done" (`todo-done`, only without an expected result).
   "✓ Done" of a line takes two clicks (`confirmTwice`): the first arms it for 3 seconds
   (`CONFIRM_MS`, label "Confirm?"), the second marks the to-do done. "Ignore" of a signal uses the
@@ -1079,7 +1079,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
 - **Pause**: `actions(t)` carries ⏸ "Pause" (`data-act="paused"`, disabled on `merged`, tooltip that
   says to close the PR on GitHub when the task has one) or ▶ "Resume" (`data-act="resume"`, `POST
   /api/tasks/<id>/resume`) on a `paused` task or epic. "Reopen" (↩) stays for the closed epics.
-  Tab "Paused" (`tab` = `paused`, between "Closed" and "Signals"): tasks and epics in a pause (without
+  Tab "Paused" (`taskTab` = `paused`, after "Closed"): tasks and epics in a pause (without
   the subtasks), the date column shows `paused_at` (`data-paused`). A paused task is neither in
   "Open" nor in "Closed". A paused epic leaves its epics area and the "Launch" row. The metric
   "Rejected" counts the moves to `ignored` only.
@@ -1112,7 +1112,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   since <date>" (`data-closing`). The reason is a note of the history, shown through `fmt()`. No
   button sets an epic `merged`: "↩ Reopen" (`data-act="reopen"`) of a closed epic and "🚫 Abandon"
   keep their rules. Neither button starts a session.
-- **Strongest signals**: under the board of the tasks, on the "Open" tab, the zone "📡 Strongest
+- **Strongest signals**: under the task table, on the tab "Open" of the view "Tasks", the zone "📡 Strongest
   signals" (`data-strongest`, count `data-strongest-count`). `strongest` takes the groups of the
   "Signals" tab (families of the page view, then single signals), filtered by agent, and keeps the
   due ones (a family by its own state: what the arbiter may pick; `weak`, muted and backlog rows
@@ -1128,7 +1128,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   `data-armed`); its click does not open the tab, and the muted row leaves the zone. A click or
   Enter elsewhere on the row (`focusSignal`) opens the "Signals" tab on the state of the row
   (`signalClass`), on its page, with its row outlined (`signalFocus`) and scrolled into view.
-- **Signals**: fourth tab of the board (`tab` = `signals`, kept in `sessionStorage`). `signalGroups`
+- **Signals**: tab of the view "Agents" (`tab` = `signals`). `signalGroups`
   makes one row for each family of two members or more (folded, members below) then one row for each
   single signal. The filter by agent and the text filter apply. The page does not redo the rule: it
   shows the `state` and the `strength` computed by the server. Strip of 14 days (`strip()`, UTC
@@ -1177,8 +1177,8 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   opens a textarea and an expiry field (`data-memory-expires`, prefilled with the current expiry;
   empty: none) with `data-act="memory-save"`; 🗑️ (`data-act="memory-remove"`) removes the entry
   (an empty version). Both write as `board`.
-- **Events**: seventh tab (`tab` = `wakes`, label "Events"), `#wakes-panel`, a timeline. Its count
-  is `wakes.pending` of `/api/board`. The page reads `GET /api/wakes` when the tab opens and at each
+- **Events**: under the feed, in the tab "Activity & events" (`tab` = `activity`), `#wakes-panel`, a
+  timeline. The count of the tab is `wakes.pending` of `/api/board`. The page reads `GET /api/wakes` when the tab opens and at each
   refresh of the board while it is open (the holds change with the clock, not with a write). The
   agent filter applies (`skipper` keeps every `skipper-<id>`). The "Waiting" block
   (`data-wakes-waiting`) comes first: the number of events and of agents, then the mention of the
@@ -1221,11 +1221,28 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   names of the config and no field for a command), a cron (`data-schedule-cron`) or a date
   (`data-schedule-at`, local), a reason; a refusal of the engine shows as text in
   `data-schedule-error`. The reason, the detail and the names go through `x-text`.
-- **Tab panels**: `#tasks-panel`, `#signals-panel`, `#results-panel`, `#memory-panel` and `#wakes-panel` are `<template x-if>`: only
-  the panel of the active tab is in the DOM (hundreds of signals built at each reload make the page slow).
+- **Views**: `VIEWS` lists the views (id, label, tooltip) in keyboard order: `tasks` (default) and
+  `agents`. The tabs of the header come from it (`#view-<id>`, panel `#<id>-view`); a new view is one
+  row of `VIEWS` and one `<template x-if>`. Two levels: `view`, then `taskTab` (`TASK_TABS`: `open`,
+  `closed`, `paused`) in "Tasks" and `tab` (`TABS`: `activity`, `signals`, `results`, `memory`,
+  `schedules`) in "Agents". `sessionStorage` keeps them under `csb-view`, `csb-task-tab`
+  and `csb-tab`. Without `csb-view`, `readView` reads the `csb-tab` of an older page: `open`, `closed` and
+  `paused` open "Tasks", the name of another tab opens "Agents" (`wakes` opens `activity`).
+- **Zones of the operator**: "Decisions to make" and "To do" stand above `<main>` and show in the view
+  "Tasks" only (`x-show`: a draft answer survives a change of view). The outages show in every view. `needs` counts the shown questions and to-dos: at 0, the line `data-needs-none` ("Nothing
+  needs you") replaces both zones. The header counts each kind that is not at 0
+  (`data-count-questions`, `data-count-todos`), next to the PR slots. `.top` (outages and header) is sticky.
+- **Crew line**: `crewLine` puts `crew` of `/api/board` in words (`data-act="crew"`, `data-crew`
+  with the state, `data-crew-label`, `data-crew-text`, `data-crew-last`). The mark and the words of a state are
+  in `CREW`: a state never relies on its color. `runnerName` names the holder of a lock from its
+  key: an agent for `pass:<routine>` or an epic, a pawn for a task or a PR. The last work is the most
+  recent pass `work` of `passes`, whatever the agent filter. A click calls `openFeed`.
+- **Tab panels**: the views, `#tasks-panel`, `#activity-panel`, `#signals-panel`, `#results-panel`, `#memory-panel` and
+  `#schedules-panel` are built with `<template x-if>`: only the active view and
+  the panel of its active tab are in the DOM (hundreds of signals built at each reload make the page slow).
   The state that survives a change of tab (filters, unfolded families, `signalShowAll`) is in the
   Alpine data. The counts of the tabs read getters, not the DOM.
-- **Activity feed**: four metric cards on top (`feedCards`, `data-metric` = `created`, `merged`,
+- **Activity feed** ("Activity & events" tab, `#activity-panel`): four metric cards on top (`feedCards`, `data-metric` = `created`, `merged`,
   `open`, `signals`): tasks created today, tasks merged today, open tasks with the count of
   `proposed` and `in-review`, signals seen today with the new ones. The first two carry one bar per
   day over 14 days (`bars`: a plain element whose height is a share of the tallest day, today in the
@@ -1306,9 +1323,9 @@ All the routes first check `Host` (∈ `127.0.0.1:<port>`, `localhost:<port>`).
 | GET | `/` | — | The page, with the token in `<meta name="board-token">`. |
 | GET | `/app.js`, `/vendor/alpine.js` | — | Embedded scripts. |
 | GET | `/uploads/<32 hex>.<png\|jpg\|webp\|gif>` | — | A pasted image, with its MIME type, `nosniff` and `Cross-Origin-Resource-Policy: same-origin`. No token (`<img>` tag): the name is random (128 bits), `Host` is checked. 404 for any other name. |
-| GET | `/api/board` | — | `{ "version", "tasks": [...], "events": { "<id>": [...] }, "outages": [...], "locks": [...], "passes": [...], "questions": [...], "todos": [...], "reviews": [...], "signals": { "today", "signals": [...], "families": [...], "annotations": {...} }, "residents": [...], "roles": {...}, "collects": [...], "results": {...}, "repos": [...], "memory": [...], "activity": {...}, "slots": {...}, "wakes": { "pending", "asked": [...] } }` (`wakes`: the number of pending wakes, the count of the "Events" tab, and the pending requests, each `{ "id", "kind", "task_id" }`: the queued state of 👊 and 👅; both change with a write to `wakes`, so the version follows; no hold, which changes with the clock. `slots`: the object of `csb slots --json`, see PR slots; the header of the page shows `<used> / <max> PR slots`, with ⛔ when no slot is free, and nothing without `open_prs_max`. A task carries `follows` and `followed_by`. `residents`: the agents of the resident registry, fields of `residents.json`. `roles`: `collector` and `auditor`, each `{ "icon" }`, neutral default without `roles` in `residents.json`. `results`: `{ "rules": { "grace_days", "calm_days" }, "agents": [...] }`, one object for each agent of a task, in the order of the ids: `agent`, `proposed`, `accepted`, `merged`, `median_days` (or `null`), `confirmed`, `persistent`, `no_proof`, `pending`, `refused`, `reasons` (reason → count, `no-reason` without a reason). `collects`: the last `collect_runs` row of each source: `source`, `at`, `duration_ms`, `seen`, `new`, `due`, `rejected`, `exit_code`, `error`, `agent`, `session`. `repos`: one object for each repo of the registry, `key`, `github`, `status`, `base`, `default`, no local path. A task carries `closed_reason`. Open outages, the oldest first. Open questions, the oldest first (`todo_id` or `null`, `detail` or an empty text). Open to-dos, the oldest first, with the fields of `csb todo list --json`. Locks not expired. `passes`: the passes of the last 7 days, the most recent first, each with `id`, `agent`, `at`, `summary`, `session` and `outcome` (`work`, `quiet`, `silent`, `failed`, or `null` while its session has published nothing). `activity` (`src/activity.rs`), counted by UTC day and by agent (the id of a resident for its id and its routine, `skipper-<epic>` for the subtasks and the passes of an epic, the name as is otherwise): `days` (the last 14 days, today last); `tasks`: per agent, `created`, `merged` and `rejected`, one count per day (an epic never counts, a subtask does; a move counts once per task and per day, read from the first line of the `state` events); `passes`: per agent, `work`, `quiet`, `silent` and `failed`, one count per day; `open`: `agent`, `state`, `count` for the tasks `proposed`, `ready`, `in-progress` and `in-review`; `signals`: per agent, `seen` (signals seen today) and `new` (first seen today); `weeks`: `current` and `previous` (the Mondays of the two ISO weeks) and `agents`, per agent `passes`, `tasks`, `questions` and `todos`, each `[current, previous]`. `reviews`: the last review of each open PR, the most recent first, with the fields of `csb review list --json` (`id`, `pr`, `sha`, `task_id`, `session`, `attempts`, `launched_at`, `ended_at`, `verdict`, `state`, `reason`, `head_sha`, `pr_state`), without the answer. `signals`: UTC day, `history_days` (14, `signals::HISTORY_DAYS`: older signals are not sent), signals seen in the last 14 days with the object of `csb signal list --json`, families that have two members among them or that are due: `family`, `agent`, `state`, `active`, `counted`, `thresholds`, `muted`, `linked_task`, `task_state`, `members`, `annotation`, `declined_at`, `declines`, `freed`, `strength`; `annotations`: key → earlier versions of the annotation of a shown signal or family (`body`, `author`, `at`, the most recent first, the current one excluded). `memory`: the current entries of `csb memory list --json`, by agent, the stale ones first, each with `history` (its earlier versions).) The page marks a review "stale" when `head_sha` differs from `sha`. The page shows 🔒, the author and the time on the row of each task in the `task_ids` of a lock: a lock on its id, or on its PR whatever the spelling of its `pr_url`. `ETag` = version. `If-None-Match` → 304. |
+| GET | `/api/board` | — | `{ "version", "tasks": [...], "events": { "<id>": [...] }, "outages": [...], "locks": [...], "passes": [...], "questions": [...], "todos": [...], "reviews": [...], "signals": { "today", "signals": [...], "families": [...], "annotations": {...} }, "residents": [...], "roles": {...}, "collects": [...], "results": {...}, "repos": [...], "memory": [...], "activity": {...}, "slots": {...}, "wakes": { "pending", "asked": [...] }, "crew": { "state", "reason", "running": [...], "holds": [...] } }` (`crew`: the state of the crew, see State of the crew. `wakes`: the number of pending wakes, the count of the "Activity & events" tab, and the pending requests, each `{ "id", "kind", "task_id" }`: the queued state of 👊 and 👅; both change with a write to `wakes`, so the version follows; no hold, which changes with the clock. `slots`: the object of `csb slots --json`, see PR slots; the header of the page shows `<used> / <max> PR slots`, with ⛔ when no slot is free, and nothing without `open_prs_max`. A task carries `follows` and `followed_by`. `residents`: the agents of the resident registry, fields of `residents.json`. `roles`: `collector` and `auditor`, each `{ "icon" }`, neutral default without `roles` in `residents.json`. `results`: `{ "rules": { "grace_days", "calm_days" }, "agents": [...] }`, one object for each agent of a task, in the order of the ids: `agent`, `proposed`, `accepted`, `merged`, `median_days` (or `null`), `confirmed`, `persistent`, `no_proof`, `pending`, `refused`, `reasons` (reason → count, `no-reason` without a reason). `collects`: the last `collect_runs` row of each source: `source`, `at`, `duration_ms`, `seen`, `new`, `due`, `rejected`, `exit_code`, `error`, `agent`, `session`. `repos`: one object for each repo of the registry, `key`, `github`, `status`, `base`, `default`, no local path. A task carries `closed_reason`. Open outages, the oldest first. Open questions, the oldest first (`todo_id` or `null`, `detail` or an empty text). Open to-dos, the oldest first, with the fields of `csb todo list --json`. Locks not expired. `passes`: the passes of the last 7 days, the most recent first, each with `id`, `agent`, `at`, `summary`, `session` and `outcome` (`work`, `quiet`, `silent`, `failed`, or `null` while its session has published nothing). `activity` (`src/activity.rs`), counted by UTC day and by agent (the id of a resident for its id and its routine, `skipper-<epic>` for the subtasks and the passes of an epic, the name as is otherwise): `days` (the last 14 days, today last); `tasks`: per agent, `created`, `merged` and `rejected`, one count per day (an epic never counts, a subtask does; a move counts once per task and per day, read from the first line of the `state` events); `passes`: per agent, `work`, `quiet`, `silent` and `failed`, one count per day; `open`: `agent`, `state`, `count` for the tasks `proposed`, `ready`, `in-progress` and `in-review`; `signals`: per agent, `seen` (signals seen today) and `new` (first seen today); `weeks`: `current` and `previous` (the Mondays of the two ISO weeks) and `agents`, per agent `passes`, `tasks`, `questions` and `todos`, each `[current, previous]`. `reviews`: the last review of each open PR, the most recent first, with the fields of `csb review list --json` (`id`, `pr`, `sha`, `task_id`, `session`, `attempts`, `launched_at`, `ended_at`, `verdict`, `state`, `reason`, `head_sha`, `pr_state`), without the answer. `signals`: UTC day, `history_days` (14, `signals::HISTORY_DAYS`: older signals are not sent), signals seen in the last 14 days with the object of `csb signal list --json`, families that have two members among them or that are due: `family`, `agent`, `state`, `active`, `counted`, `thresholds`, `muted`, `linked_task`, `task_state`, `members`, `annotation`, `declined_at`, `declines`, `freed`, `strength`; `annotations`: key → earlier versions of the annotation of a shown signal or family (`body`, `author`, `at`, the most recent first, the current one excluded). `memory`: the current entries of `csb memory list --json`, by agent, the stale ones first, each with `history` (its earlier versions).) The page marks a review "stale" when `head_sha` differs from `sha`. The page shows 🔒, the author and the time on the row of each task in the `task_ids` of a lock: a lock on its id, or on its PR whatever the spelling of its `pr_url`. `ETag` = version. `If-None-Match` → 304. |
 | GET | `/api/info` | — | `{ "cloud": { "enabled", "reason" }, "routines": [...], "claude" }`. A routine: `id`, `name`, `enabled`, `cron`, `last_run`, `next_run`, `runs` (last 10: `id`, `at`, `status`, `detail`, `summary`, `attention`), `run_times` (last 15 days). `runs`: last 50. `cloud`: disabled without `local/harness.json`, without a `harness-cloud` entry or with a non-empty `disabled_reason`, `reason` says why. `claude`: full path of the `bin` of the `harness` entry (`null` without a valid declaration or without a binary). Read in `local/harness.json` at each call. |
-| GET | `/api/wakes` | — | The "Events" tab (`wakes::tick_info`, `holds`, `bulks`, `schedules::planned`): `{ "tick": { "period_min", "last_at", "late", "active" }, "pending": [...], "planned": [...], "bulks": [...] }`. `planned`: the enabled one-shot schedules of a resident or a skipper that are not due yet, the soonest first, each `{ "schedule_id", "agent", "kind": "scheduled", "task_id", "at", "reason" }`; a recurring schedule is not listed. `tick`: the period of the timer (2), the start of the last tick read in `runs/tick.lock` (or `null`), `late` when no tick started in the last 6 minutes, `active` when the active hours hold now; no time of the next tick. `pending`: the pending wakes grouped by agent, the agents in the order of their oldest wake, each with `id`, `agent`, `kind`, `task_id`, `ref`, `at`, `attempts`, `hold` and `reason`. `bulks`: the bulks of the 50 most recent past wakes (`wakes::PAST_WAKES_MAX`; the oldest tick is cut when the limit falls inside it), the most recent first, each `{ "tick_at", "agents": [ { "agent", "result", "session", "outcome", "reason", "wakes": [ { "id", "kind", "task_id", "ref", "at" } ] } ] }`. No text of a task. Token required (403 without it), like `/api/board`; writes nothing: no `Origin` or `Content-Type` check; no CORS header. |
+| GET | `/api/wakes` | — | The events of the "Activity & events" tab (`wakes::tick_info`, `holds`, `bulks`, `schedules::planned`): `{ "tick": { "period_min", "last_at", "late", "active" }, "pending": [...], "planned": [...], "bulks": [...] }`. `planned`: the enabled one-shot schedules of a resident or a skipper that are not due yet, the soonest first, each `{ "schedule_id", "agent", "kind": "scheduled", "task_id", "at", "reason" }`; a recurring schedule is not listed. `tick`: the period of the timer (2), the start of the last tick read in `runs/tick.lock` (or `null`), `late` when no tick started in the last 6 minutes, `active` when the active hours hold now; no time of the next tick. `pending`: the pending wakes grouped by agent, the agents in the order of their oldest wake, each with `id`, `agent`, `kind`, `task_id`, `ref`, `at`, `attempts`, `hold` and `reason`. `bulks`: the bulks of the 50 most recent past wakes (`wakes::PAST_WAKES_MAX`; the oldest tick is cut when the limit falls inside it), the most recent first, each `{ "tick_at", "agents": [ { "agent", "result", "session", "outcome", "reason", "wakes": [ { "id", "kind", "task_id", "ref", "at" } ] } ] }`. No text of a task. Token required (403 without it), like `/api/board`; writes nothing: no `Origin` or `Content-Type` check; no CORS header. |
 | GET | `/api/schedules` | — | The "Schedules" tab: `{ "schedules": [...], "targets": { "resident": [...], "skipper": [ { "id", "title", "emoji" } ], "collector": [...], "job": [...] } }`. A schedule carries the fields of `csb schedule list --all --json`: the columns of `schedules`, `next_run` (UTC, `null` when disabled), `rule` (the cron or the date), `words` (the rule in words) and `agent` (`<resident id>` or `skipper-<epic>`, `null` for a collector or a job), the enabled ones first, the next run first. `targets`: the names that the form offers; a job is a name, never its argv. Token required (403 without it), like `/api/board`; writes nothing; no CORS header. |
 | GET | `/api/health/<id>` | — | One old health score (written before the review pawns) with its detail: `{ "id", "pr_url", "sha", "score", "reason", "detail", "author", "at" }`. Token required (403 without it), like `/api/board`. Writes nothing: no `Origin` or `Content-Type` check. 404 for an unknown or invalid id. |
 | POST | `/api/tasks/<id>/state` | `{ "state", "note"?, "closed_reason"? }` | Changes the state. An unknown state: 400, and the message lists the states. The note is the reason. `ready` on a proposed simple task is the go-ahead: the pawn starts in the same request (`agents::launch_on_go_ahead`), and the response is `{ "pawn": { "started", "reason"?, "session_id", "log", "unit" } }` (`reason` when no pawn started). `closed_reason`: reason for the refusal, with `ignored` only (400 otherwise, or unknown reason). `merged` on an epic: 400, and the message names `POST /api/epics/<id>/close` (the page never closes an epic at once). |
@@ -1357,8 +1374,28 @@ number, every other key is text), gives 400 with the keys of the action, before 
 These checks run after the security checks, which do not change.
 
 The version of `/api/board` combines a nonce drawn at start, `PRAGMA data_version` (changes when
-another process writes), the counter of the writes of the server itself and the UTC day (the strip
-of the signals changes at midnight without a write).
+another process writes), the counter of the writes of the server itself, the state of the crew
+(`Crew::tag`), the UTC day (the strip of the signals changes at midnight without a write) and the
+local day. It never holds the time of the last tick: a tick that changes nothing gives a 304.
+
+### State of the crew
+
+`wakes::crew` gives `crew` of `/api/board`: the first state that applies, and its reason as one
+closed word. It runs at each poll, 304 included: one file, the config and a few small queries, no
+process and no write.
+
+| `state` | `reason` | When |
+|---|---|---|
+| `asleep` | `tick` | The tick is late (`tick_info`), whatever the hour. |
+| `off` | `hours` | Outside the active hours. |
+| `awake` | `running` | A lock is held. `running`: the keys of the held locks. |
+| `held` | `login` | The outage `login` is open. |
+| `held` | `slots` | No free PR slot, and a simple task `ready`, not `forbidden`, without a PR, waits for its pawn. A subtask of an epic waits for no slot. |
+| `held` | `wakes` | At least one wake is pending and each one has a hold (`wakes::holds`). `holds`: the distinct holds. |
+| `idle` | empty | Any other case, a wake that the next tick delivers included. |
+
+The tag in the version holds the state, the reason, the number of held locks and the holds. The
+number is enough: without a write, a lock can only expire.
 
 ### Task created from a signal
 

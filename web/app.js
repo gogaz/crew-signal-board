@@ -88,8 +88,15 @@ var EDIT_FIELDS = [
 var DIFF_MAX_LINES = 2000;
 // Unchanged lines kept around a change in a diff.
 var DIFF_CONTEXT = 2;
-// Tabs of the board, in keyboard order.
-var TABS = ['open', 'closed', 'paused', 'signals', 'results', 'memory', 'wakes', 'schedules'];
+// Views of the page, in keyboard order: id, label, tooltip. The first one is the default. The panel
+// of a view is `#<id>-view`, built only while the view is active.
+var VIEWS = [
+  ['tasks', 'Tasks', 'What needs you, then where the work stands: the epics, the tasks, the strongest signals'],
+  ['agents', 'Agents', 'What the agents see and do: activity and events, signals, results, memory, schedules'],
+];
+// Tabs of the view "Tasks", then of the view "Agents", in keyboard order. The first one is the default.
+var TASK_TABS = ['open', 'closed', 'paused'];
+var TABS = ['activity', 'signals', 'results', 'memory', 'schedules'];
 // Targets of a schedule (same list as `schedules::TARGET_KINDS`), with their label in the form.
 var SCHEDULE_KINDS = [['resident', 'resident'], ['skipper', 'skipper of an epic'], ['collector', 'collector'], ['job', 'job']];
 // Icon of a job in the "Schedules" tab: a command of the operator, not an agent.
@@ -109,7 +116,17 @@ var HOLDS = {
   checks: 'held: checks running',
   login: 'held: login outage',
 };
-var QUEUED_TITLE = 'Queued: see the Events tab';
+// States of the crew (same list as `wakes::Crew`): the mark and the words of the line of the header.
+var CREW = {
+  asleep: { mark: '⚠', label: 'Asleep' },
+  off: { mark: '☾', label: 'Off hours' },
+  awake: { mark: '▶', label: 'Awake' },
+  held: { mark: '⏸', label: 'Held' },
+  idle: { mark: '○', label: 'Idle' },
+};
+// Agents named on the line of the crew; the others are counted.
+var CREW_NAMES = 3;
+var QUEUED_TITLE = 'Queued: see the Activity & events tab';
 var TICK_LATE_NOTE = 'The tick timer is stopped: enable csb-tick.timer or run csb tick';
 // How long the note of a click stays on screen.
 var NOTE_MS = 6000;
@@ -163,6 +180,10 @@ var NOTIFIED_KEY = 'csb-notified';
 var NOTIFY_MAX = 3;
 var IMAGE_REF = /!\[([^\]\n]*)\]\((uploads\/[0-9a-f]{32}\.(?:png|jpg|webp|gif))\)/g;
 
+// Keeps a choice for the session of the browser tab.
+function keep(key, value) {
+  try { sessionStorage.setItem(key, value); } catch (e) { /* storage blocked */ }
+}
 // An epic: a task of the skipper agent with no parent. Its subtasks carry its id in parent_id.
 function isEpic(t) { return !!t && t.agent === 'skipper' && !t.parent_id; }
 // A manual epic: the only place that compares the mode with a value (same rule as `Task::is_manual`).
@@ -453,7 +474,13 @@ function board() {
     loadedAt: null,
     error: '',
     offline: '',
-    tab: 'open',
+    VIEWS: VIEWS,
+    // Active view, tab of the view "Tasks", tab of the view "Agents".
+    view: VIEWS[0][0],
+    taskTab: TASK_TABS[0],
+    tab: TABS[0],
+    // State of the crew (`crew` of `/api/board`): { state, reason, running, holds }.
+    crew: null,
     query: '',
     openId: null,
     copied: '',
@@ -487,9 +514,9 @@ function board() {
     taskDuplicate: null,
     uploading: 0,
     uploadError: '',
-    // Wakes of `/api/board`: the count of the "Events" tab and the requests that wait.
+    // Wakes of `/api/board`: the count of the "Activity & events" tab and the requests that wait.
     wakes: { pending: 0, asked: [] },
-    // `GET /api/wakes`, read while the "Events" tab is open: { tick, pending, bulks }.
+    // `GET /api/wakes`, read while the "Activity & events" tab is open: { tick, pending, bulks }.
     wakesData: null,
     wakesError: '',
     // `GET /api/schedules`, read while the "Schedules" tab is open: { schedules, targets }.
@@ -516,7 +543,7 @@ function board() {
         return;
       }
       try { self.pendingAgent = sessionStorage.getItem('csb-agent') || ''; } catch (e) { self.pendingAgent = ''; }
-      try { self.tab = TABS.indexOf(sessionStorage.getItem('csb-tab')) > 0 ? sessionStorage.getItem('csb-tab') : 'open'; } catch (e) { self.tab = 'open'; }
+      self.readView();
       try { self.historyFilter = sessionStorage.getItem(HISTORY_KEY) === 'all' ? 'all' : 'decisions'; } catch (e) { self.historyFilter = 'decisions'; }
       self.load();
       self.loadInfo();
@@ -647,8 +674,7 @@ function board() {
           self.loadedAt = new Date().toISOString();
           self.now = Date.now();
           // The holds change with the clock, not with a write: read the tab at each refresh.
-          if (self.tab === 'wakes') self.loadWakes();
-          if (self.tab === 'schedules') self.loadSchedules();
+          self.loadTab();
           if (!j) return;
           self.setResidents(j.residents || []);
           self.tasks = j.tasks;
@@ -667,6 +693,7 @@ function board() {
           self.activity = j.activity || null;
           self.slots = j.slots || null;
           self.wakes = j.wakes || { pending: 0, asked: [] };
+          self.crew = j.crew || null;
           self.setRoles(j.roles || {});
           self.notifyNew();
           document.title = (self.outages.length ? '⚠ ' : '') +
@@ -770,7 +797,7 @@ function board() {
           window.focus();
           if (it.todo) self.openTodo(it.todo);
           else if (it.task) self.open(it.task);
-          else window.scrollTo(0, 0);
+          else { self.setView('tasks'); window.scrollTo(0, 0); }
           n.close();
         };
       } catch (e) { /* notifications unavailable */ }
@@ -805,7 +832,7 @@ function board() {
 
     get visible() {
       var q = this.query.trim().toLowerCase();
-      var tab = this.tab;
+      var tab = this.taskTab;
       return this.tabTasks(tab).filter(function (t) {
         if (!q) return true;
         return [t.title, t.summary, t.status, t.fingerprint, t.agent, t.state].join(' ').toLowerCase().indexOf(q) >= 0;
@@ -831,18 +858,100 @@ function board() {
       });
     },
 
-    // Next tab with the keyboard (arrows), in a loop.
-    moveTab: function (step) {
-      var i = TABS.indexOf(this.tab);
-      this.setTab(TABS[(i + step + TABS.length) % TABS.length], true);
+    // The view and the tabs kept by the browser tab. Without a view, the `csb-tab` of an older page
+    // gives it: a tab of the tasks opens "Tasks", another one opens "Agents".
+    readView: function () {
+      var kept = function (key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } };
+      var view = kept('csb-view');
+      var tab = kept('csb-tab');
+      var taskTab = kept('csb-task-tab') || tab;
+      if (tab === 'wakes') tab = 'activity'; // The events had their own tab.
+      if (TABS.indexOf(tab) >= 0) this.tab = tab;
+      if (TASK_TABS.indexOf(taskTab) >= 0) this.taskTab = taskTab;
+      if (VIEWS.some(function (v) { return v[0] === view; })) this.view = view;
+      else if (TABS.indexOf(tab) >= 0) this.view = 'agents';
     },
 
+    // Item `step` places after `current` in `list`, in a loop (arrows of the keyboard).
+    nextOf: function (list, current, step) {
+      return list[(list.indexOf(current) + step + list.length) % list.length];
+    },
+
+    moveView: function (step) {
+      this.setView(this.nextOf(VIEWS.map(function (v) { return v[0]; }), this.view, step), true);
+    },
+
+    setView: function (view, focus) {
+      this.view = view;
+      this.loadTab();
+      keep('csb-view', view);
+      if (focus) document.getElementById('view-' + view).focus();
+    },
+
+    moveTaskTab: function (step) { this.setTaskTab(this.nextOf(TASK_TABS, this.taskTab, step), true); },
+
+    setTaskTab: function (tab, focus) {
+      this.taskTab = tab;
+      keep('csb-task-tab', tab);
+      if (focus) document.getElementById('tab-' + tab).focus();
+    },
+
+    moveTab: function (step) { this.setTab(this.nextOf(TABS, this.tab, step), true); },
+
+    // A tab of the view "Agents".
     setTab: function (tab, focus) {
       this.tab = tab;
-      if (tab === 'wakes') this.loadWakes();
-      if (tab === 'schedules') this.loadSchedules();
-      try { sessionStorage.setItem('csb-tab', tab); } catch (e) { /* storage blocked */ }
+      this.loadTab();
+      keep('csb-tab', tab);
       if (focus) document.getElementById('tab-' + tab).focus();
+    },
+
+    // Reads the route of the tab on screen, for the tabs that have their own.
+    loadTab: function () {
+      if (this.view !== 'agents') return;
+      if (this.tab === 'activity') this.loadWakes();
+      if (this.tab === 'schedules') this.loadSchedules();
+    },
+
+    // The feed: the tab "Activity & events" of the view "Agents".
+    openFeed: function () {
+      this.setView('agents');
+      this.setTab('activity');
+    },
+
+    // Open questions and to-dos: what waits for the operator, whatever the filters.
+    get needs() { return this.questions.length + this.todos.length; },
+
+    // Who holds a lock, from its key: an agent for a pass or an epic, a pawn for a task or a PR.
+    runnerName: function (key) {
+      if (key.indexOf('pass:') === 0) return this.who(key.slice(5));
+      var epic = /^\d+$/.test(key) ? this.task(+key) : null;
+      if (isEpic(epic)) return this.agentMeta('skipper-' + key).short;
+      var pr = key.match(/\/pull\/(\d+)$/);
+      return pr ? 'pawn on PR #' + pr[1] : 'pawn #' + key;
+    },
+
+    // Line of the header on the crew: its state in words, why or who runs, the age of the last
+    // work. The mark never stands alone.
+    get crewLine() {
+      var self = this;
+      var c = self.crew;
+      if (!c || !CREW[c.state]) return null;
+      var text = '';
+      if (c.reason === 'tick') text = 'the tick is late: enable csb-tick.timer or run csb tick';
+      else if (c.reason === 'hours') text = 'outside the active hours';
+      else if (c.reason === 'login') text = 'login outage: no session starts';
+      else if (c.reason === 'slots') text = 'no free PR slot' + (self.slots ? ' (' + self.slots.used + ' / ' + self.slots.max + ')' : '');
+      else if (c.reason === 'wakes') {
+        text = 'every pending event waits: ' + c.holds.map(function (h) { return self.holdWords(h).replace(/^held: /, ''); }).join(', ');
+      } else if (c.reason === 'running') {
+        var names = c.running.map(function (k) { return self.runnerName(k); });
+        text = names.slice(0, CREW_NAMES).join(', ') + (names.length > CREW_NAMES ? ' and ' + (names.length - CREW_NAMES) + ' more' : '');
+      }
+      var at = self.passes.reduce(function (max, p) { return p.outcome === 'work' && p.at > max ? p.at : max; }, '');
+      var last = at ? 'last work ' + self.ago(at) : 'no work in ' + FEED_DAYS + ' days';
+      return { state: c.state, mark: CREW[c.state].mark, label: CREW[c.state].label, text: text, last: last,
+        title: [CREW[c.state].label + (text ? ': ' + text : ''), last, 'Click: the activity feed'].join('\n') };
     },
 
     isEpic: isEpic,
@@ -972,6 +1081,7 @@ function board() {
       var i = self.signalGroups.map(function (g) { return g.key; }).indexOf(s.key);
       self.signalPage = i < 0 ? 0 : Math.floor(i / SIGNAL_PAGE);
       self.signalFocus = s.key;
+      self.setView('agents');
       self.setTab('signals');
       setTimeout(function () {
         var attr = s.family ? 'family' : 'signal';
@@ -1294,8 +1404,9 @@ function board() {
       return self.post('api/epics', self.epicForm, 'epicError').then(function (j) {
         if (!j) return;
         self.epicForm = null;
-        if (j.skipper_error) self.feedError = 'Epic created, skipper not launched: ' + j.skipper_error;
         self.open(j.id);
+        // After `open`, which clears it. Shown in the modal of the epic, whatever the view.
+        if (j.skipper_error) self.actionError = 'Epic created, skipper not launched: ' + j.skipper_error;
       });
     },
 
