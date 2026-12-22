@@ -15,7 +15,8 @@ philosophy of the project. A change that goes against them needs a reason.
 make check   # fmt, clippy, Rust tests, headless Firefox test
 ```
 
-It must pass before you open a pull request. `docs/TESTS.md` says what each check covers.
+It must pass before you open a pull request. GitHub Actions runs the same checks on each pull
+request (`.github/workflows/ci.yml`). `docs/TESTS.md` says what each check covers.
 
 - A test never calls a real agent. It uses `tests/fake-claude.sh` and never `systemd-run`.
 - Each test works in a temporary folder. It never touches your database.
