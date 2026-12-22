@@ -1118,8 +1118,9 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   keep their rules. Neither button starts a session.
 - **Strongest signals**: under the task table, while its filter is "Active", the zone "📡 Strongest
   signals" (`data-strongest`, count `data-strongest-count`). `strongest` takes the groups of the
-  "Signals" tab (families of the page view, then single signals), filtered by agent, and keeps the
-  due ones (a family by its own state: what the arbiter may pick; `weak`, muted and backlog rows
+  "Signals" tab (families of the page view, then single signals), filtered by agent, replaces a
+  family that is not due by its members (the rule of `csb signal due`), and keeps the
+  due ones (what the arbiter may pick; `weak`, muted and backlog rows
   stay out) of a strength above 0 that no open task answers (`openTaskOf`): by falling strength, as many as `slots.max` (`open_prs_max`), 10 without it
   (`STRONGEST_DEFAULT`). The zone hides when empty. A row (`data-strong`, the fingerprint or the
   family key) is one CSS grid with the same columns on every row: strength (`data-strength`), icon
@@ -1131,7 +1132,8 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   clicks (`ignore`, `confirmTwice`: the first click arms it for 3 seconds, label "Confirm?",
   `data-armed`); its click does not open the tab, and the muted row leaves the zone. A click or
   Enter elsewhere on the row (`focusSignal`) opens the "Signals" tab on the state of the row
-  (`signalClass`), on its page, with its row outlined (`signalFocus`) and scrolled into view.
+  (`signalClass`), on its page, with its row outlined (`signalFocus`) and scrolled into view; a
+  member of a family opens and outlines its family.
 - **Signals**: tab of the view "Agents" (`tab` = `signals`). `signalGroups`
   makes one row for each family of two members or more (folded, members below) then one row for each
   single signal. The filter by agent and the text filter apply. The page does not redo the rule: it

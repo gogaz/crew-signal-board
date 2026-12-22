@@ -1160,6 +1160,9 @@ async function signalChecks(b, url) {
     cliAs('sweeper', ['signal', 'note', 'debt:ff5', '--title', 'Debt of the module', '--count', '40', '--backlog', '--day', day(n)]);
   }
   for (const n of [0, 1]) cliAs('sentinel', ['signal', 'note', 'sentry:ff6', '--title', 'Almost due', '--day', day(n)]);
+  // fam9: a family that is not due (2 members, 5 needed), with one due member and one weak member.
+  for (const n of [0, 1, 2]) cliAs('sentinel', ['signal', 'note', 'sentry:fam9-due', '--title', 'Due in a weak family', '--family', 'sentry:fam9', '--day', day(n)]);
+  cliAs('sentinel', ['signal', 'note', 'sentry:fam9-weak', '--title', 'Weak in a weak family', '--family', 'sentry:fam9']);
   // ff8: a due signal with a title far longer than its column in the zone.
   const longTitle = 'IntegrityError: ForeignKeyViolation: ERROR: insert or update on table '
     + '"orders" violates foreign key constraint "fk_orders_0123456789" DETAIL: Key (customer_id)=(42) is not present in table "customers"';
@@ -1185,6 +1188,9 @@ async function signalChecks(b, url) {
     imgs: ${zone}.querySelectorAll('img, script').length, ff1: ${zrow('sentry:FF1')}.textContent }))()`);
   assert.ok(!z.keys.includes('debt:ff5') && !z.keys.includes('sentry:ff7') && !z.keys.includes('slack:ff2')
     && !z.keys.includes('sentry:ff6') && !z.keys.includes('reviewer:nil-default') && z.keys.includes('sentry:ff8'), 'due rows only: ' + JSON.stringify(z));
+  // A family that is not due hides none of its due members.
+  assert.ok(z.keys.includes('sentry:fam9-due') && !z.keys.includes('sentry:fam9-weak') && !z.keys.includes('sentry:fam9'),
+    'due member of a weak family: ' + JSON.stringify(z));
   // One grid: the badges of two rows at the same x, every row on one line, the long title cut.
   const grid = await b.eval(`(() => { const rows = [...document.querySelectorAll('[data-strongest] [data-strong]')];
     const t = ${zrow('sentry:ff8')}.querySelector('[data-strong-title]');
@@ -1213,6 +1219,12 @@ async function signalChecks(b, url) {
     return { x: main.scrollLeft, table: main.scrollWidth, win: main.clientWidth, cut: line.scrollWidth > line.clientWidth }; })()`);
   assert.ok(wide.x === 0 && wide.table <= wide.win && wide.cut, 'signals table in the width of the page: ' + JSON.stringify(wide));
   await b.viewport(1400, 900);
+  // Click on the due member of a weak family: its family opens on this member.
+  await tabTo(b, 'active');
+  await waitFor(b, zrow('sentry:fam9-due'), 'zone row of a family member');
+  await b.eval(`${zrow('sentry:fam9-due')}.click()`);
+  await waitFor(b, `${row('sentry:fam9-due')} && ${row('sentry:fam9-due')}.offsetParent !== null`, 'the family of the member opens', 15000);
+  assert.equal(await b.eval(`${row('sentry:fam9-due')}.closest('tbody').classList.contains('focus')`), true, 'family outlined');
 
   const pick = (name, v) => b.eval(`(() => { const s = document.querySelector('[data-filter="${name}"]'); s.value = '${v}';
     s.dispatchEvent(new Event('change')); })()`);

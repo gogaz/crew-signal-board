@@ -1161,15 +1161,23 @@ function board() {
       this.signalFocus = null;
     },
 
-    // "Strongest signals" zone: the strongest due signals and families (a family by its own
-    // state) that no open task answers: what the arbiter may draw. As many as `open_prs_max`
-    // (10 without it).
+    // "Strongest signals" zone: the strongest due signals and families that no open task answers:
+    // what the arbiter may draw. Same rule as `csb signal due`: a due family is one row, and the
+    // due members of a family that is not due are one row each. As many as `open_prs_max` (10
+    // without it).
     get strongest() {
       var self = this;
       var sel = self.selected;
       var max = (self.slots && self.slots.max) || STRONGEST_DEFAULT;
       var list = self.signals.signals.filter(function (v) { return !sel || v.agent === sel; });
-      return self.signalGroupsOf(list).filter(function (g) {
+      var rows = [];
+      self.signalGroupsOf(list).forEach(function (g) {
+        if (!g.family || g.x.state === 'due') { rows.push(g); return; }
+        g.members.forEach(function (v) {
+          rows.push({ key: 's:' + v.id, id: v.fingerprint, family: null, x: v, members: [v], strength: v.strength || 0, last_day: v.last_day, inFamily: g.id });
+        });
+      });
+      return rows.filter(function (g) {
         var x = g.x;
         return x.state === 'due' && !self.openTaskOf(x) && g.strength > 0;
       }).sort(function (a, b) {
@@ -1177,7 +1185,7 @@ function board() {
       }).slice(0, max).map(function (g) {
         var top = g.members.slice().sort(function (a, b) { return (b.strength || 0) - (a.strength || 0); })[0];
         return {
-          key: g.key, id: g.id, family: !!g.family, strength: g.strength, agent: g.x.agent, state: g.x.state,
+          key: g.key, id: g.id, family: !!g.family, inFamily: g.inFamily || '', strength: g.strength, agent: g.x.agent, state: g.x.state,
           cls: self.signalClass(g.x), x: g.x,
           title: g.family ? 'Family ' + g.family.family + ' · ' + top.title : g.x.title,
           seen: top.seen + '/' + top.thresholds.window_days,
@@ -1187,14 +1195,21 @@ function board() {
       });
     },
 
-    // Click on a row of the zone: the "Signals" tab, on the state, the page and the row of it.
+    // Click on a row of the zone: the "Signals" tab, on the state, the page and the row of it. A
+    // member shows in its family, which opens.
     focusSignal: function (s) {
       var self = this;
       self.query = '';
       self.signalState = s.cls;
-      var i = self.signalGroups.map(function (g) { return g.key; }).indexOf(s.key);
+      var key = s.inFamily ? 'f:' + s.inFamily : s.key;
+      if (s.inFamily) {
+        var open = Object.assign({}, self.familyOpen);
+        open[s.inFamily] = true;
+        self.familyOpen = open;
+      }
+      var i = self.signalGroups.map(function (g) { return g.key; }).indexOf(key);
       self.signalPage = i < 0 ? 0 : Math.floor(i / SIGNAL_PAGE);
-      self.signalFocus = s.key;
+      self.signalFocus = key;
       self.setView('agents');
       self.setTab('signals');
       setTimeout(function () {

@@ -517,7 +517,8 @@ as `csb slots --json`. Without `open_prs_max` the header SHALL show no slot coun
 The view "Tasks" SHALL show a zone "Strongest signals" under the task table, while the table shows
 the active tasks: what the arbiter may draw next. It SHALL list the strongest due signals and families (a family counts when
 it is due as a family) that are not muted, not a backlog, and that no open task answers, by
-falling strength: as many as `open_prs_max`, or 10 when it is not set. A `weak` signal or family
+falling strength: as many as `open_prs_max`, or 10 when it is not set. A due signal whose family
+is not due SHALL have its own row. A `weak` signal or family
 MUST NOT enter it. The zone SHALL be hidden when the list is empty.
 
 #### Scenario: Fifteen slots
@@ -527,6 +528,10 @@ MUST NOT enter it. The zone SHALL be hidden when the list is empty.
 #### Scenario: Weak signal
 - **WHEN** a weak signal is stronger than every due signal
 - **THEN** the zone does not show it
+
+#### Scenario: Due member of a weak family
+- **WHEN** a signal is due and its family is `weak`
+- **THEN** the zone shows the signal and not the family, and a click opens its family on it
 
 #### Scenario: Signal with an open task
 - **WHEN** the strongest signal has a `ready` task
