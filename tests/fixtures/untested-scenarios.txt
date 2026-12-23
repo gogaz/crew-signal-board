@@ -1,0 +1,1155 @@
+activity-feed / Attention flag removed / Old skill
+activity-feed / Counts and failure on an agent row / Failed session
+activity-feed / Counts and failure on an agent row / Passes of the week
+activity-feed / Counts and failure on an agent row / Silent session
+activity-feed / Daily counts served to the page / Epic and subtask
+activity-feed / Daily counts served to the page / Skippers
+activity-feed / Date of the last pass / Current session ignored
+activity-feed / Date of the last pass / Cursor of a sense
+activity-feed / Date of the last pass / Failed pass does not move the cursor
+activity-feed / Date of the last pass / Never published
+activity-feed / Date of the last pass / Quiet pass moves the cursor
+activity-feed / Merging the sources / Run and pass of the same session
+activity-feed / Metric cards of the feed / Cards of a day
+activity-feed / Metric cards of the feed / Day without activity
+activity-feed / One pass per session / Quiet after work
+activity-feed / One pass per session / Two publications from one session
+activity-feed / Outcome of a pass / Neither summary nor quiet
+activity-feed / Outcome of a pass / Pass with nothing to do
+activity-feed / Outcome of a pass / Pass with work
+activity-feed / Outcome of a pass / Work after quiet in one session
+activity-feed / Place of the feed / View "Tasks"
+activity-feed / Presentation / Agent with quiet passes only
+activity-feed / Presentation / Quiet passes after a work pass
+activity-feed / Presentation / Skipper of a closed epic
+activity-feed / Presentation / Unknown format
+activity-feed / Session that ends without a pass / Agent forgets to publish
+activity-feed / Session that ends without a pass / Agent published before the end
+activity-feed / Session that ends without a pass / Session that crashes
+agent-launch / Cloud link / CLI that requires a terminal
+agent-launch / Cloud link / Cloud session
+agent-launch / Cloud link / Link surrounded by escape sequences
+agent-launch / Cloud link / No prefix
+agent-launch / Cloud link / Other prefix
+agent-launch / Cloud link / Prompt outside a shell
+agent-launch / Death by signal named / Session killed by a signal
+agent-launch / Detached and traced launch / Interact removed
+agent-launch / Detached and traced launch / Pawn from the page
+agent-launch / End of a unit killed before agent-run / Normal end
+agent-launch / End of a unit killed before agent-run / Unit killed by the OOM killer
+agent-launch / Launch on a simple task bound by the slots / Arbiter at the limit
+agent-launch / Launch on a simple task bound by the slots / Arbiter under the limit
+agent-launch / Launch on a simple task bound by the slots / Operator above the limit
+agent-launch / Launch on a simple task bound by the slots / Subtask at the limit
+agent-launch / Lock of a pawn on a simple task / Second pawn on a task
+agent-launch / Lock of a pawn on a simple task / Unblocker and a pawn at work
+agent-launch / Locks released by agent-end / Lock taken again meanwhile
+agent-launch / Locks released by agent-end / Pawn unit killed
+agent-launch / Manual launch of a resident / Resident already running
+agent-launch / Memory limits of an agent unit / Default limits
+agent-launch / Memory limits of an agent unit / Limit turned off
+agent-launch / Memory limits of an agent unit / Linter over the limit
+agent-launch / No real session in tests / Test suite
+agent-launch / Operator ends the lock of a pawn / Agent moves the task
+agent-launch / Operator ends the lock of a pawn / Back to proposed from the page
+agent-launch / PR slots / Count
+agent-launch / PR slots / No limit
+agent-launch / PR slots / PR of a subtask
+agent-launch / Pass on a PR asked from the page / Review from the page
+agent-launch / Pass on a PR asked from the page / Tick timer stopped
+agent-launch / Pass on a PR asked from the page / Unblock a PR
+agent-launch / Pawn blind to the board / Branch of the task 40
+agent-launch / Pawn blind to the board / Prompt of a pawn
+agent-launch / Prompt with the task as data / Instruction in a task
+agent-launch / Refusals of a pass asked from the page / Pawn already on the PR
+agent-launch / Refusals of a pass asked from the page / Repo without a review profile
+agent-launch / Refusals of a pass asked from the page / Task out of review
+agent-launch / Scope of an asked event in the wake template / Private template without the sentence
+agent-launch / Scope of an asked event in the wake template / Request alone
+agent-memory / Backup of the memory / Restore
+agent-memory / Forget / Expiry
+agent-memory / Forget / Stale entry
+agent-memory / Knowledge that belongs to a task or a signal / Key of a signal
+agent-memory / Memory tab on the page / Operator corrects a memory
+agent-memory / Memory tab on the page / Third-party site
+agent-memory / Owner of a memory / Another agent writes
+agent-memory / Read from a routine / Missing entry
+agent-memory / Read from a routine / Routine named by the option
+agent-memory / Read from a routine / Routine reads its memory
+agent-memory / Read from a routine / Unknown agent
+agent-memory / Read from a routine / Unsigned write from a routine
+agent-memory / Read the memory / Search
+agent-memory / Read the memory / Shared reading
+agent-memory / Write a memory entry / Agent remembers
+agent-memory / Write a memory entry / Replaced, not appended
+backup / Backup command / Copy to a folder
+backup / Backup command / Failing command
+backup / Careful pull / File that is not a backup
+backup / Careful pull / Forced pull
+backup / Deterministic dump / Nothing changed
+backup / Empty database refused / Empty database
+backup / Optional backup / No backup wanted
+backup / Outage for a failed backup / Destination unavailable then back
+base-team / Aftercare in the skipper skill / Aftercare named
+base-team / Closing work in the skipper skill / No closing command for an agent
+base-team / Closing work in the skipper skill / Skipper skill
+base-team / Draw of the arbiter in the contract / Arbiter section
+base-team / Draw of the arbiter in the contract / Sensor section
+base-team / Epic rule in the contract / Assembled skill of the arbiter
+base-team / Go-ahead in the base skills / Arbiter section
+base-team / Manual epic in the base skills / No mode command for an agent
+base-team / Manual epic in the base skills / Skipper skill
+base-team / Muted signal in the contract / Sensor reads its contract
+base-team / No engine step in a skill / Candidates of a project
+base-team / No engine step in a skill / Replaced skill
+base-team / No engine step in a skill / Step in a skill
+base-team / No task without a pawn in the contract / Pawn that stops
+base-team / No task without a pawn in the contract / Setting of the machine
+base-team / Pawn of a go-ahead in the captain skill / Ready task with a pawn
+base-team / Returning signal in the contract / Entry with a closed task
+base-team / Shipped residents / Clone without a private folder
+base-team / Short skill / Skill too long
+base-team / Skill named by the registry / Private skill under another name
+base-team / Skill named by the registry / Skill not found
+base-team / Urgent task of a resident / Security hole
+base-team / Wake asked for later in the base skills / Command in the contract only
+base-team / Wake asked for later in the base skills / Skipper skill names the wake
+board-page / "Events" tab / Agent filter
+board-page / "Events" tab / Another tab active
+board-page / "Events" tab / Order of the tab
+board-page / "New task" form / Hostile notes
+board-page / "New task" form / Nothing filled
+board-page / "New task" form / PR already tracked
+board-page / "New task" form / Task from a PR link
+board-page / "Next tick" mention of the "Events" tab / Evening
+board-page / "Next tick" mention of the "Events" tab / No time of the future
+board-page / "Next tick" mention of the "Events" tab / Timer running
+board-page / "Results" tab / Summary of an agent
+board-page / "Schedules" tab / Last run failed
+board-page / "Schedules" tab / Recurring schedule of a resident
+board-page / "Signals" tab / Backlog signal
+board-page / "Signals" tab / Create the task from the tab
+board-page / "Signals" tab / Due signal
+board-page / "Signals" tab / Ignore a family
+board-page / "Strongest signals" zone / Due member of a weak family
+board-page / "Strongest signals" zone / Fifteen slots
+board-page / "Strongest signals" zone / Signal with an open task
+board-page / "Strongest signals" zone / Weak signal
+board-page / "🛠️ Manual epics" zone / Epic set manual
+board-page / "🛠️ Manual epics" zone / Manual epic paused
+board-page / "🛠️ Manual epics" zone / Names of the zones
+board-page / "🛠️ Manual epics" zone / No manual epic
+board-page / "🛠️ Manual epics" zone / Order of the zones
+board-page / Actions of the "Schedules" tab / Cron that does not parse
+board-page / Actions of the "Schedules" tab / Job chosen in the list
+board-page / Actions of the "Schedules" tab / Remove in two clicks
+board-page / Activity in the "Results" tab / Passes per agent
+board-page / Activity in the "Results" tab / Week against the previous one
+board-page / Button that lifts a hold / Click on ▶
+board-page / Button that lifts a hold / Click on ▶ of the checks
+board-page / Button that lifts a hold / Interval, then checks
+board-page / Button that lifts a hold / Other hold
+board-page / Button that lifts a hold / Request held by the interval
+board-page / Buttons of each state / Merged task
+board-page / Buttons of each state / Pawn that will open no PR
+board-page / Cancel of a waiting request / Cancel from the tab
+board-page / Cancel of a waiting request / Fact without a cancel
+board-page / Card buttons / Card button
+board-page / Choice of the model of a schedule / Collector
+board-page / Choice of the model of a schedule / Model chosen in the modal
+board-page / Choice of the model of a schedule / Name not declared in a request
+board-page / Close button of an epic / Cancel
+board-page / Close button of an epic / Close with a reason
+board-page / Close button of an epic / No reason typed
+board-page / Collects in the feed / Collects that succeed
+board-page / Collects in the feed / Failed collect
+board-page / Count of the "Signals" tab / Count of the tab
+board-page / Create an epic from a signal / Epic of a signal
+board-page / Date of a waiting row of another day / Event of yesterday
+board-page / Date of a waiting row of another day / Planned today
+board-page / Date of a waiting row of another day / Planned tomorrow
+board-page / Declines on the row of a signal / Back after a merge
+board-page / Declines on the row of a signal / Declined once
+board-page / Declines on the row of a signal / Declined twice
+board-page / Diff of a field update / HTML in an old value
+board-page / Diff of a field update / Two lines changed
+board-page / Epic kanban / Column of a subtask
+board-page / Epic kanban / Rejected subtask
+board-page / Filter by state of the "Signals" tab / Backlog
+board-page / Filter by state of the "Signals" tab / Declined signals
+board-page / Filter by state of the "Signals" tab / Opening the tab
+board-page / Filter of the task table / Agent filter
+board-page / Filter of the task table / Default
+board-page / Filter of the task table / Task that gets a PR
+board-page / Folded history / Long decision
+board-page / Folded history / Reload keeps the fold
+board-page / History filter / All events
+board-page / History filter / Default filter
+board-page / Hold of a waiting wake in words / Agent running
+board-page / Hold of a waiting wake in words / Click held by the interval
+board-page / Hold of a waiting wake in words / Click in the evening
+board-page / Hold of a waiting wake in words / Nothing holds
+board-page / Hold of a waiting wake in words / Review held by the cap
+board-page / Hold of the checks in words / Comment during the checks
+board-page / Icons and labels of the buttons / Review button
+board-page / Icons and labels of the buttons / Reviewer with another icon
+board-page / Icons and labels of the buttons / Unblocker with another icon
+board-page / Ignore a signal from the page / One click
+board-page / Ignore a signal from the page / Two clicks
+board-page / Kanban card / Open a card
+board-page / Launch buttons / Active residents
+board-page / Launch buttons / Admiral turn from the page
+board-page / Launch buttons / Skipper running
+board-page / Lock of a task row / Lock of a PR
+board-page / Mark of a closing epic / Hostile reason
+board-page / Mark of a closing epic / Keep open from the row
+board-page / Mark of a closing epic / Row of a closing epic
+board-page / Modal of a schedule / Action of the row
+board-page / Modal of a schedule / Cron changed
+board-page / Modal of a schedule / Refresh while the modal is open
+board-page / Modal of a schedule / Refusal
+board-page / Mode button of an epic / Click on "Manual"
+board-page / Mode button of an epic / Closed epic
+board-page / Mode route of an epic / Route without a token
+board-page / Mode route of an epic / Simple task
+board-page / Mode route of an epic / Unknown value
+board-page / Name of a skipper in the feed / Long epic title
+board-page / Name of a skipper in the feed / Narrow window
+board-page / Name of the engine roles / Role name read from the registry
+board-page / One name per agent / Author of a lock
+board-page / One name per agent / The captain
+board-page / Only the active tab is built / Back to "Signals"
+board-page / Only the active tab is built / View "Tasks"
+board-page / Order of the "Signals" tab / Default order
+board-page / Order of the "Signals" tab / Oldest first
+board-page / PR slots in the header / No limit
+board-page / PR slots in the header / Slots full
+board-page / Pages of the "Signals" tab / Few rows
+board-page / Pages of the "Signals" tab / Filter on the third page
+board-page / Pages of the "Signals" tab / Second page
+board-page / Passes in the "Results" tab / Hostile summary
+board-page / Passes in the "Results" tab / Quiet passes hidden
+board-page / Past bulks in the "Events" tab / Past bulk
+board-page / Pause and resume from the page / Pause from the row
+board-page / Pause and resume from the page / Resume from the tab
+board-page / Paused and closed epics in the task table / Metrics
+board-page / Paused and closed epics in the task table / Paused epic
+board-page / Pending wakes in the "Waiting" block / Failed launch
+board-page / Pending wakes in the "Waiting" block / Two agents waiting
+board-page / Planned wakes in the "Events" tab / Skipper that asked to come back
+board-page / Queued state of 👊 and 👅 / Request delivered
+board-page / Queued state of 👊 and 👅 / Request held for the night
+board-page / Queued state of 👊 and 👅 / Request waiting
+board-page / Quiet ticks not listed / Quiet ticks
+board-page / Refusal reason on reject / Reject from the row
+board-page / Registry served to the page / Added resident
+board-page / Routes of the closing phase / Keep on an epic that is not closing
+board-page / Routes of the closing phase / Route without a token
+board-page / Row actions / Button disabled as in the modal
+board-page / Row actions / Epic
+board-page / Row actions / Reject from the row
+board-page / Row of the "Strongest signals" zone / Click on a row
+board-page / Row of the "Strongest signals" zone / Hostile title
+board-page / Row of the "Strongest signals" zone / Long family title
+board-page / Rows of a past bulk / Outcome of the session
+board-page / Signals of a task in its modal / Back to the history
+board-page / Signals of a task in its modal / Task born from a signal
+board-page / Signals of a task in its modal / Task without a signal
+board-page / Skipper button of a manual epic / Pawn asked from a card
+board-page / Stopped timer said at the click / Timer stopped
+board-page / Stopped timer said in the "Events" tab / Tick late
+board-page / Subtask questions / Subtask question
+board-page / Subtasks outside the main board / Finished subtask
+board-page / Subtasks outside the main board / Open subtask
+board-page / Target kinds of the schedule form / Job declared
+board-page / Target kinds of the schedule form / No job declared
+board-page / Task buttons by state / Paused task
+board-page / Task buttons by state / Proposed task with the investigation mark
+board-page / Task buttons by state / Ready task
+board-page / Task buttons by state / Rejected task
+board-page / Task buttons by state / Task in progress
+board-page / Task buttons by state / Task in review
+board-page / Text of the "Events" tab as data / Hostile title
+board-page / Text of the "Schedules" tab as data / Reason with markup
+board-page / Three views / First load
+board-page / Three views / Keyboard
+board-page / Three views / Link to a task
+board-page / Three views / Reload
+board-page / Timeline of the "Events" tab / Order of the timeline
+board-page / Verdict of a PR on the page / Gaps on a row
+board-page / Verdict of a PR on the page / Hostile reason
+board-page / Verdict of a PR on the page / New commit after a verdict
+board-page / Zones of the operator / Nothing to do
+board-page / Zones of the operator / Question while "Agents" is active
+board-page / Zones of the operator / Scrolled page
+board-security / Database text rendered as data / Hostile text in a task
+board-security / Local listening and checked Host / DNS rebinding
+board-security / No cross-origin reads / CORS preflight
+board-security / Processes without a shell / Title with metacharacters
+board-security / Token, Origin and Content-Type / Body too large
+board-security / Token, Origin and Content-Type / Image sent by a third-party site
+board-security / Token, Origin and Content-Type / POST without Origin
+board-security / Token, Origin and Content-Type / Stale token
+cli / Author of a launched agent / Launched arbiter signs as a skipper
+cli / Author of a launched agent / Launched arbiter signs as the operator
+cli / Author of a launched agent / Routine signs with its resident
+cli / Author of a launched agent / Shell of the operator
+cli / Author of a launched agent / Skipper signs with its launch name
+cli / Author of writes / Agent signed by the environment
+cli / Author of writes / Author with a typo
+cli / Author of writes / Extra author
+cli / Author of writes / Pawn of a task
+cli / Closing date in the reads / Open epic
+cli / Closing date in the reads / Short view of a closing epic
+cli / Exit codes / Missing task
+cli / Full bodies in the short view / Skipper pass
+cli / Mode of an epic in the reads / Automatic epic
+cli / Mode of an epic in the reads / Pawn of a subtask
+cli / Mode of an epic in the reads / Short view of a manual epic
+cli / Naming a task and long text / Body through stdin
+cli / Read one event / Body of an old event
+cli / Read the PR slots / Arbiter reads the slots
+cli / Reads of the schedules / Next run first
+cli / Reads of the schedules / Schedules of one skipper
+cli / Root / Isolated test
+cli / Root / Root through the environment
+cli / Schedule commands / Schedule created disabled
+cli / Schedule commands / Two targets
+cli / Schedule commands / Unknown schedule
+cli / Schedule fired by hand / Run by a skipper
+cli / Schedule fired by hand / Run of a collector schedule
+cli / Short view of a task / Short output
+cli / Strength in the short view of a task / Task of a strong signal
+cli / Versioned schema / Database from the future
+closed-values / Agent filters / Questions of an unknown author
+closed-values / Agent filters / Resident removed from the registry
+closed-values / Agent filters / Since the last pass of an unknown agent
+closed-values / Agent of a pass / Pass of a skipper
+closed-values / Agent of a pass / Pass of an unknown routine
+closed-values / Closed values of the API listed / Unknown state
+closed-values / Event kinds of the engine / Forged report
+closed-values / Event kinds of the engine / Forged state change
+closed-values / Event kinds of the engine / Forged verdict
+closed-values / Event kinds of the engine / Kind of a resident
+closed-values / Extra authors of the config / Name of a resident in authors
+closed-values / Extra authors of the config / Script of the operator
+closed-values / Keys of an API body / Typo in a launch body
+closed-values / Keys of an API body / Wrong type
+closed-values / Open inputs of text and new names / New family
+closed-values / Open references outside the engine / New outage tool
+closed-values / Refusal message / List of the valid forms
+closed-values / Refusal message / List of the valid values
+closed-values / Sources of the valid names / Author of the shipped systemd units
+closed-values / Sources of the valid names / Name of a private resident
+closed-values / Unknown source of a collect / Typo in a source
+closed-values / Valid value without a match / Resident without tasks
+closed-values / Value outside a closed set refused / Unknown agent filter
+collect / Collect agent / Simulated collect agent
+collect / Collector contract / Three signals written
+collect / Declaration of a source / Backlog source
+collect / Declaration of a source / Unknown source
+collect / Declaration refused / Unknown field
+collect / Failed collect / Timeout exceeded
+collect / Frequency of a source / Week elapsed
+collect / Frequency of a source / Weekly source
+collect / Known signals of a collect agent / Known signals
+collect / Rules of a line / Invalid line
+collect / Rules of a line / Second pass the same day
+collect / Source declared in the private folder / Private source
+collect / Source declared in the private folder / Same name on both sides
+collect / Wake ceiling / Twelve due signals
+collect / Waking an agent / Agent already running
+collect / Waking an agent / No due signal
+config-check / Agent unit limits checked / Bad size
+config-check / Agent unit limits checked / High above max
+config-check / Check command / Unknown key
+config-check / Check command / Valid configuration
+config-check / Closed values of the config refused at load / Reserved variable name
+config-check / Closed values of the config refused at load / Thresholds of an unknown agent
+config-check / Closed values of the config refused at load / Thresholds of an unknown agent in the check
+config-check / Closed values of the config refused at load / Unknown pawn mode
+config-check / Every unit is checked / Broken registry
+config-check / Every unit is checked / Two broken files
+config-check / Files of the private folder that nothing reads / Private notes
+config-check / Files of the private folder that nothing reads / Template with a typo
+config-check / Install refuses a broken configuration / Broken configuration at install
+config-check / Jobs and schedules checked / Job without its file
+config-check / Jobs and schedules checked / Schedule of a removed source
+config-check / Key of the PR count no longer read / Old key
+config-check / Model of a schedule checked / Unknown model of a schedule
+config-check / Names of models and permissions checked / Name that nothing uses
+config-check / Names of models and permissions checked / Unknown model of a resident
+config-check / Pawn template and report argv checked / Private pawn template without these words
+config-check / Pawn template and report argv checked / Report argv without the session
+config-check / Report format / JSON report
+config-check / Resident scheduled twice / Two schedulers for one routine
+config-check / Review settings checked / List not declared
+config-check / Review settings checked / Private template without the verdict line
+config-check / Review settings checked / Template not found
+config-check / Right without effect reported / Private registry with the old right
+config-check / Routines without a schedule / Resident with a schedule of the board
+config-check / Routines without a schedule / Resident woken by events
+config-check / Routines without a schedule / Routine never scheduled
+config-check / Unknown variable in a harness argument list / Typo in a variable
+config-check / Values checked before use / Collector author
+config-check / Values checked before use / Collector script missing
+config-check / Values checked before use / Harness binary missing
+config-check / Wait for the checks checked / Flag without a subscription
+config-check / Wait for the checks checked / Value out of range
+config-check / Wake settings checked / Unknown day
+config-check / What the check writes / Check during a pass
+crew-state / Crew line / Click
+crew-state / Crew line / Idle crew
+crew-state / Crew line / Stopped crew
+crew-state / Fresh state on an unchanged board / Quiet tick
+crew-state / Fresh state on an unchanged board / Timer that stops
+crew-state / State of the crew / Evening
+crew-state / State of the crew / Nothing waits
+crew-state / State of the crew / Pawn at work
+crew-state / State of the crew / Timer stopped
+crew-state / Work held back / Harness logged out
+crew-state / Work held back / No free slot
+crew-state / Work held back / Slots full with nothing to launch
+epics / Admiral turn, by the timer, the CLI or the page / Admiral route without a check
+epics / Admiral turn, by the timer, the CLI or the page / HTTP route of the admiral
+epics / Admiral turn, by the timer, the CLI or the page / Open question on a subtask
+epics / Admiral turn, by the timer, the CLI or the page / Operator epic and 15 PRs
+epics / Admiral turn, by the timer, the CLI or the page / Plan to approve
+epics / Approved plan / Agent epic that needs the operator
+epics / Approved plan / Approval by an answer of the captain
+epics / Approved plan / The captain and an agent epic
+epics / Approved plan / The captain and an operator epic
+epics / Approved plan / The skipper does not approve its plan
+epics / Closing asked by the operator / Epic already closing
+epics / Closing asked by the operator / No reason
+epics / Closing asked by the operator / Operator asks to close
+epics / Closing asked by the operator / Skipper asks to close
+epics / Closing in the prompt of a skipper pass / Pass during the closing
+epics / Closing in the prompt of a skipper pass / Pass outside the closing
+epics / Closing kept through a pause / Pause during the closing
+epics / Comment on a task of an epic / Arbiter comments on the epic
+epics / Comment on a task of an epic / Resident comments on a subtask
+epics / Comment on a task of an epic / Skipper of another epic comments
+epics / Creation and origin of an epic / Epic made by an agent
+epics / Creation and origin of an epic / Epic made by hand
+epics / Creation and origin of an epic / Epic made from the page
+epics / Creation and origin of an epic / Epic of an agent already ready
+epics / Creation and origin of an epic / Mini-epic of a resident
+epics / Creation and origin of an epic / Same source
+epics / Engine launches nothing for a manual epic / Admiral turn
+epics / Engine launches nothing for a manual epic / Back to automatic
+epics / Engine launches nothing for a manual epic / PR of a subtask merged
+epics / Engine launches nothing for a manual epic / Ready subtask of a manual epic
+epics / Engine launches nothing for a manual epic / Review of a subtask
+epics / Engine steps on an epic / Admiral round
+epics / Engine steps on an epic / Engine name typed by an agent
+epics / Engine steps on an epic / Merge seen by the watch
+epics / Engine steps on an epic / Pawn that calls the board
+epics / Engine steps on an epic / Report of a pawn
+epics / Epic closed by its skipper / Abandon during the closing
+epics / Epic closed by its skipper / Page asks merged
+epics / Epic closed by its skipper / Skipper ends the closing
+epics / Epic closed by its skipper / Way out of the operator
+epics / Epic command reserved for the operator / Agent creates an operator epic
+epics / Epic kept open / Epic not closing
+epics / Epic kept open / Operator keeps the epic open
+epics / Epic kept open / Skipper leaves the closing
+epics / Launches asked on a manual epic / One pass asked from the page
+epics / Launches asked on a manual epic / Skipper launches a pawn on the operator's ask
+epics / Manual epic paused / Pause and resume
+epics / Milestone candidates / Cap
+epics / Milestone candidates / Too-complex refusal that doubles
+epics / Mode in the prompt of a skipper pass / Pass on a manual epic
+epics / Mode in the prompt of a skipper pass / Pass on an automatic epic
+epics / Mode of an epic / Operator sets an epic manual
+epics / Mode of an epic / Simple task
+epics / Mode of an epic / Skipper sets its epic manual
+epics / Mode of an epic / Unknown value
+epics / Paused epic / Admiral turn and paused epic
+epics / Paused epic / Resume an epic with an approved plan
+epics / Paused epic / Skipper of a paused epic
+epics / Pawn tracking / Cloud pawn still at work
+epics / Pawn tracking / Pawn finished without a PR
+epics / Pawns that the admiral does not launch / Agent epic at the limit
+epics / Pawns that the admiral does not launch / Five subtasks at work
+epics / Pawns that the admiral does not launch / Limit absent
+epics / Refusal of a write on an epic / Message of the refusal
+epics / Refusal of a write on an epic / Nothing recorded
+epics / Shape of an epic / Emoji already taken
+epics / Shape of an epic / Epic without an emoji
+epics / Skipper pass / Lock of the skipper
+epics / Skipper pass / Lock taken
+epics / Skipper pass / Skipper woken by a tick
+epics / Skipper woken by the closing / Automatic epic
+epics / Skipper woken by the closing / Manual epic
+epics / Skipper woken by the closing / Question during the closing
+epics / State of an epic at creation / Arbiter creates a ready epic
+epics / Subtask pawn blind to orchestration / Prompt of a subtask pawn
+epics / Subtasks on a single level / Sub-subtask
+epics / Trace of a PR pass on a subtask / Other kind
+epics / Trace of a PR pass on a subtask / Subtask without a PR
+epics / Trace of a PR pass on a subtask / Unblocker writes what it did
+epics / Trace of a change of mode / Event of the switch
+epics / Trace of a change of mode / Same mode twice
+epics / Verdict of a review on a subtask / Review pawn of the PR of a subtask
+epics / Writers of an epic / Creator of a mini-epic
+epics / Writers of an epic / Operator on the command line
+epics / Writers of an epic / Other event on an epic
+epics / Writers of an epic / Pawn launched by a resident
+epics / Writers of an epic / Resident updates a subtask
+epics / Writers of an epic / Skipper of another epic
+epics / Writers of an epic / Skipper of the epic
+epics / Writers of an epic / Skipper pass launched by a resident
+epics / Writers of an epic / Subtask added by a resident
+generic-engine / No personal default value / Minimal config
+harness / Declaration file / No declaration
+harness / Declaration file / Unknown field
+harness / Entry of the cloud harness / Cloud not declared
+harness / Entry of the cloud harness / Cloud suspended
+harness / Entry of the cloud harness / Report argv
+harness / Entry of the local harness / Binary not found
+harness / Entry of the local harness / Other harness
+harness / Entry of the local harness / Skipper not declared
+harness / Folders of the harness / Memory folder in a skill
+harness / Folders of the harness / No sessions folder
+harness / Former format refused / Former file
+harness / Login of the harness / Check that hangs
+harness / Login of the harness / Example declares the login
+harness / Login of the harness / Incomplete login entry
+harness / Named models and permissions / No model declared
+harness / Named models and permissions / Unknown name
+harness / Options of the engine / Harness without a session id
+harness / Options of the engine / Three options
+harness / Order of the arguments / Cloud launch
+harness / Order of the arguments / Local launch
+harness / Shipped example / Example copied
+harness / Variables of the permissions / Command of the board
+locks / A task and its PR are one thing / Epic and subtask
+locks / A task and its PR are one thing / Other spelling in the task
+locks / A task and its PR are one thing / PR attached after the first lock
+locks / A task and its PR are one thing / PR of a task in work
+locks / A task and its PR are one thing / Task of a PR in work
+locks / Atomic acquisition / Two agents, one key
+locks / Ephemeral data / Dump with locks
+locks / Expiry / Expired lock
+locks / Link of a PR with both keys held / Two agents before the link
+locks / Lock of an epic or a subtask / Lock of the admiral
+locks / Lock of an epic or a subtask / Resident locks an epic
+locks / Lock of an epic or a subtask / Resident locks the PR of a subtask
+locks / Lock of an epic or a subtask / Resident removes the lock of a pawn
+locks / Locks of a work / Free work
+locks / Locks of a work / Reviewer before a review
+locks / One key for a PR / Two spellings of one PR
+locks / Removal of a lock / Typo in an unlock
+locks / Three key forms / Fingerprint of a task
+locks / Three key forms / Key without a known form
+locks / Three key forms / Lock of a task
+locks / Three key forms / Pass of an unknown routine
+on-demand-server / One request at a time / Launching an agent
+on-demand-server / Polling with ETag / Midnight in local time
+on-demand-server / Polling with ETag / Write by an agent
+on-demand-server / Socket activation / First connection
+on-demand-server / Stop on inactivity / Hidden tab
+operator-todos / Backup of the to-dos / Restore
+operator-todos / Close a to-do from the modal / Result expected
+operator-todos / Cycle of a to-do / Agent cannot mark done
+operator-todos / Cycle of a to-do / Author drops its to-do
+operator-todos / Cycle of a to-do / Done with a result
+operator-todos / No open duplicate to-do / Added twice
+operator-todos / No to-do from the skipper of a manual epic / Force elsewhere
+operator-todos / No to-do from the skipper of a manual epic / Forced to-do
+operator-todos / No to-do from the skipper of a manual epic / To-do on a subtask
+operator-todos / Read the to-dos / Agent reads the result
+operator-todos / Shape of a to-do / Text to send
+operator-todos / Shape of a to-do / To-do on no task
+operator-todos / Shape of a to-do / Unknown kind
+operator-todos / Shape of a to-do / Wrong attachment
+operator-todos / Title of a to-do opens it / Click on the title
+operator-todos / To-do modal / Script in the body
+operator-todos / To-do modal / Several commands
+operator-todos / To-do on a task of an epic / To-do by the PR of a subtask
+operator-todos / To-do on a task of an epic / To-do by the id of a subtask
+operator-todos / To-do routes / Third-party site
+operator-todos / To-do zone on the page / Link to the task
+operator-todos / To-do zone on the page / Long message stays out of the list
+outages / Lifting and history / Repaired from the page
+outages / Login command in the banner / Copy the command
+outages / Login outage lifted by the engine / Operator logs in again
+outages / Login outage reported by the engine / Expired login
+outages / Login outage reported by the engine / Failure every tick
+outages / One open outage per tool / Second report
+outcome / Idempotence / Second pass
+outcome / Idempotence / Signal back
+outcome / Loop with the collect / Failed collect
+outcome / Merge day and linked signals / Family task
+outcome / Outcome rule / Confirmed
+outcome / Outcome rule / No proof
+outcome / Outcome rule / Pending
+outcome / Persistent outcome without a question / Question from before the upgrade
+outcome / Persistent outcome without a question / Signal back after a merge
+outcome / Summary of the week / Week on a test database
+outcome / Summary per agent / Refusals by reason
+pawn-report / Answer of the report command / Exact copy
+pawn-report / Answer of the report command / Harness not logged in
+pawn-report / Duration of the lock of a cloud pawn / Default reading times
+pawn-report / Folder of a reading / Clone untouched
+pawn-report / Folder of a reading / Session that pushed a branch
+pawn-report / Outcome line of a pawn / Long reason
+pawn-report / Outcome line of a pawn / Outcome after the report
+pawn-report / Outcome line of a pawn / Prompt of a pawn
+pawn-report / PR named by the report / Pawn ignored the branch suffix
+pawn-report / PR named by the report / URL outside the registry
+pawn-report / Pawn still running / Long pawn
+pawn-report / Pawn still running / Pawn that waits for a background command
+pawn-report / Pawn still running / Silent pawn
+pawn-report / Reading of a cloud pawn / No PR after thirty minutes
+pawn-report / Reading of a cloud pawn / PR opened in time
+pawn-report / Reading of a cloud pawn / Tick stopped during a reading time
+pawn-report / Report in the history of the task / Captain woken
+pawn-report / Report in the history of the task / No outcome line at the last reading
+pawn-report / Report is data / Script in a report
+pawn-report / Report of a local pawn / Local pawn drops the task
+pawn-report / Task without a PR goes back to proposed / Subtask of an epic
+pawn-report / Task without a PR goes back to proposed / Task already fixed
+pawn-report / Verdict of a pawn that opens no PR / Hostile reason
+pawn-report / Verdict of a pawn that opens no PR / Prompt names the verdict
+pr-health / Backup / Restore
+pr-health / Detail of a score on demand / Read the detail
+pr-health / Detail of a score on demand / Request without the token
+pr-health / Old scores are history / Old command
+pr-health / Old scores are history / Old event
+pr-review / Cap on running reviews / Fifteen PRs rebased at once
+pr-review / Failed review / Answer without a verdict
+pr-review / Failed review / Second failure
+pr-review / Launch of a review pawn / Clone untouched
+pr-review / Launch of a review pawn / Profile of the repo
+pr-review / One review per sha / Checks pass on a reviewed sha
+pr-review / One review per sha / Tick during a review
+pr-review / PRs left alone / Evening push
+pr-review / PRs left alone / Pawn about to push
+pr-review / PRs that get a review / Draft
+pr-review / PRs that get a review / New commit on the PR of a task
+pr-review / PRs that get a review / PR without a task
+pr-review / PRs that get a review / Repo without a profile
+pr-review / Reading the verdicts / No review
+pr-review / Reading the verdicts / Review running
+pr-review / Review asked from the page / Asked review before the others
+pr-review / Review asked from the page / Owner asks a second review
+pr-review / Review asked from the page / Review already running
+pr-review / Review asked from the page / Second opinion
+pr-review / Review template blind to the board / Instruction in a task
+pr-review / Review template blind to the board / Prompt of a review pawn
+pr-review / Reviews in the backup / Restore
+pr-review / Settle delay after a push / Two pushes in three minutes
+pr-review / Stateless review / Owner corrects the task
+pr-review / Verdict line / Gaps after the list
+pr-review / Verdict line / Verdict in Markdown
+pr-review / Verdict wakes the owner of the task / Gaps on a simple task
+pr-review / Verdict wakes the owner of the task / Gaps on a subtask
+pr-review / Verdict wakes the owner of the task / Ok after ok
+pr-review / Verdict written by the engine / Answer names another sha
+pr-review / Verdict written by the engine / Script in an answer
+pr-view / Count of the view / PRs that wait for an agent
+pr-view / Counts of merged PRs / Day and week
+pr-view / Counts of merged PRs / Merge after midnight in local time
+pr-view / Counts of merged PRs / Merge seen late
+pr-view / Counts of merged PRs / Monday
+pr-view / Filters of the view / Agent chosen
+pr-view / Groups by epic / PRs of an epic
+pr-view / Groups by next step / Nothing to read or merge
+pr-view / Groups by next step / PRs with nothing to do
+pr-view / Groups by next step / Unfolded zone
+pr-view / Next step of a PR / Changes requested
+pr-view / Next step of a PR / Conflict while the checks run
+pr-view / Next step of a PR / Green PR out of draft
+pr-view / Next step of a PR / Green draft
+pr-view / Next step of a PR / New commit after gaps
+pr-view / Next step of a PR / No review expected
+pr-view / Open PRs in one view / Merged PR
+pr-view / Open PRs in one view / PR of a subtask
+pr-view / Open PRs in one view / PR without a task
+pr-view / Row of a PR / Gaps
+pr-view / Row of a PR / Hostile title
+pr-view / Row of a PR / Task code
+pr-view / Unblock from the row / Request on a blocked PR
+pr-watch / Date of a merge / Database from before the change
+pr-watch / Date of a merge / PR without a task
+pr-watch / Default watch command reads the running checks / Checks ended with a failure
+pr-watch / Default watch command reads the running checks / Checks restarted after a push
+pr-watch / Default watch command reads the running checks / One job red, two jobs running
+pr-watch / End of a cloud pawn lock / PR linked
+pr-watch / Events of a PR / New commit
+pr-watch / Events of a PR / Nothing changed
+pr-watch / Events of the discussion of a PR / Comment of a bot
+pr-watch / Events of the discussion of a PR / Reply in an old thread
+pr-watch / Events of the discussion of a PR / Review with two new threads
+pr-watch / Facts written under a lock / Unblocker at work on the PR
+pr-watch / Failed watch / Laptop closed during a tick
+pr-watch / Failed watch / Outage of an agent
+pr-watch / Failed watch / gh is not logged in
+pr-watch / Fields of a PR / Missing field
+pr-watch / Fields of a PR / Other forge
+pr-watch / First watch of a repo / Restored database
+pr-watch / Link by the branch suffix / Branch of a human
+pr-watch / Link by the branch suffix / Cloud pawn opens its PR
+pr-watch / Link by the branch suffix / Suffix of another repo
+pr-watch / Link by the branch suffix / Task already linked
+pr-watch / Merged PR / Operator merges
+pr-watch / Merged PR / Paused task
+pr-watch / No event after the end of a PR / Comment of a bot after the merge
+pr-watch / No event after the end of a PR / PR reopened
+pr-watch / No event after the end of a PR / Review in the watch of the merge
+pr-watch / PR closed without a merge / PR closed
+pr-watch / Pending while a check runs / Script of another forge
+pr-watch / Read only / Watch of a repo
+pr-watch / Replaced check / Run cancelled by hand
+pr-watch / Replaced check / Title check restarted
+pr-watch / Review state of a PR / Bot
+pr-watch / Review state of a PR / One approval, one request
+pr-watch / Snapshot / Checks of a PR
+pr-watch / Snapshot / Mergeable not computed yet
+pr-watch / Snapshot / Title changed on the forge
+pr-watch / Unresolved threads / Thread resolved
+pr-watch / Watch command / Default
+pr-watch / Watch command / Hostile branch name
+private-overlay / Optional private folder / No private folder
+private-overlay / Private config / Invalid private config
+private-overlay / Private config / Private config present
+private-overlay / Private file added / Private routine
+private-overlay / Private file at the same path / Collector declaration replaced
+private-overlay / Private file at the same path / No private file
+private-overlay / Private file at the same path / Template replaced
+private-overlay / Visible replacements / Skill replaced
+project-language / Language guard / Forgotten message in French
+project-language / Language guard / Wanted exception
+project-language / Name of the project and of the units / Installation
+project-language / Name of the project and of the units / Session of a pawn
+project-language / Texts in English / Private template in another language
+project-language / Texts in English / Usage error
+questions / An answer launches nothing / Answer to the skipper
+questions / An answer launches nothing / No tick
+questions / An answer launches nothing / Plan approved by the answer
+questions / Attachment by PR URL / Question about a tracked PR
+questions / Card of a question with a detail / Free answer in the modal
+questions / Card of a question with a detail / Hostile detail
+questions / Card of a question with a detail / Question with a detail
+questions / Card of a question with a detail / Short question
+questions / Cycle and trace / Answer from the page
+questions / Detail of a question / Detail too long
+questions / Detail of a question / Question with a detail
+questions / Detail of a question / Same question, new detail
+questions / New commit wakes the author of a question / Author already subscribed
+questions / New commit wakes the author of a question / New head sha under a question
+questions / No open duplicate / Question asked again
+questions / No question from the skipper of a manual epic / Another author
+questions / No question from the skipper of a manual epic / Automatic epic
+questions / No question from the skipper of a manual epic / Question on the PR of a subtask
+questions / No question from the skipper of a manual epic / Question on the epic
+questions / Question ends with its PR / PR merged with an open question
+questions / Question ends with its PR / Question already answered
+questions / Question ends with its PR / Question on a task without a PR reference
+questions / Question on a task of an epic / Question by the PR of a subtask
+questions / Question on a task of an epic / Question by the id of a subtask
+questions / Question on a task of an epic / Skipper asks on its epic
+questions / Question that names a to-do / Message ready for a decision
+questions / Shape of a question / Four options
+questions / Shape of a question / Long question
+questions / Shape of a question / Too long
+repos / Agents in the repo of the task / Pawn of a guest repo
+repos / Guest note in a prompt / Pawn prompt of a guest repo
+repos / Guest repo reserved for the operator / An agent in a guest repo
+repos / Guest repo reserved for the operator / Epic born from an agent
+repos / Guest repo reserved for the operator / Subtask of an epic of the operator
+repos / Implicit repo without a readable remote / Folder without git
+repos / Registry of repos / Default missing
+repos / Registry of repos / Guest default
+repos / Registry of repos / Implicit repo read from git
+repos / Repo of a task / Task without a repo
+repos / Review pawn in the repo of the PR / Review of a PR of another repo
+repos / Review profile of a repo / Field missing
+repos / Review profile of a repo / Former field
+repos / Review profile of a repo / Fuller template of a user
+repos / Review profile of a repo / Two repos, two choices
+repos / Visible repo / List
+routines / Generated instruction / Named routine
+routines / Generated instruction / Two residents, one instruction
+routines / Instruction of the skipper rendered once / Value that contains a variable
+routines / Instruction specific to a resident / Private file kept
+routines / Steps of a pass in the instruction / Scheduled pass
+schedules / Collectors and jobs at any hour / Collect before the active hours
+schedules / Cron expression / Name of a day
+schedules / Cron expression / Six fields
+schedules / Cron expression / Step in a range
+schedules / Cron of an agent inside the active hours / Every day
+schedules / Cron of an agent inside the active hours / First of the month
+schedules / Cron of an agent inside the active hours / One time too late
+schedules / Date of an agent inside the active hours / Evening
+schedules / Date of an agent inside the active hours / No active hours
+schedules / Date of an agent inside the active hours / Saturday
+schedules / Due schedules fired by the tick / Disabled schedule
+schedules / Due schedules fired by the tick / Minute matched since the last tick
+schedules / Edit of a schedule / Cron replaced by a date
+schedules / Edit of a schedule / Date moved
+schedules / Edit of a schedule / Reason only
+schedules / Edit of a schedule / Refused rule
+schedules / Job declared in the config / Argv that is a text
+schedules / Job declared in the config / Timeout
+schedules / Missed runs / Machine started late
+schedules / Missed runs / Next run while the wake waits
+schedules / Missed runs / One-shot schedule three days late
+schedules / Missed runs / Short stop
+schedules / Missed runs / Tick stopped for a weekend
+schedules / Model of a schedule / Model on a job
+schedules / Model of a schedule / Skipper asks a model
+schedules / Model of a schedule / Strong pass once a week
+schedules / One-shot schedule / Date in the past
+schedules / One-shot schedule / Date reached
+schedules / Order of the models / Name removed from the harness
+schedules / Order of the models / One-shot schedule
+schedules / Order of the models / Schedule before resident
+schedules / Reason of a schedule as data / Hostile reason
+schedules / Result of a firing / Former result
+schedules / Result of a firing / Job that fails
+schedules / Result of a firing / Resident removed from the registry
+schedules / Route of the edit / Edit without a token
+schedules / Route of the edit / Schedule fired in the meantime
+schedules / Route of the edit / Target in the body
+schedules / Routes of the schedules / Command sent by the page
+schedules / Routes of the schedules / Read without a token
+schedules / Schedule / Cron and date together
+schedules / Schedule / Recurring schedule
+schedules / Schedule of a collector or of a job / Collector
+schedules / Schedule of a collector or of a job / Job still running
+schedules / Schedule of a manual epic / Manual epic
+schedules / Schedule of a resident or of a skipper / Skipper asked to come back
+schedules / Schedule of a resident or of a skipper / Wake still pending
+schedules / Schedules created by the migration / Database of version 16
+schedules / Schedules of a closed epic / Epic closed with a pending schedule
+schedules / Start of a rule / New time already past today
+schedules / Start of a rule / Reason changed just before the tick
+schedules / Start of a rule / Schedule enabled after its time
+schedules / Targets of a schedule / Closed epic
+schedules / Targets of a schedule / Unknown job
+schedules / Writers of a schedule / Fourth pending schedule of an epic
+schedules / Writers of a schedule / Resident
+schedules / Writers of a schedule / Skipper asks a cron
+schedules / Writers of a schedule / Skipper asks to come back
+schedules / Writers of a schedule / Skipper of another epic
+signals / Annotate a signal / Annotation replaced
+signals / Annotate a signal / Knowledge kept on the signal
+signals / Annotate a signal / Unknown key
+signals / Annotation on the page / Operator corrects an annotation
+signals / Annotation on the page / Third-party site
+signals / Authors of an annotation / Unknown author
+signals / Backlog signal / Backlog family
+signals / Backlog signal / Debt seen three days
+signals / Backup of the annotations / Restore
+signals / Backup of the registry / Restore
+signals / Configurable thresholds / Override per agent
+signals / Decline a signal / Arbiter declines a due signal
+signals / Decline a signal / No text
+signals / Decline a signal / Second decline
+signals / Decline a signal / Unknown key
+signals / Declines in the reads and the backup / Never declined
+signals / Declines in the reads and the backup / Restore
+signals / Due family / Five fingerprints
+signals / Due family / Four fingerprints
+signals / Due signal / Linked task open or closed
+signals / Due signal / Outside the window
+signals / Due signal / Three days out of seven, edges included
+signals / Epic from a signal / Epic of a due signal
+signals / Epic from a signal / Open task
+signals / Follow-up task in the link of a signal / Second try at work
+signals / Follow-up task in the link of a signal / Second try merged
+signals / Mute / Muted signal
+signals / Note a signal / Author that is not an agent
+signals / Note a signal / Two passes on the same day
+signals / Note of a muted signal / Sensor notes a muted signal
+signals / Open family / Closed family
+signals / Open family / Open family without owner
+signals / Open family / Skipper notes a tool problem
+signals / Page actions on a signal / Create the task
+signals / Page actions on a signal / Open task
+signals / Page actions on a signal / Signal back after a merge
+signals / Page actions on a signal / Third-party site
+signals / Penalty of a declined signal / Back after a merge
+signals / Penalty of a declined signal / Declined again after the merge
+signals / Penalty of a declined signal / Declined once
+signals / Penalty of a declined signal / Declined twice
+signals / Penalty of a declined signal / Family key equal to the fingerprint
+signals / Penalty of a declined signal / Signal and family declined
+signals / Proposed resumption / After seven days
+signals / Proposed resumption / Before seven days
+signals / Proposed resumption / Pause that restarts
+signals / Rank share of a signal / Alone in its source
+signals / Rank share of a signal / Same count over the window, another intensity
+signals / Rank share of a signal / Source where every count is the same
+signals / Read the registry / History
+signals / Return of a declined signal / Declined family
+signals / Return of a declined signal / Declined yesterday
+signals / Return of a declined signal / It comes back
+signals / Return of a declined signal / It stops
+signals / Signal back after a merge / Declined after it came back
+signals / Signal back after a merge / The fix did not hold
+signals / Signal freed from an ignored task / Ignored without a decline
+signals / Signal freed from an ignored task / Merged task
+signals / Signal freed from an ignored task / Task sent back to the memory
+signals / Strength in the reads and the order of the due list / Order of the due list
+signals / Strength in the reads and the order of the due list / Same strength
+signals / Strength of a family and of a declined signal / Declined yesterday
+signals / Strength of a family and of a declined signal / Family
+signals / Strength of a signal / Loud source against a steady one
+signals / Strength of a signal / Not seen in the window
+signals / Strength of a signal / Rank inside a source
+signals / Strength of a signal / Steady and alone in its source
+signals / Thresholds per family / Override per family
+skill-assembly / Assembly before a pass / Skill modified before a launch
+skill-assembly / Assembly before a pass / Unreadable private file at the lock
+skill-assembly / Assembly command / Second call
+skill-assembly / Assembly command / Skill removed
+skill-assembly / Assembly order of a skill / Private skill with a contract
+skill-assembly / Assembly order of a skill / Unknown contract
+skill-assembly / Identical output without private data / Non-regression proof
+skill-assembly / Links to the skills folder of the harness / Name already taken
+skill-assembly / Links to the skills folder of the harness / Old link to the base
+skill-assembly / Links to the skills folder of the harness / Skill of another project
+skill-assembly / Routine served from the output / Manual launch with a private routine
+skill-assembly / Variables / Braces of an example
+skill-assembly / Variables / Name of the engine
+skill-assembly / Variables / Variable replaced
+starter / Collector ci-failures / Red and green workflows
+starter / Collector ci-failures / gh fails
+starter / Collector todo-comments / Two files with comments
+starter / Starter copied by init / Existing private folder
+starter / Starter copied by init / Fresh clone
+starter / Starter copied by init / Root without a starter
+starter / Starter crew / Starter assembled
+tasks / Authors and agent of a follow-up task / Agent kept
+tasks / Authors and agent of a follow-up task / Epic
+tasks / Authors and agent of a follow-up task / Sensor adds a follow-up
+tasks / Earlier try in the reads and the mission / Mission of a second try
+tasks / Earlier try in the reads and the mission / Task without an earlier try
+tasks / Editable operator note / Agent event
+tasks / Editable operator note / Agent on the command line
+tasks / Editable operator note / Edit a note from the page
+tasks / Editable operator note / Missing event
+tasks / Follow-up task / Already followed
+tasks / Follow-up task / Open task
+tasks / Follow-up task / Second try after a merge
+tasks / Follow-up task / Third try
+tasks / Go-ahead by the operator only / A pause taken from proposed
+tasks / Go-ahead by the operator only / The PR watch links a PR to a proposed task
+tasks / Go-ahead by the operator only / The arbiter draws a task
+tasks / Go-ahead by the operator only / The captain launches a pawn on a proposed task
+tasks / Go-ahead by the operator only / The captain moves a proposed task
+tasks / Go-ahead by the operator only / The operator gives the go-ahead
+tasks / Go-ahead launches the pawn / Forbidden task
+tasks / Go-ahead launches the pawn / Go-ahead on a proposed task
+tasks / Go-ahead launches the pawn / Task created ready
+tasks / Idempotent history / Replayed import
+tasks / Justified complexity / not-easy without a reason
+tasks / Kind reserved to the engine / Forged edit
+tasks / No second task for a PR / PR already tracked
+tasks / No second task for a PR / PR of a merged task
+tasks / Operator task wakes the arbiter, launches nothing / Arbiter subscribed
+tasks / Operator task wakes the arbiter, launches nothing / PR merged after the creation
+tasks / Operator task wakes the arbiter, launches nothing / Pause right away
+tasks / Operator task wakes the arbiter, launches nothing / Task with a PR link
+tasks / Pause a task / Merged task
+tasks / Pause a task / Pause a task with a PR
+tasks / Pause a task / Pause that restarts
+tasks / Pause authors / An agent on a paused task
+tasks / Pause authors / Arbiter on a subtask
+tasks / Pause authors / Arbiter on an epic
+tasks / Paused state in the schema / Existing database
+tasks / Paused task outside the default list / List of the captain
+tasks / Pawn held by the login outage / Go-ahead during the login outage
+tasks / Pawn held by the login outage / Pawn starts after the login
+tasks / Pawn held by the login outage / Task paused meanwhile
+tasks / Read the operator notes / Agent notes excluded
+tasks / Read the operator notes / Since the last pass of the captain
+tasks / Refusal reason / Reason without a rejection
+tasks / Refusal reason / Reject with a reason by the CLI
+tasks / Refusal reason / Repropose a task
+tasks / Resume a task / Resume a task in progress
+tasks / Resume a task / Resume a task rejected by mistake
+tasks / State cycle / State change from the page
+tasks / State of an operator task / With a PR
+tasks / State of an operator task / Without a PR
+tasks / Task created by the operator / Empty form
+tasks / Task created by the operator / Notes only
+tasks / Task created by the operator / PR link only
+tasks / Task created by the operator / Registry without an arbiter
+tasks / Title and fingerprint of an operator task / Title from the PR
+tasks / Title and fingerprint of an operator task / Title from the notes
+tasks / Trace of a field update / Plan changed
+tasks / Trace of a field update / Same value
+tasks / UTC dates / Dated event
+tasks / Unique fingerprint / Duplicate
+tasks / Unique fingerprint / Two simultaneous creations
+team / Contract named by the registry / Registry without a contract
+team / Merge of the private registry / Private resident added
+team / Merge of the private registry / Resident replaced
+team / Merge of the private registry / Two identical passes after the merge
+team / Permissions of the reviews / Permissions not chosen
+team / Private registry alone / Entirely private registry
+team / Registry of residents / Resident added without recompiling
+team / Registry of residents / Review pass of a former registry
+team / Registry of residents / Unknown agent
+team / Resident of the unblock route / Registry without the right
+team / Resident of the unblock route / Review route
+team / Resident of the unblock route / Unblock route
+team / Right without effect / Private registry with the old right
+team / Rights read from the registry / Arbiter pauses a subtask
+team / Rights read from the registry / Arbiter pauses a task
+team / Rights read from the registry / Current registry
+team / Rights read from the registry / Right absent
+team / Roles of the engine / Role absent
+team / Roles of the engine / Roles of the registry
+team / Settings of an agent / Model of the pawns
+team / Settings of an agent / Resident with a model
+team / Settings of an agent / Skipper with its work folder
+team / Wake subscription of a resident / Base registry
+team / Wake subscription of a resident / Resident of the private folder subscribes
+team / Wake subscription of a resident / Unknown kind
+team / Wake subscription of a resident / Wait flag of another type
+vocabulary / Agents, residents and roles of the engine / Pass launched from the page
+vocabulary / Agents, residents and roles of the engine / Private template of the former pass
+vocabulary / Agents, residents and roles of the engine / Reserved id
+vocabulary / Agents, residents and roles of the engine / Resident named like the review role
+vocabulary / Agents, residents and roles of the engine / Template of a pawn
+vocabulary / Agents, residents and roles of the engine / Template of a review
+vocabulary / Collector contract in English / Unknown field
+vocabulary / Commands and config / Guest repo
+vocabulary / Fields of a task and of a signal / Agent of a task
+vocabulary / Folders, files and keys / Failed collect
+vocabulary / Folders, files and keys / Lock of a pass
+vocabulary / Folders, files and keys / Registry read
+vocabulary / Registry of residents / Unknown field of the registry
+vocabulary / Sections of a task / Body split
+vocabulary / States and values in English / Open PR
+vocabulary / States and values in English / Unknown state refused
+vocabulary / Terms of the PR review / Meaning of the terms
+vocabulary / Terms of the PR review / Names in the code
+vocabulary / Terms of the wake events / Meaning of the terms
+vocabulary / Terms of the wake events / Names in the code
+vocabulary / Variables of templates and due signals / Template of the skipper
+wake-events / Active hours / Event in the evening
+wake-events / Active hours / Invalid hours
+wake-events / Addressed events / Author outside the crew
+wake-events / Addressed events / Question of the skipper of a manual epic
+wake-events / Addressed events / Resident without a subscription
+wake-events / Agent already running / Resident in a scheduled pass
+wake-events / Asked wake delivered by the common rules / Agent running
+wake-events / Asked wake delivered by the common rules / Click in the evening
+wake-events / Asked wake delivered by the common rules / Click merged with other events
+wake-events / Asked wake delivered by the common rules / Click two minutes after a pass
+wake-events / Asked wake delivered by the common rules / Click with an idle agent
+wake-events / Asked wake under a lock or out of review / PR merged before the tick
+wake-events / Asked wake under a lock or out of review / Pawn on the PR
+wake-events / Authors of a wake asked from the command line / Captain on a subtask of an epic
+wake-events / Authors of a wake asked from the command line / Resident asks its own pass
+wake-events / Authors of a wake asked from the command line / Skipper asks for its subtask
+wake-events / Board events / Answer from the page
+wake-events / Board events / Write refused
+wake-events / Bulk of a tick / Old bulk
+wake-events / Bulk of a tick / One tick, two agents
+wake-events / Bulk of a tick / Quiet tick
+wake-events / Cancel of an asked wake / Cancel before the tick
+wake-events / Cancel of an asked wake / Cancel from a third-party site
+wake-events / Cancel of an asked wake / Cancel of a fact
+wake-events / Checks lifted by the operator / Checks lifted for one PR
+wake-events / Checks lifted by the operator / Event after the lift of the checks
+wake-events / Checks lifted by the operator / Failed session after a lift of the checks
+wake-events / Checks lifted by the operator / Interval, then checks
+wake-events / Closed list of event kinds / Asked kind in the list
+wake-events / Closed list of event kinds / Former kind of the health score
+wake-events / Closed list of event kinds / Scheduled kind in a subscription
+wake-events / Closed list of event kinds / Unknown kind in the registry
+wake-events / Dry run and list / Dry run
+wake-events / Event already seen / Event during a pass
+wake-events / Event already seen / Request before a scheduled pass
+wake-events / Event already seen / Scheduled pass between the event and the tick
+wake-events / Events given as data / Hostile title
+wake-events / Events of an epic go to its skipper / Manual epic
+wake-events / Events of an epic go to its skipper / PR of a subtask merged
+wake-events / Events of an epic go to its skipper / Paused epic
+wake-events / Failed engine passes do not count as seen / Event before a killed pass
+wake-events / Failed session checks the login / Crash with a valid login
+wake-events / Failed session checks the login / Failures on an expired login
+wake-events / Failed session checks the login / Login expires between two ticks
+wake-events / Full pass asked by a scheduled event / Resident woken by its schedule
+wake-events / Hold of a pending wake / Hold of the interval
+wake-events / Hold of a pending wake / Interval lifted
+wake-events / Hold of a review asked / Hold of a lock on the PR
+wake-events / Hold of a review asked / Hold of the evening
+wake-events / Hold of a review asked / Hold of the reviews
+wake-events / Hold of a review asked / Nothing holds
+wake-events / Hold of the running checks / Click during the checks
+wake-events / Hold of the running checks / Comment during the checks
+wake-events / Interval between two wakes of an agent / Burst of merges
+wake-events / Interval between two wakes of an agent / Idle agent
+wake-events / Interval lifted by the operator / Checks still running
+wake-events / Interval lifted by the operator / Evening
+wake-events / Interval lifted by the operator / Interval lifted
+wake-events / Interval lifted by the operator / Other agent
+wake-events / Launches held by the login outage / Manual launch during the outage
+wake-events / Launches held by the login outage / PR watch during the outage
+wake-events / Launches held by the login outage / Wakes during the outage
+wake-events / Lifted interval used once / Event after the session
+wake-events / Lifted interval used once / Failed session
+wake-events / Limit of the wait for the checks / Line of a kept wake
+wake-events / Limit of the wait for the checks / Stuck check
+wake-events / No wake for the author of the write / Captain proposes a task
+wake-events / No wake for the author of the write / Skipper moves its subtask
+wake-events / No write for a kept wake / Wake kept during a long pass
+wake-events / One session per agent and per tick / Three events in one tick
+wake-events / One session per agent and per tick / Two agents
+wake-events / One tick at a time / Tick by hand during the timer
+wake-events / Order of a tick / Login check fails
+wake-events / Order of a tick / Review due
+wake-events / Order of a tick / Subtask ready
+wake-events / Order of a tick / Watch fails
+wake-events / Past bulks from the command line / Past bulk from the command line
+wake-events / Pending wakes expire / Timer stopped for a week
+wake-events / Reason of a failed launch / Launch refused
+wake-events / Refused lift of a hold / Review
+wake-events / Refused lift of a hold / Wake delivered in the meantime
+wake-events / Refused lift of a hold / Wake without a PR
+wake-events / Review asked served by the tick step of the reviews / Review asked in the evening
+wake-events / Review asked served by the tick step of the reviews / Review asked with a free slot
+wake-events / Review asked served by the tick step of the reviews / Wakes step meets the role
+wake-events / Scheduled wake delivered by the common rules / Schedule outside the active hours
+wake-events / Scheduled wake delivered by the common rules / Scheduled wake with event wakes
+wake-events / Step of the schedules in the order of a tick / Schedule fired and delivered in one tick
+wake-events / Subscription of a resident / New proposal
+wake-events / Subscription of a resident / Nobody subscribes
+wake-events / Tick time and reason kept on a wake / Expired wake
+wake-events / Tick time and reason kept on a wake / Session killed
+wake-events / Tick timer / Fresh install
+wake-events / Time of the last tick / Dry run
+wake-events / Time of the last tick / Timer enabled
+wake-events / Time of the last tick / Timer never enabled
+wake-events / Time of the last tick / Timer stopped
+wake-events / Wake asked by the operator / Click on 👊
+wake-events / Wake asked by the operator / Subtask of an epic
+wake-events / Wake asked by the operator / Two clicks before the tick
+wake-events / Wake asked from the command line / Asked twice
+wake-events / Wake asked from the command line / Captain hands a PR to the unblocker
+wake-events / Wake asked from the command line / Task out of review from the command line
+wake-events / Wakes dropped at the switch to manual / Back to automatic
+wake-events / Wakes dropped at the switch to manual / Pending wake at the switch
+wake-events / Wakes in the board data / Request waiting
+wake-events / Wakes kept while the checks run / Answer during the checks
+wake-events / Wakes kept while the checks run / Checks ended
+wake-events / Wakes kept while the checks run / Comment during the checks
+wake-events / Wakes kept while the checks run / PR merged during the checks
+wake-events / Wakes kept while the checks run / Resident without the flag
+wake-events / Wakes kept while the checks run / Two PRs, one still running
+wake-events / Wakes of a failed session delivered again / Failure after a published pass
+wake-events / Wakes of a failed session delivered again / Resident killed by the OOM killer
+wake-events / Wakes of a failed session delivered again / Second failure
+wake-events / Wakes outside the backup / Dump with a pending wake
+wake-events / Wakes read by the page / Hostile title
+wake-events / Wakes read by the page / Last 50 past wakes
+wake-events / Wakes read by the page / Read without the token

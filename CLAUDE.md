@@ -77,7 +77,10 @@ make run       # serves the page on a dev port (8738) with the real database, wi
    `/openspec-apply-change` after the operator agrees, then `/openspec-archive-change`.
    `openspec/changes/` holds local drafts that git ignores. The archive updates `openspec/specs/`:
    commit the code and the specs together.
-2. Change the code in small steps. Add or adapt a test for each behavior.
+   A proposal holds its tests, in the `tests/` folder of the change. The work starts with them: move
+   them to their target files and see each one fail.
+2. Change the code in small steps. Add or adapt a test for each behavior. Name the scenario above its
+   test: `// spec: <capability> / <requirement> / <scenario>` (`docs/TESTS.md`, "Scenarios and tests").
 3. `make check` must pass. Do not hand back with a red check.
 4. `make install`, then tell the operator to reload the bookmark `http://127.0.0.1:8737/`.
 5. Update the docs you touched (ARCHITECTURE, SKILL, README) in the same change.

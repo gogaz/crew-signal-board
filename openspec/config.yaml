@@ -1,4 +1,4 @@
-schema: spec-driven
+schema: csb
 
 context: |
   Language: en
@@ -35,7 +35,7 @@ rules:
     - A new dependency is justified here and in docs/ARCHITECTURE.md.
     - An HTTP API change keeps all the checks of the board-security spec.
   tasks:
-    - Each new behavior has its test task (Rust or tests/firefox_check.js).
+    - The first task moves the tests of the change to `tests/` or `src/` and sees each one fail.
     - The last task runs `make check`, then updates the ARCHITECTURE, SKILL or README touched.
     - No task commits or pushes.
 

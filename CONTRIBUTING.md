@@ -37,6 +37,11 @@ request (`.github/workflows/ci.yml`). `docs/TESTS.md` says what each check cover
 ([OpenSpec](https://github.com/Fission-AI/OpenSpec)). A behavior change updates the specs in the
 same pull request. git ignores `openspec/changes/`: your proposals stay local drafts.
 
+Each new or changed scenario needs a test. Name the scenario in a comment above the test, with the
+exact titles of the spec: `// spec: <capability> / <requirement> / <scenario>`. `cargo test` fails
+without it. A proposal holds its tests in its folder `tests/`; move them when the work starts. The
+rules are in `docs/TESTS.md`, section "Scenarios and tests".
+
 ## Report a security problem
 
 Do not open a public issue. Use the private vulnerability reporting of GitHub: the "Security" tab
