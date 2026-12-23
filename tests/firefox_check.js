@@ -1494,8 +1494,104 @@ async function taskSignalChecks(b, url, born, lonely) {
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
 }
 
-// "Memory" tab: built only when active, one row per current entry, stale mark, filters, unfold
-// with history, edit and remove by the operator, hostile text inert.
+const KINDS = `[...document.querySelectorAll('[data-schedule-kind] option')].map((o) => o.value)`;
+// Change `edit-schedule`: the modal of a schedule, opened by its row or by its target.
+async function scheduleEditChecks(b, { list, row, three, seven }) {
+  const modal = `document.querySelector('[data-schedule-modal]')`;
+  const field = (name) => `${modal}.querySelector('[data-schedule-edit-${name}]')`;
+  const type = (name, v) => b.eval(`(() => { const x = ${field(name)}; x.value = ${JSON.stringify(v)}; x.dispatchEvent(new Event('input')); })()`);
+  const save = () => b.eval(`${modal}.querySelector('[data-act="schedule-save"]').click()`);
+  const of = (n) => list().find((x) => x.id === n);
+  const openRow = async (n) => {
+    await b.eval(`${row(n)}.querySelector('[data-schedule-reason]').click()`);
+    await waitFor(b, `${modal} && ${modal}.dataset.scheduleModal === '${n}'`, 'modal of the schedule');
+  };
+  const closed = (what) => waitFor(b, `!${modal}`, what, 15000);
+  const was = of(three);
+
+  // The switch of the row opened no modal; a click beside a button, in the same cell, neither.
+  assert.equal(await b.eval(`!!${modal}`), false, 'the switch opens no modal');
+  await b.eval(`${row(three)}.querySelector('.c-act').click()`);
+  await b.eval('window.__quiet()');
+  assert.equal(await b.eval(`!!${modal}`), false, 'the actions cell opens no modal');
+
+  // By the keyboard: the target is a button. Its text is no field; the cron has the focus.
+  assert.equal(await b.eval(`(() => { const x = ${row(three)}.querySelector('[data-act="schedule-open"]'); x.focus();
+    return document.activeElement === x && x.tagName; })()`), 'BUTTON');
+  await b.eval(`document.activeElement.click()`);
+  await waitFor(b, modal, 'modal by the target');
+  const m = await b.eval(`({ target: ${modal}.querySelector('[data-schedule-edit-target]').textContent, cron: ${field('cron')}.value,
+    reason: ${field('reason')}.value, inputs: ${modal}.querySelectorAll('input, select, textarea').length,
+    focus: document.activeElement === ${field('cron')} })`);
+  assert.deepEqual(m, { target: 'resident captain', cron: '0 9-17/2 * * 1-5', reason: 'rhythm of the captain', inputs: 4, focus: true });
+
+  // "Refusal": the message of the engine, the typed values stay.
+  await type('cron', '0 9 * * mon');
+  await type('reason', 'typed');
+  await save();
+  await waitFor(b, `${field('error')}.textContent.includes('day of week')`, 'refusal in the modal', 15000);
+  // "Refresh while the modal is open": the row changes, the fields do not.
+  cliAs('cli', ['schedule', 'disable', String(three)]);
+  await b.eval(`${D}.loadSchedules()`);
+  await waitFor(b, `${row(three)}.dataset.enabled === 'false'`, 'row refreshed', 15000);
+  assert.deepEqual(await b.eval(`[${field('cron')}.value, ${field('reason')}.value]`), ['0 9 * * mon', 'typed']);
+  await b.screenshot(path.join(OUT, 'schedule-modal.png'));
+  cliAs('cli', ['schedule', 'enable', String(three)]);
+
+  // Escape, "✕" and a click outside write nothing.
+  await b.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  await closed('closed by Escape');
+  for (const sel of [`${modal}.querySelector('.close')`, `${modal}.parentElement`]) {
+    await openRow(three);
+    await type('reason', 'lost');
+    await b.eval(`${sel}.click()`);
+    await closed('closed without a write');
+  }
+  assert.deepEqual(of(three), was);
+
+  // "Cron changed": the row shows the cron, its words and its next run.
+  await openRow(three);
+  assert.equal(await b.eval(`${field('error')}.textContent`), '', 'no refusal left');
+  await type('cron', '0 10 * * 1-5');
+  await save();
+  await closed('saved');
+  await waitFor(b, `${row(three)}.querySelector('[data-schedule-rule] code').textContent === '0 10 * * 1-5'`, 'new cron in the row', 15000);
+  assert.equal(await b.eval(`${row(three)}.querySelector('[data-schedule-words]').textContent`), 'Monday to Friday, at 10:00');
+  assert.match(await b.eval(`${row(three)}.querySelector('[data-schedule-next]').textContent`), /10:00$/);
+  assert.deepEqual([of(three).author, of(three).reason], [was.author, was.reason]);
+
+  // A one-shot schedule whose date is past and has seconds: only the reason leaves.
+  const board = new DatabaseSync(path.join(APP, 'board.db'));
+  const at = of(seven).at;
+  board.prepare('UPDATE schedules SET at = ?, enabled = 0 WHERE id = ?').run('2026-01-05T09:00:42Z', seven);
+  await b.eval(`${D}.loadSchedules()`);
+  await waitFor(b, `${row(seven)}.dataset.enabled === 'false'`, 'date past', 15000);
+  await openRow(seven);
+  assert.match(await b.eval(`${field('at')}.value`), /^2026-01-05T\d\d:00/);
+  await type('reason', 'measure again');
+  await save();
+  await closed('reason saved');
+  assert.deepEqual([of(seven).reason, of(seven).at], ['measure again', '2026-01-05T09:00:42Z']);
+  board.prepare(`UPDATE schedules SET at = ?, enabled = 1, reason = 'measure of the collect' WHERE id = ?`).run(at, seven);
+  board.close();
+
+  // Another date, then the switch from "Once" to "Cron" and back keeps the typed date.
+  await b.eval(`${D}.loadSchedules()`);
+  await waitFor(b, `${row(seven)}.dataset.enabled === 'true'`, 'date to come', 15000);
+  await openRow(seven);
+  const next = (await b.eval(`${field('at')}.value`)).slice(0, 11) + '09:30';
+  await type('at', next);
+  const rule = (v) => b.eval(`${modal}.querySelector('input[type=radio][value=${v}]').click()`);
+  await rule('cron');
+  await waitFor(b, `${field('cron')}.value === ''`, 'field of the cron');
+  await rule('at');
+  await waitFor(b, `${field('at')}`, 'field of the date');
+  await save();
+  await closed('date saved');
+  assert.equal(of(seven).at, new Date(next).toISOString().slice(0, 19) + 'Z');
+  assert.equal(of(seven).cron, null);
+}
+
 // Change `schedules`: the "Schedules" tab (rows, words of a cron, last result, switch, "Run now",
 // "Remove" in two clicks, the form and its refusal, text as data), and the planned wakes of the
 // "Activity & events" tab.
@@ -1552,6 +1648,8 @@ async function scheduleChecks(b, url) {
   await b.eval(`${row(three)}.querySelector('[data-act="schedule-toggle"]').click()`);
   await waitFor(b, `${row(three)} && ${row(three)}.dataset.enabled === 'true'`, 'enabled', 15000);
 
+  await scheduleEditChecks(b, { list, row, three, seven });
+
   // "Run now" on the job: it starts, the rule stays.
   await b.eval(`${row(five)}.querySelector('[data-act="schedule-run"]').click()`);
   await waitFor(b, `${row(five)}.querySelector('[data-result]').dataset.result === 'fired'`, 'run now', 15000);
@@ -1566,7 +1664,9 @@ async function scheduleChecks(b, url) {
   await waitFor(b, `!${row(five)}`, 'removed', 15000);
   assert.ok(!list().some((x) => x.id === five));
 
-  // "Job chosen in the list": the names of the config, no field for a command.
+  // "Job declared": the kind has a name. "Job chosen in the list": the names of the config, no field
+  // for a command.
+  assert.deepEqual(await b.eval(KINDS), ['resident', 'skipper', 'job'], 'no collector declared');
   const set = (sel, v, ev) => b.eval(`(() => { const x = document.querySelector('[data-form="schedule"] ${sel}'); x.value = ${JSON.stringify(v)};
     x.dispatchEvent(new Event('${ev}')); })()`);
   await set('[data-schedule-kind]', 'job', 'change');
@@ -1595,7 +1695,7 @@ async function scheduleChecks(b, url) {
     reason: x.querySelector('[data-planned-reason]').textContent, text: x.textContent,
     at: x.querySelector('.wake-at').textContent, title: x.querySelector('.wake-at').title }; })()`);
   assert.match(p7.at, /^\d\d\/\d\d$/, 'another day shows its date, not its hour');
-  assert.ok(p7.title.includes('09:00'), p7.title);
+  assert.ok(p7.title.includes('09:30'), p7.title);
   const clocks = await b.eval(`(() => { const d = document.querySelector('[x-data]')._x_dataStack[0]; const now = new Date();
     const noon = (n) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 12, 30).toISOString();
     return [d.clockOrDay(noon(0)), d.clockOrDay(noon(-1)), d.clockOrDay('')]; })()`);
@@ -1603,16 +1703,36 @@ async function scheduleChecks(b, url) {
   assert.match(clocks[1], /^\d\d\/\d\d$/, 'yesterday shows its date');
   assert.equal(clocks[2], '');
   assert.equal(p7.agent, 'skipper-' + epic);
-  assert.ok(p7.hold.startsWith('planned for ') && p7.hold.includes('09:00'), p7.hold);
+  assert.ok(p7.hold.startsWith('planned for ') && p7.hold.includes('09:30'), p7.hold);
   assert.equal(p7.reason, 'measure of the collect');
   assert.ok(p7.text.includes('#' + epic), p7.text);
   assert.equal(await b.eval(`document.querySelectorAll('#wakes-panel [data-planned]').length`), 1, 'a recurring schedule is not listed');
 
   for (const x of list()) cliAs('cli', ['schedule', 'rm', String(x.id)]);
+
+  // "No job declared": a server whose config has no key `jobs`.
+  const cfgPath = path.join(APP, 'config.json');
+  const cfg = fs.readFileSync(cfgPath, 'utf8');
+  fs.writeFileSync(cfgPath, JSON.stringify({ ...JSON.parse(cfg), jobs: undefined }));
+  const second = await startServer();
+  try {
+    await b.navigate(second.url);
+    await waitFor(b, `${D}.loadedAt`, 'page without a job');
+    await tabTo(b, 'schedules');
+    await waitFor(b, `${KINDS}.length`, 'target kinds');
+    assert.deepEqual(await b.eval(KINDS), ['resident', 'skipper'], 'no job declared');
+  } finally {
+    second.srv.kill();
+    fs.writeFileSync(cfgPath, cfg);
+  }
+  await b.navigate(url);
+  await waitFor(b, `${D}.loadedAt`, 'page of the first server');
   cliAs('cli', ['update', epic, '--state', 'ignored']);
   await tabTo(b, 'active');
 }
 
+// "Memory" tab: built only when active, one row per current entry, stale mark, filters, unfold
+// with history, edit and remove by the operator, hostile text inert.
 async function memoryChecks(b, url) {
   cliAs('lookout', ['memory', 'set', 'note-issues', '--body', 'One issue per module.']);
   cliAs('lookout', ['memory', 'set', 'note-issues', '--body',

@@ -1949,7 +1949,7 @@ fn schedule(paths: &config::Paths, cmd: ScheduleCmd, author: &str) -> Result<u8>
         }
         ScheduleCmd::Enable { id } | ScheduleCmd::Disable { id } => {
             let on = matches!(cmd, ScheduleCmd::Enable { .. });
-            let changed = schedules::set_enabled(&mut conn, id, on, author)?;
+            let changed = schedules::set_enabled(&mut conn, id, on, author, now)?;
             let state = if on { "enabled" } else { "disabled" };
             if changed {
                 println!("{id}: {state}");

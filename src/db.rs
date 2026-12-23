@@ -8,7 +8,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-pub const SCHEMA_VERSION: i64 = 19;
+pub const SCHEMA_VERSION: i64 = 20;
 /// Full schema of a new database, at `SCHEMA_VERSION`.
 const SCHEMA: &str = include_str!("../schema.sql");
 /// `MIGRATIONS[n]` takes the database from version `n + 1` to `n + 2`. Each step ends in the same
@@ -209,6 +209,8 @@ const MIGRATIONS: &[&str] = &[
     // v18 → v19: the holds that the operator lifted (interval, checks). No wake from before has one.
     "ALTER TABLE wakes ADD COLUMN skip_interval INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE wakes ADD COLUMN skip_checks INTEGER NOT NULL DEFAULT 0;",
+    // v19 → v20: the start of the rule of a schedule, after an edit or an enabling. NULL: none yet.
+    "ALTER TABLE schedules ADD COLUMN start_at TEXT;",
 ];
 
 pub const STATES: [&str; 7] = [
@@ -4043,9 +4045,55 @@ mod tests {
         memory()
     }
 
+    /// A fresh database brought back to version 19.
+    fn v19() -> Connection {
+        let c = mem();
+        c.execute_batch(
+            "ALTER TABLE schedules DROP COLUMN start_at;
+             PRAGMA user_version = 19;",
+        )
+        .unwrap();
+        c
+    }
+
+    /// v19 → v20: every schedule stays as it was, with no start.
+    #[test]
+    fn migration_v19_adds_the_start_of_a_schedule() {
+        let mut old = v19();
+        old.execute_batch(
+            "INSERT INTO schedules (target_kind, target, cron, enabled, reason, author, created_at,
+                                    last_fired_at, last_result, last_detail)
+               VALUES ('resident', 'captain', '0 9 * * 1-5', 1, 'rhythm', 'cli', 'a', 'b', 'fired', 'd');
+             INSERT INTO schedules (target_kind, target, at, enabled, author, created_at)
+               VALUES ('skipper', '12', '2026-12-22T09:00:00Z', 0, 'skipper-12', 'c');",
+        )
+        .unwrap();
+        let rows = |c: &Connection| -> Vec<String> {
+            c.prepare(
+                "SELECT json_array(id, target_kind, target, cron, at, enabled, reason, author,
+                                   created_at, last_fired_at, last_result, last_detail)
+                   FROM schedules ORDER BY id",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|x| x.unwrap())
+            .collect()
+        };
+        let before = rows(&old);
+        migrate(&mut old, Path::new(":memory:")).unwrap();
+        assert_eq!(user_version(&old).unwrap(), SCHEMA_VERSION);
+        assert_eq!(shape(&old), shape(&mem()), "migrated v19 = fresh schema");
+        assert_eq!((before.len(), rows(&old)), (2, before));
+        let started: i64 = old
+            .query_row("SELECT COUNT(start_at) FROM schedules", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(started, 0);
+    }
+
     /// A fresh database brought back to version 18.
     fn v18() -> Connection {
-        let c = mem();
+        let c = v19();
         c.execute_batch(
             "ALTER TABLE wakes DROP COLUMN skip_checks;
              ALTER TABLE wakes DROP COLUMN skip_interval;

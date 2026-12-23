@@ -258,6 +258,8 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
 .sched-result { font-family: ui-monospace, monospace; font-size: 12px; }
 .sched-result[data-result=failed] { color: var(--out-line); font-weight: 600; }
 .sched-result[data-result=skipped], .sched-result[data-result=kept] { color: var(--s-in-progress); }
+button.sched-open { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; overflow-wrap: anywhere; }
+button.sched-open:hover { text-decoration: underline; color: var(--accent); }
 .sched-switch { white-space: nowrap; color: var(--fg); }
 .sched-form { margin-top: 12px; background: var(--panel); border: 1px solid var(--line); }
 .sched-fields { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; }
@@ -337,6 +339,7 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
 @media (max-width: 700px) { .c-strip { display: none; } }
 .form-grid { display: grid; grid-template-columns: 140px 1fr; gap: 8px 10px; align-items: center; margin: 8px 0; }
 .form-grid input, .form-grid select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); width: 100%; }
+.form-grid input[type=radio] { width: auto; }
 .form-grid .form-top { align-self: start; padding-top: 4px; }
 @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; gap: 4px; } }
 </style>
@@ -1153,8 +1156,9 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
     </thead>
     <tbody>
       <template x-for="sc in scheduleRows" :key="sc.id">
-        <tr :data-schedule="sc.id" :data-enabled="sc.enabled ? 'true' : 'false'" :class="sc.enabled ? '' : 'sched-off'">
-          <td data-schedule-target><span x-text="scheduleIcon(sc)"></span> <span x-text="scheduleLabel(sc)"></span></td>
+        <tr :data-schedule="sc.id" :data-enabled="sc.enabled ? 'true' : 'false'" :class="sc.enabled ? '' : 'sched-off'"
+            title="Change the rule or the reason" @click="$event.target.closest('.c-act') || openSchedule(sc)">
+          <td data-schedule-target><button type="button" class="sched-open" data-act="schedule-open" aria-haspopup="dialog" @click.stop="openSchedule(sc)"><span x-text="scheduleIcon(sc)"></span> <span x-text="scheduleLabel(sc)"></span></button></td>
           <td data-schedule-rule><code class="sig-key" x-text="sc.cron || date(sc.at)"></code>
             <div class="muted" data-schedule-words x-text="sc.words"></div></td>
           <td class="c-at" data-schedule-next :title="sc.next_run || ''" x-text="sc.enabled ? date(sc.next_run) : 'disabled'"></td>
@@ -1187,7 +1191,7 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
       <span class="muted">The tick fires it at the first tick after its time, under the active hours of the wakes.</span></div>
     <div class="sched-fields">
       <label>Target <select data-schedule-kind x-model="scheduleForm.kind" @change="scheduleForm.target = ''">
-        <template x-for="k in SCHEDULE_KINDS" :key="k[0]"><option :value="k[0]" x-text="k[1]"></option></template>
+        <template x-for="k in scheduleKinds" :key="k[0]"><option :value="k[0]" :selected="k[0] === scheduleForm.kind" x-text="k[1]"></option></template>
       </select></label>
       <label>Name <select data-schedule-name x-model="scheduleForm.target">
         <option value="">—</option>
@@ -1674,6 +1678,36 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
       <div class="acts" x-show="taskDuplicate !== null">
         <button type="button" data-act="open-duplicate" @click="openDuplicate()" x-text="'Open task ' + taskDuplicate"></button>
       </div>
+    </div>
+  </div>
+</template>
+
+<template x-if="scheduleEdit">
+  <div class="overlay pop" @click.self="scheduleEdit = null">
+    <div class="modal small" role="dialog" aria-modal="true" :aria-label="'Schedule ' + scheduleEdit.id" :data-schedule-modal="scheduleEdit.id">
+      <button type="button" class="close" @click="scheduleEdit = null" aria-label="Close">✕</button>
+      <h2><span x-text="scheduleEdit.icon"></span> <span data-schedule-edit-target x-text="scheduleEdit.label"></span></h2>
+      <div class="form-grid" x-init="$nextTick(() => $el.querySelector('#schedule-edit-value').focus())">
+        <span class="muted">Rule</span>
+        <div>
+          <label><input type="radio" value="cron" x-model="scheduleEdit.rule"> Cron</label>
+          <label><input type="radio" value="at" x-model="scheduleEdit.rule"> Once</label>
+        </div>
+        <label for="schedule-edit-value" x-text="scheduleEdit.rule === 'at' ? 'Date' : 'Cron'"></label>
+        <template x-if="scheduleEdit.rule === 'cron'">
+          <input id="schedule-edit-value" type="text" data-schedule-edit-cron x-model="scheduleEdit.cron" placeholder="0 9-17/2 * * 1-5">
+        </template>
+        <template x-if="scheduleEdit.rule === 'at'">
+          <input id="schedule-edit-value" type="datetime-local" data-schedule-edit-at x-model="scheduleEdit.at">
+        </template>
+        <label for="schedule-edit-reason">Reason</label>
+        <input id="schedule-edit-reason" type="text" data-schedule-edit-reason x-model="scheduleEdit.reason" maxlength="500" placeholder="Optional">
+      </div>
+      <div class="acts">
+        <button type="button" data-act="schedule-save" @click="saveSchedule()" :disabled="busy">Save</button>
+        <span class="muted">A new rule counts from now. Another target is another schedule.</span>
+      </div>
+      <div class="act-error" data-schedule-edit-error x-show="scheduleEditError" x-text="scheduleEditError"></div>
     </div>
   </div>
 </template>

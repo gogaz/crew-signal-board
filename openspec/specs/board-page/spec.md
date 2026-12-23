@@ -1041,3 +1041,36 @@ agent, or the wait for the checks of the PR of the row), and reload the block. W
 #### Scenario: Other hold
 - **WHEN** a wake is held by `hours`, `running`, `login`, `lock` or `reviews`, or has no hold, or the row is a planned schedule
 - **THEN** its row carries no ▶
+
+### Requirement: Modal of a schedule
+A click on a row of the "Schedules" tab, or on its target with the keyboard, SHALL open a modal
+that shows the target as text and holds the current time rule and reason in fields. "Save" SHALL
+write them and close the modal. A refusal SHALL be shown as text in the modal, which stays open
+with the typed values. Escape, "✕" and a click outside SHALL close it and write nothing.
+
+#### Scenario: Cron changed
+- **WHEN** the operator clicks the row of the schedule 3, types the cron `0 10 * * 1-5` and saves
+- **THEN** the modal closes, and the row shows the new cron, its words and its next run
+
+#### Scenario: Refusal
+- **WHEN** the operator saves a cron that does not parse
+- **THEN** the modal stays open with the typed cron and the message of the engine
+
+#### Scenario: Action of the row
+- **WHEN** the operator uses the switch, "Run now" or "Remove" of a row
+- **THEN** the action applies and no modal opens
+
+#### Scenario: Refresh while the modal is open
+- **WHEN** the page refreshes its data while the operator types in the modal
+- **THEN** the typed values stay
+
+### Requirement: Target kinds of the schedule form
+The form of a new schedule SHALL offer a target kind only when it has at least one name to choose.
+
+#### Scenario: No job declared
+- **WHEN** the config declares no job
+- **THEN** the list of the target kinds has no "job"
+
+#### Scenario: Job declared
+- **WHEN** the config declares the job `cleanup`
+- **THEN** the list has "job", and the list of its names has `cleanup`

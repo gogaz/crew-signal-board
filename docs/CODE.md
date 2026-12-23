@@ -162,7 +162,10 @@
   `data-schedule-detail` and `data-schedule-reason` inside, `data-act="schedule-toggle"`,
   `"schedule-run"` and `"schedule-remove"` (with `data-armed` once armed) on its actions,
   `data-form="schedule"` on its form with `data-schedule-kind`, `data-schedule-name`,
-  `data-schedule-cron`, `data-schedule-at`, `data-act="schedule-add"` and `data-schedule-error`, and
+  `data-schedule-cron`, `data-schedule-at`, `data-act="schedule-add"` and `data-schedule-error`,
+  `data-act="schedule-open"` on the target of a row, `data-schedule-modal` (id) on the modal of a
+  schedule with `data-schedule-edit-target`, `data-schedule-edit-cron`, `data-schedule-edit-at`,
+  `data-schedule-edit-reason`, `data-act="schedule-save"` and `data-schedule-edit-error` inside, and
   `data-act="question-todo"` on "📨 Open the to-do" of a question, `data-act="question-details"`
   on "Details" of a question with a detail, `data-question-modal` (id) on its dialog,
   `data-question-line`, `data-question-detail` and `data-question-ref` on its line, its detail and

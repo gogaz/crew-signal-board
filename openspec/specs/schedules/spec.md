@@ -264,3 +264,59 @@ The active hours MUST NOT restrict a schedule of a collector or of a job.
 #### Scenario: Collect before the active hours
 - **WHEN** the active hours start at 09:00 and the operator adds `0 8 * * 1-5` for `collector patterns`
 - **THEN** the schedule is created
+
+### Requirement: Edit of a schedule
+The operator SHALL change the time rule and the reason of an existing schedule. The new values
+SHALL pass the checks of a creation; a refusal SHALL change nothing. An unchanged rule SHALL NOT be
+checked again. The edit MUST NOT change the target, the author, the creation date, the state
+`enabled` or `disabled`, or the last result.
+
+#### Scenario: Date moved
+- **WHEN** the operator moves the one-shot schedule 7 of `skipper-12` to another date to come, inside the active hours
+- **THEN** the schedule 7 carries the new date, and keeps its target, its author and its state
+
+#### Scenario: Cron replaced by a date
+- **WHEN** the operator gives a date to the schedule 3, which carries a cron
+- **THEN** the schedule 3 carries this date and no cron
+
+#### Scenario: Refused rule
+- **WHEN** the operator gives the cron `0 9 * * mon` and a new reason to the schedule 3
+- **THEN** csb refuses, names the field of the day of week, and the schedule 3 keeps its rule and its reason
+
+#### Scenario: Reason only
+- **WHEN** the operator changes only the reason of a disabled one-shot schedule whose date is past
+- **THEN** the reason changes and csb does not refuse the date
+
+### Requirement: Start of a rule
+After a change of its time rule, or after the change from disabled to enabled, a cron schedule SHALL
+be due only for the minutes that follow this change. A change of the reason alone SHALL NOT move
+this start.
+
+#### Scenario: New time already past today
+- **WHEN** the schedule 3 last fired yesterday, and the operator changes its cron to `0 9 * * *` at 09:30
+- **THEN** the next tick fires nothing for it, and its next run is the next day at 09:00
+
+#### Scenario: Reason changed just before the tick
+- **WHEN** the cron of the schedule 3 matches 10:00, the operator changes its reason at 10:01 and the tick runs at 10:02
+- **THEN** the schedule 3 fires once
+
+#### Scenario: Schedule enabled after its time
+- **WHEN** the schedule 1 (`0 10 * * 1-5`) is disabled and the operator enables it on a Tuesday at 10:30
+- **THEN** the next tick fires nothing for it, and its next run is on Wednesday at 10:00
+
+### Requirement: Route of the edit
+`POST /api/schedules/<id>/edit` SHALL sit behind every check of a page action and sign `board`. Its
+body SHALL accept `cron`, `at` and `reason` only; an absent key SHALL leave its value unchanged. An
+unknown id SHALL give 404 and a refused value 400.
+
+#### Scenario: Target in the body
+- **WHEN** a request posts an edit with the key `target`
+- **THEN** the server answers 400 and the schedule does not change
+
+#### Scenario: Edit without a token
+- **WHEN** a request posts an edit without the token
+- **THEN** the server refuses it and the schedule does not change
+
+#### Scenario: Schedule fired in the meantime
+- **WHEN** the tick fired and deleted the one-shot schedule 7, and the page then posts its edit
+- **THEN** the server answers 404

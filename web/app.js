@@ -233,6 +233,13 @@ function safeUrl(u) {
   return typeof u === 'string' && /^https?:\/\/[^\s]+$/i.test(u) ? u : null;
 }
 
+// Value of a `datetime-local` field: the local minute of a UTC date.
+function localInput(iso) {
+  if (!iso) return '';
+  var d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+}
+
 // Monday 00:00, local time, of the week that contains t (ms).
 function weekStart(t) {
   var d = new Date(t);
@@ -434,7 +441,6 @@ function board() {
     // "Code" roles of the engine (`collector`, `auditor`): icon from `roles` of
     // `/api/board`, read from the registry. Outside the residents and the filter.
     ROLES: {},
-    SCHEDULE_KINDS: SCHEDULE_KINDS,
     AGENTS: AGENTS, CLOSED_REASONS: CLOSED_REASONS, STATES: STATES, SECTIONS: SECTIONS, EVENT_ICONS: EVENT_ICONS, VERDICT_MARK: VERDICT_MARK,
     SIGNAL_STATES: SIGNAL_STATES, SIGNAL_FILTERS: SIGNAL_FILTERS, SIGNAL_ORDERS: SIGNAL_ORDERS, HISTORY_FILTERS: HISTORY_FILTERS, TODO_KINDS: TODO_KINDS,
     fmt: fmt, safeUrl: safeUrl, images: images, firstLine: firstLine,
@@ -564,6 +570,10 @@ function board() {
     // Form of a new schedule; a refusal of the engine shows in `scheduleError`.
     scheduleForm: { kind: 'resident', target: '', rule: 'cron', cron: '', at: '', reason: '' },
     scheduleError: '',
+    // Modal of a schedule: null (closed), or a copy of its values made at the opening, that the
+    // refresh never replaces. `was`: the time rule at the opening.
+    scheduleEdit: null,
+    scheduleEditError: '',
     // Short note at the bottom of the page (the answer of Unblock and Reassess).
     flash: '',
     flashTimer: null,
@@ -615,6 +625,7 @@ function board() {
         else if (self.memoryEdit !== null) self.memoryEdit = null;
         else if (self.epicForm !== null) self.epicForm = null;
         else if (self.taskForm !== null) self.taskForm = null;
+        else if (self.scheduleEdit !== null) self.scheduleEdit = null;
         else self.close();
       });
     },
@@ -2476,7 +2487,16 @@ function board() {
           if (!r.ok) throw new Error('HTTP ' + r.status);
           return r.json();
         })
-        .then(function (j) { self.schedulesData = j; self.schedulesError = ''; }, function (e) {
+        .then(function (j) {
+          self.schedulesData = j;
+          self.schedulesError = '';
+          // The chosen kind may have lost its last name: the form goes to the first kind.
+          var kinds = self.scheduleKinds;
+          if (kinds.length && !kinds.some(function (k) { return k[0] === self.scheduleForm.kind; })) {
+            self.scheduleForm.kind = kinds[0][0];
+            self.scheduleForm.target = '';
+          }
+        }, function (e) {
           self.schedulesError = 'Schedules not loaded: ' + (e && e.message ? e.message : e);
         });
     },
@@ -2505,6 +2525,12 @@ function board() {
       return sc.target_kind + ' ' + sc.target;
     },
 
+    // Target kinds that have at least one name to choose.
+    get scheduleKinds() {
+      var t = (this.schedulesData && this.schedulesData.targets) || {};
+      return SCHEDULE_KINDS.filter(function (k) { return (t[k[0]] || []).length; });
+    },
+
     // Names that the form offers for the chosen kind: the residents, the open epics, the sources,
     // the jobs of the config. Never a command.
     get scheduleTargets() {
@@ -2524,6 +2550,33 @@ function board() {
       return self.post('api/schedules', body, 'scheduleError').then(function (j) {
         if (!j) return j;
         self.scheduleForm = { kind: f.kind, target: '', rule: f.rule, cron: '', at: '', reason: '' };
+        self.loadSchedules();
+        return j;
+      });
+    },
+
+    openSchedule: function (sc) {
+      var rule = sc.cron ? 'cron' : 'at';
+      var at = localInput(sc.at);
+      this.scheduleEditError = '';
+      this.scheduleEdit = {
+        id: sc.id, icon: this.scheduleIcon(sc), label: this.scheduleLabel(sc),
+        rule: rule, cron: sc.cron || '', at: at, reason: sc.reason,
+        was: { rule: rule, value: sc.cron || at },
+      };
+    },
+
+    // The rule leaves only when it changed: a date field has no seconds, and a past date would
+    // refuse a new reason.
+    saveSchedule: function () {
+      var self = this;
+      var f = self.scheduleEdit;
+      var value = f.rule === 'at' ? f.at : f.cron;
+      var body = { reason: f.reason };
+      if (f.rule !== f.was.rule || value !== f.was.value) body[f.rule] = value;
+      return self.post('api/schedules/' + f.id + '/edit', body, 'scheduleEditError').then(function (j) {
+        if (!j) return j;
+        if (self.scheduleEdit && self.scheduleEdit.id === f.id) self.scheduleEdit = null;
         self.loadSchedules();
         return j;
       });

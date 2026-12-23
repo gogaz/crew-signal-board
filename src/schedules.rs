@@ -31,6 +31,9 @@ pub const MIGRATION_CRON: &str = "0 8 * * 1-5";
 pub const MIGRATION_REASON: &str = "created by the migration";
 /// Reason of the same schedules on a new database (`csb init`).
 pub const INIT_REASON: &str = "created by csb init";
+/// Refusal of two time rules, or of none for a creation.
+const ONE_RULE: &str =
+    "a schedule takes one time rule: --cron \"<5 fields>\" or --at <date>, not both";
 /// Timeout of a collect started by a schedule, like `TimeoutStartSec` of `csb-collect.service`.
 const COLLECT_TIMEOUT_S: u64 = 3 * 3600;
 /// A process whose run file is younger than this and that holds no lock yet is starting.
@@ -388,10 +391,14 @@ pub struct Schedule {
     /// `fired`, `kept`, `failed` or `skipped`.
     pub last_result: Option<String>,
     pub last_detail: String,
+    /// UTC date of the last change of the rule, or of the last enabling: no cron minute before it
+    /// is due. Internal to the due rule: no read shows it.
+    #[serde(skip)]
+    pub start_at: Option<String>,
 }
 
 const SELECT: &str = "SELECT id, target_kind, target, cron, at, enabled, reason, author, \
-     created_at, last_fired_at, last_result, last_detail FROM schedules";
+     created_at, last_fired_at, last_result, last_detail, start_at FROM schedules";
 
 impl Schedule {
     fn from_row(r: &rusqlite::Row) -> rusqlite::Result<Schedule> {
@@ -408,6 +415,7 @@ impl Schedule {
             last_fired_at: r.get(9)?,
             last_result: r.get(10)?,
             last_detail: r.get(11)?,
+            start_at: r.get(12)?,
         })
     }
 
@@ -618,25 +626,28 @@ pub struct New {
     pub enabled: bool,
 }
 
-/// `--at`: a local date and time `YYYY-MM-DDTHH:MM`, or an RFC 3339 date. Code 2 for another
-/// form or a date that is not after `now`.
-pub fn parse_at<Tz: TimeZone>(text: &str, now: DateTime<Utc>, tz: &Tz) -> Result<DateTime<Utc>> {
+/// `--at`: a local date and time `YYYY-MM-DDTHH:MM`, or an RFC 3339 date. Code 2 for another form.
+fn read_at<Tz: TimeZone>(text: &str, tz: &Tz) -> Result<DateTime<Utc>> {
     let t = text.trim();
-    let at = match DateTime::parse_from_rfc3339(t) {
-        Ok(d) => d.with_timezone(&Utc),
-        Err(_) => {
-            let n = NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M").map_err(|_| {
-                usage(format!(
-                    "--at: '{t}' is not a date: a local date and time 2026-12-22T09:00, or an \
-                     RFC 3339 date 2026-12-22T09:00:00+01:00"
-                ))
-            })?;
-            utc_of(n, tz).ok_or_else(|| usage(format!("--at: '{t}' is not a local time")))?
-        }
-    };
+    if let Ok(d) = DateTime::parse_from_rfc3339(t) {
+        return Ok(d.with_timezone(&Utc));
+    }
+    let n = NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M").map_err(|_| {
+        usage(format!(
+            "--at: '{t}' is not a date: a local date and time 2026-12-22T09:00, or an \
+             RFC 3339 date 2026-12-22T09:00:00+01:00"
+        ))
+    })?;
+    utc_of(n, tz).ok_or_else(|| usage(format!("--at: '{t}' is not a local time")))
+}
+
+/// The date of `read_at`. Code 2 also for a date that is not after `now`.
+pub fn parse_at<Tz: TimeZone>(text: &str, now: DateTime<Utc>, tz: &Tz) -> Result<DateTime<Utc>> {
+    let at = read_at(text, tz)?;
     if at <= now {
         return Err(usage(format!(
-            "--at: {t} is in the past: a one-shot schedule asks a date to come"
+            "--at: {} is in the past: a one-shot schedule asks a date to come",
+            text.trim()
         )));
     }
     Ok(at)
@@ -746,6 +757,30 @@ fn check_active<Tz: TimeZone>(
     )))
 }
 
+/// The checks of the values that a creation and an edit write: the length of the reason, a time rule
+/// that parses, a date to come, the active hours of an agent. Returns the rule as the table stores
+/// it: the cron or the UTC date, neither for an edit that keeps its rule. The caller refuses two
+/// rules. Code 2 for a refusal.
+fn check_values<Tz: TimeZone>(
+    wake: &crate::config::Wake,
+    kind: &str,
+    (cron, at): (Option<&str>, Option<&str>),
+    reason: &str,
+    now: DateTime<Utc>,
+    tz: &Tz,
+) -> Result<(Option<String>, Option<String>)> {
+    if reason.chars().count() > REASON_MAX {
+        return Err(usage(format!(
+            "reason of a schedule: {REASON_MAX} characters at most"
+        )));
+    }
+    let cron = cron.map(str::trim);
+    let rule = cron.map(Cron::parse).transpose()?;
+    let at = at.map(|a| parse_at(a, now, tz)).transpose()?;
+    check_active(wake, kind, rule.as_ref(), at, tz)?;
+    Ok((cron.map(str::to_string), at.map(fmt_utc)))
+}
+
 /// Writes a schedule (`csb schedule add`, `POST /api/schedules`). Code 2 for a second target or
 /// time rule, a cron that does not parse, a date in the past, an unknown target, a run of an agent
 /// outside the active hours, an author
@@ -761,25 +796,13 @@ pub fn add<Tz: TimeZone>(
     tz: &Tz,
 ) -> Result<i64> {
     crate::one_of("target kind", &new.kind, &TARGET_KINDS)?;
-    let (cron, at) =
-        match (&new.cron, &new.at) {
-            (Some(c), None) => (Some(c.trim().to_string()), None),
-            (None, Some(a)) => (None, Some(a.clone())),
-            _ => return Err(usage(
-                "a schedule takes one time rule: --cron \"<5 fields>\" or --at <date>, not both",
-            )),
-        };
-    check_writer(author, &new.kind, &new.target, at.is_some())?;
-    if new.reason.chars().count() > REASON_MAX {
-        return Err(usage(format!(
-            "reason of a schedule: {REASON_MAX} characters at most"
-        )));
+    if new.cron.is_some() == new.at.is_some() {
+        return Err(usage(ONE_RULE));
     }
-    let rule = cron.as_deref().map(Cron::parse).transpose()?;
-    let at = at.map(|a| parse_at(&a, now, tz)).transpose()?;
+    check_writer(author, &new.kind, &new.target, new.at.is_some())?;
+    let rule = (new.cron.as_deref(), new.at.as_deref());
+    let (cron, at) = check_values(&cfg.wake, &new.kind, rule, &new.reason, now, tz)?;
     check_target(paths, cfg, conn, &new.kind, &new.target)?;
-    check_active(&cfg.wake, &new.kind, rule.as_ref(), at, tz)?;
-    let at = at.map(fmt_utc);
     db::write(conn, |tx| {
         if db::skipper_epic(author).is_some() {
             let pending: i64 = tx.query_row(
@@ -814,6 +837,54 @@ pub fn add<Tz: TimeZone>(
     })
 }
 
+/// The new values of a schedule; `None` keeps the value.
+#[derive(Clone, Debug, Default)]
+pub struct Edit {
+    pub cron: Option<String>,
+    pub at: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// Changes the time rule and the reason of a schedule, with the checks of `add`: the operator only.
+/// An unchanged rule is not checked again: its date may be past. A changed one starts at `now`
+/// (`start_at`). Code 1 for an unknown id: the tick may have fired and deleted it.
+pub fn edit<Tz: TimeZone>(
+    wake: &crate::config::Wake,
+    conn: &mut Connection,
+    id: i64,
+    new: &Edit,
+    author: &str,
+    now: DateTime<Utc>,
+    tz: &Tz,
+) -> Result<()> {
+    operator_only(author, "edit")?;
+    if new.cron.is_some() && new.at.is_some() {
+        return Err(usage(ONE_RULE));
+    }
+    db::write(conn, |tx| {
+        let s = get_known(tx, id)?;
+        let cron = new
+            .cron
+            .as_deref()
+            .filter(|c| s.cron.as_deref() != Some(c.trim()));
+        let at = new
+            .at
+            .as_deref()
+            .filter(|a| s.at.is_none() || read_at(a, tz).ok().map(fmt_utc) != s.at);
+        let reason = new.reason.as_deref().unwrap_or(&s.reason);
+        let rule = check_values(wake, &s.target_kind, (cron, at), reason, now, tz)?;
+        let (cron, at, start_at) = match rule {
+            (None, None) => (s.cron.clone(), s.at.clone(), s.start_at.clone()),
+            (cron, at) => (cron, at, Some(fmt_utc(now))),
+        };
+        tx.execute(
+            "UPDATE schedules SET cron = ?2, at = ?3, reason = ?4, start_at = ?5 WHERE id = ?1",
+            params![id, cron, at, reason, start_at],
+        )?;
+        Ok(())
+    })
+}
+
 /// Removes a schedule: the operator, or the skipper of an epic for a one-shot schedule of its
 /// epic. Code 1 for an unknown id.
 pub fn remove(conn: &mut Connection, id: i64, author: &str) -> Result<()> {
@@ -825,14 +896,22 @@ pub fn remove(conn: &mut Connection, id: i64, author: &str) -> Result<()> {
     })
 }
 
-/// Enables or disables a schedule: the operator only. Returns true when the state changed.
-pub fn set_enabled(conn: &mut Connection, id: i64, on: bool, author: &str) -> Result<bool> {
+/// Enables or disables a schedule: the operator only. A schedule that becomes enabled starts at
+/// `now` (`start_at`). Returns true when the state changed.
+pub fn set_enabled(
+    conn: &mut Connection,
+    id: i64,
+    on: bool,
+    author: &str,
+    now: DateTime<Utc>,
+) -> Result<bool> {
     operator_only(author, if on { "enable" } else { "disable" })?;
     get_known(conn, id)?;
     db::write(conn, |tx| {
         Ok(tx.execute(
-            "UPDATE schedules SET enabled = ?2 WHERE id = ?1 AND enabled <> ?2",
-            params![id, on as i64],
+            "UPDATE schedules SET enabled = ?2, start_at = CASE WHEN ?2 THEN ?3 ELSE start_at END \
+             WHERE id = ?1 AND enabled <> ?2",
+            params![id, on as i64, fmt_utc(now)],
         )? > 0)
     })
 }
@@ -924,8 +1003,8 @@ pub enum Due {
 }
 
 /// The due rule at `now`: a cron schedule is due when one of its minutes falls after its last
-/// firing (or its creation) and up to now, and fires when that minute is younger than 60
-/// minutes; a one-shot schedule is due once its date is past, however late.
+/// firing (or its creation), after its `start_at`, and up to now, and fires when that minute is
+/// younger than 60 minutes; a one-shot schedule is due once its date is past, however late.
 pub fn due<Tz: TimeZone>(s: &Schedule, now: DateTime<Utc>, tz: &Tz) -> Due {
     if !s.enabled {
         return Due::No;
@@ -942,6 +1021,7 @@ pub fn due<Tz: TimeZone>(s: &Schedule, now: DateTime<Utc>, tz: &Tz) -> Due {
     let Some(start) = parse_utc(s.last_fired_at.as_deref().unwrap_or(&s.created_at)) else {
         return Due::No;
     };
+    let start = start.max(s.start_at.as_deref().and_then(parse_utc).unwrap_or(start));
     let (a, b) = (local_of(start, tz), local_of(now, tz));
     match cron.prev_match(a, b) {
         None => Due::No,
@@ -1608,6 +1688,7 @@ mod tests {
             last_fired_at: last.map(str::to_string),
             last_result: None,
             last_detail: String::new(),
+            start_at: None,
         }
     }
 
@@ -1753,5 +1834,195 @@ mod tests {
             assert!(rule(kind, "0 8 * * *").is_ok(), "{kind}");
             assert!(date(&week, kind, "2026-12-26T03:00").is_ok(), "{kind}");
         }
+    }
+
+    /// A database with the schedule 3 of a target, `0 11 * * *`, last fired on 2026-12-20.
+    fn one(kind: &str, target: &str) -> Connection {
+        let c = db::memory();
+        c.execute(
+            "INSERT INTO schedules (id, target_kind, target, cron, reason, author, created_at, \
+             last_fired_at, last_result) VALUES (3, ?1, ?2, '0 11 * * *', 'old', 'cli', \
+             '2026-12-01T00:00:00Z', '2026-12-20T11:00:00Z', 'fired')",
+            [kind, target],
+        )
+        .unwrap();
+        c
+    }
+
+    fn values(cron: Option<&str>, at: Option<&str>, reason: Option<&str>) -> Edit {
+        Edit {
+            cron: cron.map(str::to_string),
+            at: at.map(str::to_string),
+            reason: reason.map(str::to_string),
+        }
+    }
+
+    fn edited(c: &mut Connection, new: &Edit, now: &str) -> Result<Schedule> {
+        edit(
+            &crate::config::Wake::default(),
+            c,
+            3,
+            new,
+            "board",
+            utc(now),
+            &Utc,
+        )?;
+        get_known(c, 3)
+    }
+
+    /// Spec `schedules`, "Date moved", "Cron replaced by a date", "Refused rule", "Reason only".
+    #[test]
+    fn an_edit_changes_the_rule_and_the_reason_only() {
+        let c = &mut one("skipper", "12");
+        let was = get_known(c, 3).unwrap();
+        let now = "2026-12-21 09:30";
+        // A date in place of the cron, then another date.
+        let s = edited(c, &values(None, Some("2026-12-22T09:00"), None), now).unwrap();
+        let want = Schedule {
+            cron: None,
+            at: Some("2026-12-22T09:00:00Z".into()),
+            start_at: Some("2026-12-21T09:30:00Z".into()),
+            ..was.clone()
+        };
+        assert_eq!(s, want);
+        let s = edited(c, &values(None, Some("2026-12-23T10:00"), Some("new")), now).unwrap();
+        let want = Schedule {
+            at: Some("2026-12-23T10:00:00Z".into()),
+            reason: "new".into(),
+            ..want
+        };
+        assert_eq!(s, want);
+        // Refusals: each one keeps the rule and the reason.
+        let long = "x".repeat(REASON_MAX + 1);
+        for (new, why) in [
+            (values(Some("0 9 * * mon"), None, Some("no")), "day of week"),
+            (values(Some(""), None, Some("no")), "5 fields expected"),
+            (
+                values(None, Some("2026-12-20T09:00"), Some("no")),
+                "in the past",
+            ),
+            (values(None, Some("tomorrow"), Some("no")), "is not a date"),
+            (
+                values(Some("0 9 * * *"), Some("2026-12-23T10:00"), Some("no")),
+                "one time rule",
+            ),
+            (values(None, None, Some(&long)), "characters at most"),
+        ] {
+            let e = edited(c, &new, now).unwrap_err();
+            assert_eq!(e.code, crate::EXIT_USAGE);
+            assert!(e.message.contains(why), "{why}: {}", e.message);
+            assert_eq!(get_known(c, 3).unwrap(), want, "{why}");
+        }
+        // Disabled, its date past: the reason changes, with or without the unchanged date.
+        c.execute("UPDATE schedules SET enabled = 0", []).unwrap();
+        let late = "2026-12-29 09:00";
+        for (at, reason) in [(None, "a"), (Some("2026-12-23T10:00"), "b")] {
+            let s = edited(c, &values(None, at, Some(reason)), late).unwrap();
+            let want = Schedule {
+                enabled: false,
+                reason: reason.into(),
+                ..want.clone()
+            };
+            assert_eq!(s, want);
+        }
+    }
+
+    /// An edit obeys the active hours of a creation; an unchanged rule is not checked again.
+    #[test]
+    fn an_edit_stays_in_the_active_hours() {
+        let wake: crate::config::Wake = serde_json::from_value(serde_json::json!({
+                "days": ["mon", "tue", "wed", "thu", "fri"], "from": "09:00", "to": "19:00" }))
+        .unwrap();
+        let now = utc("2026-12-21 09:30");
+        let c = &mut one("resident", "captain");
+        let mut run = |new: &Edit| edit(&wake, c, 3, new, "board", now, &Utc);
+        for new in [
+            values(Some("0 20 * * 1-5"), None, None),
+            values(None, Some("2026-12-26T10:00"), None),
+        ] {
+            let e = run(&new).unwrap_err();
+            assert!(e.message.contains("from 09:00 to 19:00"), "{}", e.message);
+        }
+        assert!(run(&values(Some("0 10 * * 1-5"), None, None)).is_ok());
+        // The cron of every day came before the active hours: the reason still changes.
+        let c = &mut one("resident", "captain");
+        let same = values(Some(" 0 11 * * * "), None, Some("new"));
+        edit(&wake, c, 3, &same, "board", now, &Utc).unwrap();
+        assert_eq!(get_known(c, 3).unwrap().reason, "new");
+        let c = &mut one("job", "sweep");
+        let night = values(Some("0 3 * * *"), None, None);
+        assert!(edit(&wake, c, 3, &night, "board", now, &Utc).is_ok());
+    }
+
+    #[test]
+    fn only_the_operator_edits_a_known_schedule() {
+        let c = &mut one("skipper", "12");
+        let was = get_known(c, 3).unwrap();
+        let new = values(None, None, Some("new"));
+        let (wake, now) = (crate::config::Wake::default(), utc("2026-12-21 09:30"));
+        for author in ["skipper-12", "captain"] {
+            let e = edit(&wake, c, 3, &new, author, now, &Utc).unwrap_err();
+            assert_eq!(e.code, crate::EXIT_USAGE);
+            assert!(e.message.contains("only the operator"), "{}", e.message);
+        }
+        assert_eq!(get_known(c, 3).unwrap(), was);
+        let e = edit(&wake, c, 4, &new, "board", now, &Utc).unwrap_err();
+        assert_eq!(e.code, crate::EXIT_NOT_FOUND);
+    }
+
+    /// Spec `schedules`, "New time already past today", "Reason changed just before the tick".
+    #[test]
+    fn a_new_rule_starts_at_its_edit() {
+        let c = &mut one("resident", "captain");
+        let s = edited(
+            c,
+            &values(Some("0 9 * * *"), None, None),
+            "2026-12-21 09:30",
+        )
+        .unwrap();
+        assert_eq!(s.last_fired_at.as_deref(), Some("2026-12-20T11:00:00Z"));
+        assert_eq!(due(&s, utc("2026-12-21 09:32"), &Utc), Due::No);
+        assert_eq!(
+            next_run(&s, utc("2026-12-21 09:32"), &Utc).as_deref(),
+            Some("2026-12-22T09:00:00Z")
+        );
+        assert_eq!(due(&s, utc("2026-12-22 09:01"), &Utc), Due::Fire);
+
+        let c = &mut one("resident", "captain");
+        let s = edited(c, &values(None, None, Some("new")), "2026-12-21 11:01").unwrap();
+        assert_eq!(s.start_at, None);
+        assert_eq!(due(&s, utc("2026-12-21 11:02"), &Utc), Due::Fire);
+        // The firing is later than the start: once only.
+        let mut s = edited(
+            c,
+            &values(Some("0 12 * * *"), None, None),
+            "2026-12-21 11:30",
+        )
+        .unwrap();
+        assert_eq!(due(&s, utc("2026-12-21 12:01"), &Utc), Due::Fire);
+        s.last_fired_at = Some("2026-12-21T12:01:00Z".into());
+        assert_eq!(due(&s, utc("2026-12-21 12:03"), &Utc), Due::No);
+    }
+
+    /// Spec `schedules`, "Schedule enabled after its time": 2026-12-22 is a Tuesday.
+    #[test]
+    fn an_enabled_schedule_starts_at_its_enabling() {
+        let c = &mut one("collector", "patterns");
+        c.execute(
+            "UPDATE schedules SET cron = '0 10 * * 1-5', enabled = 0, last_fired_at = NULL",
+            [],
+        )
+        .unwrap();
+        assert!(set_enabled(c, 3, true, "board", utc("2026-12-22 10:30")).unwrap());
+        // Enabled already: the start stays.
+        assert!(!set_enabled(c, 3, true, "board", utc("2026-12-22 11:30")).unwrap());
+        let s = get_known(c, 3).unwrap();
+        assert_eq!(s.start_at.as_deref(), Some("2026-12-22T10:30:00Z"));
+        assert_eq!(due(&s, utc("2026-12-22 10:32"), &Utc), Due::No);
+        assert_eq!(
+            next_run(&s, utc("2026-12-22 10:32"), &Utc).as_deref(),
+            Some("2026-12-23T10:00:00Z")
+        );
+        assert_eq!(due(&s, utc("2026-12-23 10:01"), &Utc), Due::Fire);
     }
 }

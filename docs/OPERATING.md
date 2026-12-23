@@ -149,7 +149,9 @@ the board refuses another date or cron, because no session starts then. With act
 to Friday, write `0 10 * * 1-5`, not `0 10 * * *`. A collect or a job runs at any hour. A schedule
 written before a change of the active hours stays, and its event waits for the next active hour.
 
-You write any schedule, from the page or the command line. The skipper of an epic asks to come
+You write any schedule, from the page or the command line. To change the rule or the reason of one,
+click its row in the page. A schedule that you enable, or whose rule you change, starts then: a cron
+time that passed before fires nothing. The skipper of an epic asks to come
 back at a date (`--skipper <id> --at <date>`, 3 pending at most); no other agent writes one.
 
 Move from the scheduler of the harness, after the install:

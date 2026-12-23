@@ -90,7 +90,7 @@ handles the requests one by one and keeps no connection open.
 | `src/backup.rs` | Backup: SQL dump of the database in `backup/board.sql`, command `backup.command`, outage `csb:backup`, restore of a file, status. |
 | `web/index.html`, `web/app.js` | The page (Alpine.js). Embedded with `include_str!`. |
 | `web/vendor/alpine-3.17.5.min.js` | Alpine.js, vendored, embedded. |
-| `schema.sql` | Schema of the database (version 19), embedded. |
+| `schema.sql` | Schema of the database (version 20), embedded. |
 | `prompts/pawn.md`, `prompts/pass.md`, `prompts/wake.md`, `prompts/wake-events.md`, `prompts/collect.md`, `prompts/skipper.md`, `prompts/review.md` | Prompt templates, read at run time (`local/prompts/<name>.md` first). `review.md` is the light template of a review profile; a repo may name another one. |
 | `prompts/routine.md` | Template of the routine of a resident, rendered by the assembly into `out/routines/<routine>.md` (see Private folder and assembly). |
 | `residents.json` | Registry of the base residents: `captain`, `unblocker`, `cartographer`, `lookout` (see Resident registry). |
@@ -339,7 +339,7 @@ No other dependency without a justification added here.
 
 ## Data
 
-Schema: `schema.sql`, version 19 in `PRAGMA user_version`. `schema.sql` is the full schema of a new
+Schema: `schema.sql`, version 20 in `PRAGMA user_version`. `schema.sql` is the full schema of a new
 database. `MIGRATIONS` in `db.rs` takes an older database to the same tables and columns, one step
 per version: v1 → v2 adds `todos` and `questions.todo_id`, v2 → v3 adds `events.before`, v3 → v4
 adds `signal_annotations`, v4 → v5 adds `memory`, v5 → v6 adds `prs`, `wakes` and `pawn_reports`, v6 → v7 rebuilds `passes` with `outcome` in place of `attention` (an old pass
@@ -359,7 +359,8 @@ collect source declared under the root of the database, with the cron `0 8 * * 1
 collect timer and the reason "created by the migration" (`db::seed_v17`; no other schedule, no row
 deleted), v17 → v18 adds `prs.title` (empty), `prs.review` (`none`), `prs.open_threads` (0) and
 `prs.merged_at` (`NULL`), which the next watch fills, v18 → v19 adds `wakes.skip_interval` and
-`wakes.skip_checks` (0 for every wake from before). A change adds a migration, increments the
+`wakes.skip_checks` (0 for every wake from before), v19 → v20 adds `schedules.start_at` (`NULL` for
+every schedule from before). A change adds a migration, increments the
 version and brings `schema.sql` to the same end state; a unit test migrates the v1 schema
 (`tests/fixtures/schema-v1.sql`) and compares it with a new database. A database newer than the
 binary is refused.
@@ -442,6 +443,8 @@ binary is refused.
   one of `cron` (5 fields, local time) and `at` (one UTC date: a one-shot schedule), `enabled`,
   `reason` (500 characters at most, may be empty; data, never in a prompt), `author`, `created_at`,
   `last_fired_at` (the date of the last firing, also the start of the window of the next check),
+  `start_at` (the date of the last change of the rule or of the last enabling, `NULL` before the first
+  one: no cron minute before it is due; internal, no read gives it),
   `last_result` (`fired`, `kept`, `failed`, `skipped`) and `last_detail` (240 characters at most).
   No `next_run` column: the next run is computed at the read. The backup keeps the table: a
   schedule is a decision of the operator.
@@ -1232,7 +1235,16 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   (`data-schedule-kind`), a name chosen in the list of `targets` (`data-schedule-name`; for a job, the
   names of the config and no field for a command), a cron (`data-schedule-cron`) or a date
   (`data-schedule-at`, local), a reason; a refusal of the engine shows as text in
-  `data-schedule-error`. The reason, the detail and the names go through `x-text`.
+  `data-schedule-error`. `scheduleKinds` keeps the kinds that have at least one name in `targets`:
+  without a key `jobs`, the form offers no `job`. The reason, the detail and the names go through
+  `x-text`. A click on a row outside its actions cell, or on its target (a button,
+  `data-act="schedule-open"`), opens the modal of the schedule (`data-schedule-modal` = id): the
+  target as text (`data-schedule-edit-target`), the cron (`data-schedule-edit-cron`) or the date
+  (`data-schedule-edit-at`), the reason (`data-schedule-edit-reason`) and "Save"
+  (`data-act="schedule-save"`). `scheduleEdit` is a copy of the values made at the opening: a refresh
+  never replaces what the operator types. The page sends the rule only when it changed. A refusal
+  shows as text in `data-schedule-edit-error` and the modal stays open; Escape, "✕" and a click
+  outside write nothing.
 - **Views**: `VIEWS` lists the views (id, label, tooltip) in keyboard order: `tasks` (default),
   `prs` and `agents`. The tabs of the header come from it (`#view-<id>`, panel `#<id>-view`); a new view is one
   row of `VIEWS` and one `<template x-if>`. Two levels: `view`, then `taskFilter` (`TASK_FILTERS`: `active`,
@@ -1366,7 +1378,7 @@ All the routes first check `Host` (∈ `127.0.0.1:<port>`, `localhost:<port>`).
 | GET | `/api/board` | — | `{ "version", "tasks": [...], "events": { "<id>": [...] }, "outages": [...], "locks": [...], "passes": [...], "questions": [...], "todos": [...], "reviews": [...], "signals": { "today", "signals": [...], "families": [...], "annotations": {...} }, "residents": [...], "roles": {...}, "collects": [...], "results": {...}, "repos": [...], "memory": [...], "activity": {...}, "slots": {...}, "wakes": { "pending", "asked": [...] }, "crew": { "state", "reason", "running": [...], "holds": [...] }, "prs": [...], "merged_prs": { "today", "week", "yesterday", "last_week" } }` (`crew`: the state of the crew, see State of the crew. `prs` and `merged_prs`: see View "PRs". `wakes`: the number of pending wakes, the count of the "Activity & events" tab, and the pending requests, each `{ "id", "kind", "task_id" }`: the queued state of 👊 and 👅; both change with a write to `wakes`, so the version follows; no hold, which changes with the clock. `slots`: the object of `csb slots --json`, see PR slots; the header of the page shows `<used> / <max> PR slots`, with ⛔ when no slot is free, and nothing without `open_prs_max`. A task carries `follows` and `followed_by`. `residents`: the agents of the resident registry, fields of `residents.json`. `roles`: `collector` and `auditor`, each `{ "icon" }`, neutral default without `roles` in `residents.json`. `results`: `{ "rules": { "grace_days", "calm_days" }, "agents": [...] }`, one object for each agent of a task, in the order of the ids: `agent`, `proposed`, `accepted`, `merged`, `median_days` (or `null`), `confirmed`, `persistent`, `no_proof`, `pending`, `refused`, `reasons` (reason → count, `no-reason` without a reason). `collects`: the last `collect_runs` row of each source: `source`, `at`, `duration_ms`, `seen`, `new`, `due`, `rejected`, `exit_code`, `error`, `agent`, `session`. `repos`: one object for each repo of the registry, `key`, `github`, `status`, `base`, `default`, no local path. A task carries `closed_reason`. Open outages, the oldest first. Open questions, the oldest first (`todo_id` or `null`, `detail` or an empty text). Open to-dos, the oldest first, with the fields of `csb todo list --json`. Locks not expired. `passes`: the passes of the last 7 days, the most recent first, each with `id`, `agent`, `at`, `summary`, `session` and `outcome` (`work`, `quiet`, `silent`, `failed`, or `null` while its session has published nothing). `activity` (`src/activity.rs`), counted by UTC day and by agent (the id of a resident for its id and its routine, `skipper-<epic>` for the subtasks and the passes of an epic, the name as is otherwise): `days` (the last 14 days, today last); `tasks`: per agent, `created`, `merged` and `rejected`, one count per day (an epic never counts, a subtask does; a move counts once per task and per day, read from the first line of the `state` events); `passes`: per agent, `work`, `quiet`, `silent` and `failed`, one count per day; `open`: `agent`, `state`, `count` for the tasks `proposed`, `ready`, `in-progress` and `in-review`; `signals`: per agent, `seen` (signals seen today) and `new` (first seen today); `weeks`: `current` and `previous` (the Mondays of the two ISO weeks) and `agents`, per agent `passes`, `tasks`, `questions` and `todos`, each `[current, previous]`. `reviews`: the last review of each open PR, the most recent first, with the fields of `csb review list --json` (`id`, `pr`, `sha`, `task_id`, `session`, `attempts`, `launched_at`, `ended_at`, `verdict`, `state`, `reason`, `head_sha`, `pr_state`), without the answer. `signals`: UTC day, `history_days` (14, `signals::HISTORY_DAYS`: older signals are not sent), signals seen in the last 14 days with the object of `csb signal list --json`, families that have two members among them or that are due: `family`, `agent`, `state`, `active`, `counted`, `thresholds`, `muted`, `linked_task`, `task_state`, `members`, `annotation`, `declined_at`, `declines`, `freed`, `strength`; `annotations`: key → earlier versions of the annotation of a shown signal or family (`body`, `author`, `at`, the most recent first, the current one excluded). `memory`: the current entries of `csb memory list --json`, by agent, the stale ones first, each with `history` (its earlier versions).) The page marks a review "stale" when `head_sha` differs from `sha`. The page shows 🔒, the author and the time on the row of each task in the `task_ids` of a lock: a lock on its id, or on its PR whatever the spelling of its `pr_url`. `ETag` = version. `If-None-Match` → 304. |
 | GET | `/api/info` | — | `{ "cloud": { "enabled", "reason" }, "routines": [...], "claude" }`. A routine: `id`, `name`, `enabled`, `cron`, `last_run`, `next_run`, `runs` (last 10: `id`, `at`, `status`, `detail`, `summary`, `attention`), `run_times` (last 15 days). `runs`: last 50. `cloud`: disabled without `local/harness.json`, without a `harness-cloud` entry or with a non-empty `disabled_reason`, `reason` says why. `claude`: full path of the `bin` of the `harness` entry (`null` without a valid declaration or without a binary). Read in `local/harness.json` at each call. |
 | GET | `/api/wakes` | — | The events of the "Activity & events" tab (`wakes::tick_info`, `holds`, `bulks`, `schedules::planned`): `{ "tick": { "period_min", "last_at", "late", "active" }, "pending": [...], "planned": [...], "bulks": [...] }`. `planned`: the enabled one-shot schedules of a resident or a skipper that are not due yet, the soonest first, each `{ "schedule_id", "agent", "kind": "scheduled", "task_id", "at", "reason" }`; a recurring schedule is not listed. `tick`: the period of the timer (2), the start of the last tick read in `runs/tick.lock` (or `null`), `late` when no tick started in the last 6 minutes, `active` when the active hours hold now; no time of the next tick. `pending`: the pending wakes grouped by agent, the agents in the order of their oldest wake, each with `id`, `agent`, `kind`, `task_id`, `ref`, `at`, `attempts`, `hold` and `reason`. `bulks`: the bulks of the 50 most recent past wakes (`wakes::PAST_WAKES_MAX`; the oldest tick is cut when the limit falls inside it), the most recent first, each `{ "tick_at", "agents": [ { "agent", "result", "session", "outcome", "reason", "wakes": [ { "id", "kind", "task_id", "ref", "at" } ] } ] }`. No text of a task. Token required (403 without it), like `/api/board`; writes nothing: no `Origin` or `Content-Type` check; no CORS header. |
-| GET | `/api/schedules` | — | The "Schedules" tab: `{ "schedules": [...], "targets": { "resident": [...], "skipper": [ { "id", "title", "emoji" } ], "collector": [...], "job": [...] } }`. A schedule carries the fields of `csb schedule list --all --json`: the columns of `schedules`, `next_run` (UTC, `null` when disabled), `rule` (the cron or the date), `words` (the rule in words) and `agent` (`<resident id>` or `skipper-<epic>`, `null` for a collector or a job), the enabled ones first, the next run first. `targets`: the names that the form offers; a job is a name, never its argv. Token required (403 without it), like `/api/board`; writes nothing; no CORS header. |
+| GET | `/api/schedules` | — | The "Schedules" tab: `{ "schedules": [...], "targets": { "resident": [...], "skipper": [ { "id", "title", "emoji" } ], "collector": [...], "job": [...] } }`. A schedule carries the fields of `csb schedule list --all --json`: the columns of `schedules` except `start_at`, `next_run` (UTC, `null` when disabled), `rule` (the cron or the date), `words` (the rule in words) and `agent` (`<resident id>` or `skipper-<epic>`, `null` for a collector or a job), the enabled ones first, the next run first. `targets`: the names that the form offers; a job is a name, never its argv. Token required (403 without it), like `/api/board`; writes nothing; no CORS header. |
 | GET | `/api/health/<id>` | — | One old health score (written before the review pawns) with its detail: `{ "id", "pr_url", "sha", "score", "reason", "detail", "author", "at" }`. Token required (403 without it), like `/api/board`. Writes nothing: no `Origin` or `Content-Type` check. 404 for an unknown or invalid id. |
 | POST | `/api/tasks/<id>/state` | `{ "state", "note"?, "closed_reason"? }` | Changes the state. An unknown state: 400, and the message lists the states. The note is the reason. `ready` on a proposed simple task is the go-ahead: the pawn starts in the same request (`agents::launch_on_go_ahead`), and the response is `{ "pawn": { "started", "reason"?, "session_id", "log", "unit" } }` (`reason` when no pawn started). `closed_reason`: reason for the refusal, with `ignored` only (400 otherwise, or unknown reason). `merged` on an epic: 400, and the message names `POST /api/epics/<id>/close` (the page never closes an epic at once). |
 | POST | `/api/tasks/<id>/note` | `{ "body" }` | Adds a `note` event. |
@@ -1379,6 +1391,7 @@ All the routes first check `Host` (∈ `127.0.0.1:<port>`, `localhost:<port>`).
 | POST | `/api/wakes/<id>/skip-interval` | `{}` | Lifts the interval of the agent of this wake for its next session (button ▶, `wakes::skip_interval`): sets `skip_interval` on every pending wake of the agent. Launches nothing: the next tick does. No event on a task. Response: `{ "agent" }`. 404: unknown id. 400: a wake that is no longer pending, a `review-asked` wake (no interval), or a body key. |
 | POST | `/api/wakes/<id>/skip-checks` | `{}` | Lifts the wait for the checks of the PR of this wake (button ▶, `wakes::skip_checks`): sets `skip_checks` on the pending wakes of its agent on this PR. The other PRs, and an event recorded later, still wait. Launches nothing, no event on a task. Response: `{ "agent" }`. 404: unknown id. 400: a wake that is no longer pending, a `review-asked` wake, a wake without a PR of the snapshot, or a body key. |
 | POST | `/api/schedules` | `{ "target_kind", "target", "cron"?, "at"?, "reason"? }` | Creates an enabled schedule (`schedules::add`, author `board`). `at`: a local date and time `YYYY-MM-DDTHH:MM` (the `datetime-local` field of the form) or an RFC 3339 date. Response: `{ "id" }`. 400 with the message of the engine: an unknown kind or target, both or no time rule, a cron that does not parse, a date in the past, a long reason, another key (an `argv` included: the page cannot send a command). |
+| POST | `/api/schedules/<id>/edit` | `{ "cron"?, "at"?, "reason"? }` | Changes the time rule and the reason (`schedules::edit`, author `board`). An absent key keeps its value; `at` as in the creation. Response: `{ "id" }`. 400 with the message of the engine, nothing changed: both rules, a cron that does not parse, a date in the past, a run of an agent outside the active hours, a long reason, another key (`target` included). 404: unknown id (the tick may have fired and deleted it). |
 | POST | `/api/schedules/<id>/enable`, `/disable` | `{}` | Enables or disables the schedule (author `board`). Response: `{ "id", "changed" }`. 404: unknown id. |
 | POST | `/api/schedules/<id>/run` | `{}` | "Run now": fires the schedule as the tick would (`schedules::run_now`), without changing its rule; a one-shot schedule stays. Response: `{ "id", "result", "detail" }`. 404: unknown id. |
 | POST | `/api/schedules/<id>/delete` | `{}` | Removes the schedule (author `board`). Response: `{ "id" }`. 404: unknown id. |
@@ -2265,14 +2278,20 @@ rule. The tick fires it; the page and `csb schedule` show it.
   refused at the write.
 - Writers (`schedules::check_writer`): the operator (`board`, `operator`, `cli`) writes any
   schedule; `skipper-<E>` adds and removes the one-shot schedules of the target `skipper E`, 3
-  pending at most; any other author reads only (code 2, nothing written). Enable, disable and run:
-  the operator only. Closing an epic (`merged`, `ignored`) deletes the schedules of its skipper in
+  pending at most; any other author reads only (code 2, nothing written). Edit, enable, disable and
+  run: the operator only. Closing an epic (`merged`, `ignored`) deletes the schedules of its skipper in
   the same write (`db::update_core`).
+- Edit (`schedules::edit`, page only): the time rule and the reason, with the checks of the creation
+  (`schedules::check_values`), read and written in one transaction. The target, the author, the
+  creation date, the state and the last result stay. An unchanged rule is not checked again: the
+  reason of a schedule whose date is past still changes. A wake already recorded stays.
 - Active hours (`schedules::check_active`, at the write only): code 2 for a resident or a skipper
   whose date, or one time or day of the week of whose cron, is outside `wake`. A cron on the day of
   month alone is checked on its times. A collector and a job start no session: any hour.
 - Due rule (`schedules::due`, step 4c of the tick): a cron schedule is due when one of its minutes
-  falls after its last firing (or its creation) and up to now; it fires once per tick, whatever the
+  falls after its last firing (or its creation), after its `start_at`, and up to now. `start_at` is
+  the date of the last change of the rule or of the last enabling: a time that passed before fires
+  nothing. It fires once per tick, whatever the
   number of matched minutes. When the last matched minute is 60 minutes old or more (the tick was
   stopped), it writes `skipped` and fires nothing: missed runs never pile up. A one-shot schedule
   fires however late. A disabled schedule never fires.

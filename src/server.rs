@@ -465,8 +465,8 @@ fn schedules_read(st: &State, req: Request) {
     }
 }
 
-/// `POST /api/schedules` (create) and `/api/schedules/<id>/<enable|disable|run|delete>`, signed
-/// `board`. The body names a job, never a command: `check_body` refuses any other key.
+/// `POST /api/schedules` (create) and `/api/schedules/<id>/<edit|enable|disable|run|delete>`,
+/// signed `board`. The body names a job, never a command: `check_body` refuses any other key.
 fn schedule_act(
     st: &mut State,
     id: &str,
@@ -500,8 +500,28 @@ fn schedule_act(
         .map_err(|_| AppError::not_found(format!("schedule not found: {id}")))?;
     match action {
         "enable" | "disable" => {
-            let changed = schedules::set_enabled(&mut st.conn, n, action == "enable", "board")?;
+            let on = action == "enable";
+            let changed = schedules::set_enabled(&mut st.conn, n, on, "board", now)?;
             Ok(json!({ "id": n, "changed": changed }))
+        }
+        "edit" => {
+            // An absent key keeps its value; an empty rule is refused.
+            let opt = |k: &str| body.contains_key(k).then(|| text_of(body, k));
+            let new = schedules::Edit {
+                cron: opt("cron"),
+                at: opt("at"),
+                reason: opt("reason"),
+            };
+            schedules::edit(
+                &st.cfg.wake,
+                &mut st.conn,
+                n,
+                &new,
+                "board",
+                now,
+                &chrono::Local,
+            )?;
+            Ok(json!({ "id": n }))
         }
         "delete" => {
             schedules::remove(&mut st.conn, n, "board")?;
@@ -593,7 +613,7 @@ fn parse_action(path: &str) -> Option<(&'static str, String, String)> {
         ),
         "schedules" => (
             "schedules",
-            &["enable", "disable", "run", "delete"],
+            &["edit", "enable", "disable", "run", "delete"],
             id.parse::<i64>().is_ok(),
         ),
         "events" => ("events", &["edit"], id.parse::<i64>().is_ok()),
@@ -625,6 +645,7 @@ fn body_keys(target: &str, id: &str, action: &str) -> &'static [&'static str] {
         ("annotations", _) => &["key", "body"],
         ("memory", "set") => &["agent", "key", "body", "expires"],
         ("memory", "remove") => &["agent", "key"],
+        ("schedules", "edit") => &["cron", "at", "reason"],
         ("schedules", "create") => &["target_kind", "target", "cron", "at", "reason"],
         _ => &[],
     }

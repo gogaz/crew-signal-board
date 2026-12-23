@@ -1004,8 +1004,12 @@ unknown target, a reason over 500 characters, and a resident or a skipper with a
 active hours (config `wake`; the message gives them, pick a time inside). Code 1 for an unknown id. Closing an epic removes the
 schedules of its skipper.
 
+The operator changes the rule or the reason of a schedule in the page; no command does it. A skipper
+removes its schedule and adds another.
+
 The tick fires a due schedule once (a cron minute missed by 60 minutes or more is `skipped`; a date
-always fires). A resident or a skipper gets one wake of kind `scheduled`, delivered under the rules
+always fires). A cron counts from the last change of its rule or its last enabling: a minute that
+passed before fires nothing. A resident or a skipper gets one wake of kind `scheduled`, delivered under the rules
 of every wake; while it waits, a new firing writes `kept`. A `scheduled` event asks the full pass of
 the routine. The reason of a schedule is never in a prompt: a skipper woken by its schedule reads
 why in its epic (status, follow-up) and in `csb schedule list --target skipper:<id> --all`. Each

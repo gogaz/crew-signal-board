@@ -3972,6 +3972,92 @@ fn schedule_of_an_agent_outside_the_active_hours() {
     );
     assert_eq!(add("resident", "captain", "0 10 * * 1-5").status, 200);
     assert_eq!(add("job", "sweep", "0 8 * * *").status, 200);
+    // The same refusal for an edit.
+    let edit = |n: i64| {
+        let path = format!("/api/schedules/{n}/edit");
+        post(s.port, &tok, &path, r#"{"cron":"0 20 * * *"}"#)
+    };
+    let refused = edit(1);
+    assert_eq!(refused.status, 400);
+    assert!(
+        refused.body.contains("from 09:00 to 19:00"),
+        "{}",
+        refused.body
+    );
+    assert_eq!(
+        r.json(&["schedule", "show", "1", "--json"])["cron"],
+        "0 10 * * 1-5"
+    );
+    assert_eq!(edit(2).status, 200, "a job runs at any hour");
+}
+
+/// Spec `schedules`, "Date moved", "Cron replaced by a date", "Target in the body", "Edit without a
+/// token", "Schedule fired in the meantime"; an absent key keeps its value.
+#[test]
+fn schedule_edit_route() {
+    let r = Root::new("schedules-edit");
+    let e = r.epic("Plan", "🧭").to_string();
+    let s = start(&r);
+    let tok = token(s.port);
+    let me = format!("skipper-{e}");
+    let args = ["schedule", "add", "--skipper", &e, "--at"];
+    let args = [&args[..], &["2099-01-01T09:00:00Z", "--reason", "measure"]].concat();
+    let n: i64 = r.ok_as(&me, &args).trim().parse().unwrap();
+    let path = format!("/api/schedules/{n}/edit");
+    let show = || r.json(&["schedule", "show", &n.to_string(), "--json"]);
+    let was = show();
+
+    // Refused: nothing changes.
+    for (body, why) in [
+        (r#"{"target":"13","reason":"x"}"#, "key 'target'"),
+        (r#"{"reason":"x","cron":"0 9 * * mon"}"#, "day of week"),
+        (r#"{"reason":"x","cron":""}"#, "5 fields expected"),
+        (r#"{"reason":"x","at":"2020-01-01T09:00"}"#, "in the past"),
+        (
+            r#"{"cron":"0 9 * * *","at":"2099-01-02T09:00"}"#,
+            "one time rule",
+        ),
+        (r#"{"at":null}"#, "wrong type"),
+    ] {
+        let refused = post(s.port, &tok, &path, body);
+        assert_eq!(refused.status, 400, "{body}");
+        assert!(refused.body.contains(why), "{body}: {}", refused.body);
+    }
+    let origin = format!("http://127.0.0.1:{}", s.port);
+    let json = ("Content-Type", "application/json");
+    let body = r#"{"reason":"x"}"#;
+    let without = req(s.port, "POST", &path, &[("Origin", &origin), json], body);
+    assert_eq!(without.status, 403, "without a token");
+    assert_eq!(show(), was);
+
+    // The date alone, then the reason alone: the target, the author and the state stay.
+    let moved = post(s.port, &tok, &path, r#"{"at":"2099-01-02T10:00:00Z"}"#);
+    assert_eq!(moved.status, 200, "{}", moved.body);
+    let mut want = was.clone();
+    for k in ["at", "rule", "next_run"] {
+        want[k] = "2099-01-02T10:00:00Z".into();
+    }
+    let now = show();
+    want["words"] = now["words"].clone();
+    assert_eq!(now, want);
+    let named = post(s.port, &tok, &path, r#"{"reason":"<b>later</b>"}"#);
+    assert_eq!(named.status, 200);
+    want["reason"] = "<b>later</b>".into();
+    assert_eq!(show(), want);
+    // A cron in place of the date.
+    assert_eq!(
+        post(s.port, &tok, &path, r#"{"cron":"0 9 * * *"}"#).status,
+        200
+    );
+    let now = show();
+    assert_eq!(
+        (now["cron"].as_str(), now["at"].as_str()),
+        (Some("0 9 * * *"), None)
+    );
+    assert_eq!(now["author"], me.as_str());
+
+    r.ok_as("cli", &["schedule", "rm", &n.to_string()]);
+    assert_eq!(post(s.port, &tok, &path, body).status, 404, "gone");
 }
 
 /// Change `schedules`, spec `schedules`: "Read without a token", "Command sent by the page"; spec
@@ -4039,6 +4125,7 @@ fn schedule_routes() {
     for path in [
         "/api/schedules",
         "/api/schedules/1/disable",
+        "/api/schedules/1/edit",
         "/api/schedules/1/run",
     ] {
         let b = if path == "/api/schedules" { body } else { "{}" };

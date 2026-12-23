@@ -212,8 +212,12 @@ same during the session of the browser tab. The header and the outages show in e
   schedule, the enabled ones first, the next run first: the target with its icon, the rule as cron
   and in words ("Monday to Friday, at 09:55, 11:55, …"), the next run, the last run with its result
   (`fired`, `kept`, `failed`, `skipped`) and its detail, the reason. A switch enables or disables
-  it, "Run now" fires it at once without changing its rule, "Remove" needs two clicks. The form at
-  the bottom adds one: the kind, a name from the list (a job is a name of your config: the page
+  it, "Run now" fires it at once without changing its rule, "Remove" needs two clicks. A click on the
+  row, or Enter on its target, opens a modal: change the cron, the date or the reason, then "Save".
+  The target is fixed: another target is another schedule. A new rule counts from the save, and a
+  schedule from its enabling: a cron time that passed before fires nothing. A refusal shows in the modal,
+  which keeps what you typed; Escape, "✕" and a click outside write nothing. The form at
+  the bottom adds one: the kind (only a kind that has a name to choose), a name from the list (a job is a name of your config: the page
   never sends a command), a cron or a date, a reason. A refusal of the board shows under the form.
 - **Modal** (click on a row): all the sections, the history, and the actions. Two tabs above the
   history: "History" (the default) and "Signals (N)", the signals linked to the task (strength,

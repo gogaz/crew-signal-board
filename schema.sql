@@ -1,4 +1,4 @@
--- Schema v17 of board.db: the full schema of a new database. Any change: a new migration in src/db.rs
+-- Schema v20 of board.db: the full schema of a new database. Any change: a new migration in src/db.rs
 -- (MIGRATIONS), SCHEMA_VERSION + 1, and this file brought to the same end state.
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -362,7 +362,8 @@ CREATE TABLE IF NOT EXISTS schedules (
   last_fired_at TEXT,
   last_result   TEXT CHECK (last_result IN ('fired', 'kept', 'failed', 'skipped')),
   last_detail   TEXT NOT NULL DEFAULT '',
+  start_at      TEXT,
   CHECK ((cron IS NULL) <> (at IS NULL))
 );
 
-PRAGMA user_version = 19;
+PRAGMA user_version = 20;
