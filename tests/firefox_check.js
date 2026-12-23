@@ -2016,11 +2016,16 @@ async function wakesChecks(b, url) {
   // click of the same step reaches the route of the checks, and lifts no interval.
   db.prepare(`INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments, reviews, threads, thread_comments, seen_at)
     VALUES ('https://github.com/acme/app/pull/8840', 'app', 'b', 's', 'open', 0, 'pending', 0, 0, 0, 0, 0, 'x')`).run();
-  const checks = await b.eval(`(() => { const d = ${D}; const w = d.wakesData.pending.find((x) => x.agent === 'listener');
+  // Alpine draws in microtasks. The loop waits in microtasks only, so no refresh of the page can
+  // replace the crafted read before the click.
+  const checks = await b.eval(`(async () => { const d = ${D}; const w = d.wakesData.pending.find((x) => x.agent === 'listener');
     d.wakesData = { ...d.wakesData, pending: [{ ...w, hold: 'checks', reason: '' }] };
-    return new Promise((ok) => setTimeout(() => { const x = document.querySelector('[data-wakes-waiting] [data-hold]');
-      const s = document.querySelector('[data-wakes-waiting] [data-wake-skip]');
-      ok(x && s ? { text: x.dataset.hold + ':' + x.textContent, title: s.parentElement.title } : null); if (s) s.click(); }, 50)); })()`);
+    const drawn = () => document.querySelector('[data-wakes-waiting] [data-hold="checks"]');
+    for (let i = 0; i < 1000 && !drawn(); i++) await null;
+    const x = drawn(); const s = x && x.closest('[data-wake]').querySelector('[data-wake-skip]');
+    if (!s) return null;
+    const seen = { text: x.dataset.hold + ':' + x.textContent, title: s.parentElement.title };
+    s.click(); return seen; })()`);
   assert.equal(checks && checks.text, 'checks:held: checks running');
   assert.ok(checks.title.includes('checks') && !checks.title.includes('interval'), checks.title);
   await waitFor(b, `${row('[data-agent="listener"]')} && !${row('[data-agent="listener"]')}.querySelector('[data-hold], [data-wake-skip]')`, 'read after ▶ of the checks', 15000);
