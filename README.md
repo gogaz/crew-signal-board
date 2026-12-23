@@ -77,11 +77,12 @@ not supported for the full install. Windows is not supported.
 ## A closer look
 
 **Every open pull request has a next step**: merge it, read it, or leave it to the crew. A blocked
-one says why.
+one says why, and shows the agent that is about to work on it. "Ready for review" takes a draft out
+of draft on GitHub, in two clicks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/prs-dark.png">
-  <img alt="The view PRs: ready to merge, drafts to read, then the blocked and waiting ones with their reasons" src="docs/images/prs.png">
+  <img alt="The view PRs, one line per PR: ready to merge, drafts to read, then the blocked and waiting ones with their reasons and the agent expected" src="docs/images/prs.png">
 </picture>
 
 **You see that the crew works**: the last pass of each agent, and what the board gained today and
@@ -346,7 +347,7 @@ The prompts and logs of the agents are in `runs/`.
 - **Untrusted text stays data.** Task text is escaped in the page and kept in tagged blocks
   in the prompts. Processes start from argument lists, never from a shell. The API checks `Host`,
   `Origin` and a token.
-- **Specified and tested.** The behavior is written in [38 specs](openspec/specs/), and more than 610
+- **Specified and tested.** The behavior is written in [39 specs](openspec/specs/), and more than 660
   tests run with fake agents, plus a real page in headless Firefox.
 - **Built with agents.** Coding agents write the code, under the rules of [CLAUDE.md](CLAUDE.md).
 
