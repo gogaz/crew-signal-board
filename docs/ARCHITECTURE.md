@@ -66,12 +66,12 @@ handles the requests one by one and keeps no connection open.
 | `src/agents.rs` | Launch of an agent: prompt, argv, detach, `agent-run`. |
 | `src/activity.rs` | Daily and weekly counts served to the page (`activity` of `/api/board`): tasks, passes by outcome, open tasks, signals, two ISO weeks per agent. |
 | `src/admiral.rs` | Admiral round: skippers of the epics, pawns of the ready subtasks (`admiral::pawns`, also run by the tick), limits of an epic, summary. |
-| `src/login.rs` | Login of the harness: the check of `harness.login`, the outage `login` (opened by a failed check, lifted by a passing one), the gate that refuses every launch while it is open, and the pawns held by a go-ahead during the outage (`login::start_held`). See Login of the harness. |
+| `src/login.rs` | Login of the harness: the check of `login`, the outage `login` (opened by a failed check, lifted by a passing one), the gate that refuses every launch while it is open, and the pawns held by a go-ahead during the outage (`login::start_held`). See Login of the harness. |
 | `src/wakes.rs` | Wake events: closed list of kinds, routing at the write (`wakes::record`, `record_to`), the requests of the operator and of the owner of a task (`wakes::ask`, `cancel`), the holds lifted by the operator (`wakes::skip_interval`, `skip_checks`), pending wakes and their hold (`wakes::holds`), state of the crew (`wakes::crew`), past bulks (`wakes::bulks`), `csb wakes`, and `csb tick` (file lock and time of the last tick, steps, interval, active hours, dispatch). |
 | `src/schedules.rs` | Schedules: the cron parser of 5 fields and its words, the store (`csb schedule`, `/api/schedules`) with the checks of the target, of the time rule and of the writer, the due rule and the missed runs, the firing (a `scheduled` wake, or a process of `csb schedule-exec` in its own unit), the end of a process read at a later tick, the planned wakes of the "Activity & events" tab (see Schedules). |
 | `src/prs.rs` | View "PRs": next step of each open PR and its reasons (`prs` of `/api/board`), counts of merged PRs by local day and week (`merged_prs`). Reads the database only. |
 | `src/watch.rs` | PR watch: runs `pr_watch` per repo, parses the output contract, snapshot `prs`, link by the branch suffix, merge, `watch` events, wake events of the PRs. |
-| `src/reports.rs` | Pawn report: outcome line, report of a local pawn (its log) and of a cloud pawn (the `report` argv at the reading times), `report` event, return to `proposed`, PR named by the report. |
+| `src/reports.rs` | Pawn report: outcome line, report of a local pawn (its log) and of a cloud pawn (the `report` script at the reading times), `report` event, return to `proposed`, PR named by the report. |
 | `src/reviews.rs` | Review pawns: the reviews asked (👅, `csb wakes ask --pass review`) and the PRs due for a review (step "reviews" of the tick), launch on a PR at its head sha, verdict line, verdict written by the engine, failed attempts, `csb review` (see Review pawn). |
 | `src/candidates.rs` | `csb epic candidates`: the material of a milestone, without a model. |
 | `src/signals.rs` | Signal registry: note of an agent, recurrence rule (due signal and family), mute, annotation, task created from a signal. |
@@ -85,7 +85,7 @@ handles the requests one by one and keeps no connection open.
 | `src/routines.rs` | State of the routines (scheduled tasks of the desktop app) and computation of the next cron pass. |
 | `src/config.rs` | Reads `config.json` or `local/config.json` (including the `signals` thresholds and `vars`), paths (`--root`, `local/`, `out/`). |
 | `src/check.rs` | `csb check`: runs the readers of the configuration unit by unit (config, repos, residents, harness, collectors, skills, private files, routines) and reports each problem with its file and key, without running a binary (see `docs/CONFIGURATION.md`, Check the configuration). |
-| `src/harness.rs` | Reads `local/harness.json`: entries `harness` and `harness-cloud`, binary, folders (see Harness). |
+| `src/harness.rs` | Reads `local/harness.json`: binary, options, named models and permissions, entries `cloud` and `login`, folders (see Harness). |
 | `src/uploads.rs` | Images pasted in the page: write under `uploads/`, read for the page. |
 | `src/backup.rs` | Backup: SQL dump of the database in `backup/board.sql`, command `backup.command`, outage `csb:backup`, restore of a file, status. |
 | `web/index.html`, `web/app.js` | The page (Alpine.js). Embedded with `include_str!`. |
@@ -101,8 +101,8 @@ handles the requests one by one and keeps no connection open.
 | `examples/starter/` | Starter crew that `csb init` copies into `local/`: `config.json`, `harness.json`, `residents.json` (the template resident `watcher`), `skills/watcher/`, and the collectors `todo-comments` (`git grep`) and `ci-failures` (`gh run list`). Tested by `tests/examples.rs`. |
 | `examples/config.example.json` | Every key of `config.json`. A unit test reads it with `Config::load` (see `docs/CONFIGURATION.md`). |
 | `docs/CONFIGURATION.md`, `docs/RESIDENTS.md` | Guide of every key, template variable and environment variable (checked by a unit test of `src/config.rs`), and guide to write your own residents. |
-| `config.json` | Working folder of the agents, port, `signals` thresholds, `collect` settings (`wake_max`, `agent_model`), `outcome` rule (`grace_days`, `calm_days`). The argument lists of the agents are in `local/harness.json`. |
-| `examples/harness/` | Example harness declarations (`claude-code.json`), to copy to `local/harness.json` (see Harness), and `claude-report.sh`, the `report` argv of the example (see How the example script reads a cloud session). `cargo test` reads each declaration and runs the script with the fake `claude`. |
+| `config.json` | Working folder of the agents, port, `signals` thresholds, `collect` settings (`wake_max`, `agent_model`), `outcome` rule (`grace_days`, `calm_days`). The harness is in `local/harness.json`; the model and the permissions of each agent are in `residents.json`. |
+| `examples/harness/` | Example harness declarations (`claude-code.json`), to copy to `local/harness.json` (see Harness), and `claude-report.sh`, the `report` script of the example (see How the example script reads a cloud session). `cargo test` reads each declaration and runs the script with the fake `claude`. |
 | `systemd/` | `csb.socket` and `csb.service`; `csb-backup.service` and `.timer`; `csb-admiral.service` and `.timer`; `csb-collect.service` (`csb collect --all`, then `csb outcome` even after a failure) and `.timer`; `csb-tick.service` (`csb --author timer tick`) and `.timer` (every 2 minutes). The admiral, collect and tick timers are installed, not enabled. |
 | `tests/` | Rust integration tests, Firefox test, fake `claude` (the `bin` of the test `local/harness.json`). The guard `language.rs` (no French accented letter in what the repo ships) runs with `cargo test`. |
 | `local/` | Private folder of the operator, mirror of the root. Ignored by git (see Private folder and assembly). |
@@ -184,7 +184,7 @@ The merged registry names what it assembles, never a walk of the folders:
 - Without `local/`, without `contract` and without `vars`, each file of `out/skills/` and each own
   routine is identical, byte for byte, to its source.
 - The output lists each file of the base that a file of `local/` replaces (`replaced`).
-- `skills_dir` (optional field of the `harness` entry of `local/harness.json`, `~/` allowed; without
+- `skills_dir` (optional field of `local/harness.json`, `~/` allowed; without
   it, no link): one symbolic link per skill, `<skills_dir>/<skill>` → `<root>/out/skills/<skill>`.
   csb creates a missing link, replaces a link that points under the root, and deletes a link to a
   skill that left `out/skills/`. A real folder or a link outside the root with the same name is a
@@ -232,7 +232,9 @@ The engine names no resident. `residents::Residents::load` reads `residents.json
 ],
   "roles": {
     "collector": { "icon": "<emoji>" },
-    "auditor": { "icon": "<emoji>" }
+    "auditor": { "icon": "<emoji>" },
+    "skipper": { "permissions": "<name>", "args": ["--add-dir", "{epic_dir}"] },
+    "review": { "permissions": "<name>" }
   },
   "contract": "<skill>" }
 ```
@@ -255,6 +257,10 @@ The engine names no resident. `residents::Residents::load` reads `residents.json
 `csb outcome`). A missing role takes its neutral default: 🤖 for `collector`, 🔎 for `auditor`. The
 name shown is the id. `/api/board` serves both under `roles`. The page shows them wherever an
 author appears, outside the agent filter.
+
+`model`, `permissions` (names of `local/harness.json`) and `args` (more arguments) are the launch
+settings (`residents::Settings`). A resident and the roles `pawn`, `skipper` and `review` carry them;
+`collector` and `auditor` do not. All are optional, except the permissions of `review` (see Harness).
 
 `contract` (optional) names the skill of the common contract (see Private folder and assembly).
 
@@ -293,7 +299,7 @@ The names live in the registry, never in the engine.
 | `status` | `home` (scope of the operator) or `guest` (off limits: the operator is not a maintainer). |
 | `base` | Base branch of the PRs: `{base_branch}` of the templates. |
 | `conventions` | Files to read before any change: `{conventions}` of the templates. Default: the `README`. |
-| `review` | Optional review profile, `{ "template": "<name>", "harness": "<name>" }`: the template `prompts/<template>.md` (replaceable in `local/prompts/`) and the list `profiles.<harness>` of `local/harness.json` of the review pawns of this repo. Without it, the PRs of the repo get no review. Both names required (lower case, digits, `-`), unknown field refused: code 2 that cites `review.<field>`. The implicit repo `main` has none. |
+| `review` | Optional review profile, `{ "template": "<name>" }`: the template `prompts/<template>.md` (replaceable in `local/prompts/`) of the review pawns of this repo; their model and permissions are those of `roles.review`. Without it, the PRs of the repo get no review. Name required (lower case, digits, `-`), unknown field refused: code 2 that cites `review.<field>`; the former field `harness` is refused with "remove review.harness". The implicit repo `main` has none. |
 
 The default repo is the one whose `path` is `default_repo_dir`, always `home`. A task without a repo
 (empty `repo`) works there. Without a `repos` key, the registry has only the implicit repo `main`
@@ -1022,7 +1028,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   without writing anything. "Abandon" of an epic asks for no reason.
   ↩ is for a pawn that will open no PR: the `state` change by `board` releases the pawn lock of
   the task (`db::release_pawn_lock`, see Pawn lock); the board does not stop a cloud session.
-  ♟️ calls `/launch` in `cloud` mode (disabled without a `harness-cloud` entry). 👊 takes the icon and the name of the `pr_pass`
+  ♟️ calls `/launch` in `cloud` mode (disabled without a `cloud` entry). 👊 takes the icon and the name of the `pr_pass`
   resident of the registry (`prAgent`) and is absent without it. 👅 is a fixed icon of the page: no
   resident carries the review. Both are disabled without `pr_url`, and their tooltip starts with the
   effect in one word ("Unblock", "Reassess"). Neither starts a session at the click: each queues a
@@ -1376,7 +1382,7 @@ All the routes first check `Host` (∈ `127.0.0.1:<port>`, `localhost:<port>`).
 | GET | `/app.js`, `/vendor/alpine.js` | — | Embedded scripts. |
 | GET | `/uploads/<32 hex>.<png\|jpg\|webp\|gif>` | — | A pasted image, with its MIME type, `nosniff` and `Cross-Origin-Resource-Policy: same-origin`. No token (`<img>` tag): the name is random (128 bits), `Host` is checked. 404 for any other name. |
 | GET | `/api/board` | — | `{ "version", "tasks": [...], "events": { "<id>": [...] }, "outages": [...], "locks": [...], "passes": [...], "questions": [...], "todos": [...], "reviews": [...], "signals": { "today", "signals": [...], "families": [...], "annotations": {...} }, "residents": [...], "roles": {...}, "collects": [...], "results": {...}, "repos": [...], "memory": [...], "activity": {...}, "slots": {...}, "wakes": { "pending", "asked": [...] }, "crew": { "state", "reason", "running": [...], "holds": [...] }, "prs": [...], "merged_prs": { "today", "week", "yesterday", "last_week" } }` (`crew`: the state of the crew, see State of the crew. `prs` and `merged_prs`: see View "PRs". `wakes`: the number of pending wakes, the count of the "Activity & events" tab, and the pending requests, each `{ "id", "kind", "task_id" }`: the queued state of 👊 and 👅; both change with a write to `wakes`, so the version follows; no hold, which changes with the clock. `slots`: the object of `csb slots --json`, see PR slots; the header of the page shows `<used> / <max> PR slots`, with ⛔ when no slot is free, and nothing without `open_prs_max`. A task carries `follows` and `followed_by`. `residents`: the agents of the resident registry, fields of `residents.json`. `roles`: `collector` and `auditor`, each `{ "icon" }`, neutral default without `roles` in `residents.json`. `results`: `{ "rules": { "grace_days", "calm_days" }, "agents": [...] }`, one object for each agent of a task, in the order of the ids: `agent`, `proposed`, `accepted`, `merged`, `median_days` (or `null`), `confirmed`, `persistent`, `no_proof`, `pending`, `refused`, `reasons` (reason → count, `no-reason` without a reason). `collects`: the last `collect_runs` row of each source: `source`, `at`, `duration_ms`, `seen`, `new`, `due`, `rejected`, `exit_code`, `error`, `agent`, `session`. `repos`: one object for each repo of the registry, `key`, `github`, `status`, `base`, `default`, no local path. A task carries `closed_reason`. Open outages, the oldest first. Open questions, the oldest first (`todo_id` or `null`, `detail` or an empty text). Open to-dos, the oldest first, with the fields of `csb todo list --json`. Locks not expired. `passes`: the passes of the last 7 days, the most recent first, each with `id`, `agent`, `at`, `summary`, `session` and `outcome` (`work`, `quiet`, `silent`, `failed`, or `null` while its session has published nothing). `activity` (`src/activity.rs`), counted by UTC day and by agent (the id of a resident for its id and its routine, `skipper-<epic>` for the subtasks and the passes of an epic, the name as is otherwise): `days` (the last 14 days, today last); `tasks`: per agent, `created`, `merged` and `rejected`, one count per day (an epic never counts, a subtask does; a move counts once per task and per day, read from the first line of the `state` events); `passes`: per agent, `work`, `quiet`, `silent` and `failed`, one count per day; `open`: `agent`, `state`, `count` for the tasks `proposed`, `ready`, `in-progress` and `in-review`; `signals`: per agent, `seen` (signals seen today) and `new` (first seen today); `weeks`: `current` and `previous` (the Mondays of the two ISO weeks) and `agents`, per agent `passes`, `tasks`, `questions` and `todos`, each `[current, previous]`. `reviews`: the last review of each open PR, the most recent first, with the fields of `csb review list --json` (`id`, `pr`, `sha`, `task_id`, `session`, `attempts`, `launched_at`, `ended_at`, `verdict`, `state`, `reason`, `head_sha`, `pr_state`), without the answer. `signals`: UTC day, `history_days` (14, `signals::HISTORY_DAYS`: older signals are not sent), signals seen in the last 14 days with the object of `csb signal list --json`, families that have two members among them or that are due: `family`, `agent`, `state`, `active`, `counted`, `thresholds`, `muted`, `linked_task`, `task_state`, `members`, `annotation`, `declined_at`, `declines`, `freed`, `strength`; `annotations`: key → earlier versions of the annotation of a shown signal or family (`body`, `author`, `at`, the most recent first, the current one excluded). `memory`: the current entries of `csb memory list --json`, by agent, the stale ones first, each with `history` (its earlier versions).) The page marks a review "stale" when `head_sha` differs from `sha`. The page shows 🔒, the author and the time on the row of each task in the `task_ids` of a lock: a lock on its id, or on its PR whatever the spelling of its `pr_url`. `ETag` = version. `If-None-Match` → 304. |
-| GET | `/api/info` | — | `{ "cloud": { "enabled", "reason" }, "routines": [...], "claude" }`. A routine: `id`, `name`, `enabled`, `cron`, `last_run`, `next_run`, `runs` (last 10: `id`, `at`, `status`, `detail`, `summary`, `attention`), `run_times` (last 15 days). `runs`: last 50. `cloud`: disabled without `local/harness.json`, without a `harness-cloud` entry or with a non-empty `disabled_reason`, `reason` says why. `claude`: full path of the `bin` of the `harness` entry (`null` without a valid declaration or without a binary). Read in `local/harness.json` at each call. |
+| GET | `/api/info` | — | `{ "cloud": { "enabled", "reason" }, "routines": [...], "claude" }`. A routine: `id`, `name`, `enabled`, `cron`, `last_run`, `next_run`, `runs` (last 10: `id`, `at`, `status`, `detail`, `summary`, `attention`), `run_times` (last 15 days). `runs`: last 50. `cloud`: disabled without `local/harness.json`, without a `cloud` entry or with a non-empty `disabled_reason`, `reason` says why. `claude`: full path of `bin` (`null` without a valid declaration or without a binary). Read in `local/harness.json` at each call. |
 | GET | `/api/wakes` | — | The events of the "Activity & events" tab (`wakes::tick_info`, `holds`, `bulks`, `schedules::planned`): `{ "tick": { "period_min", "last_at", "late", "active" }, "pending": [...], "planned": [...], "bulks": [...] }`. `planned`: the enabled one-shot schedules of a resident or a skipper that are not due yet, the soonest first, each `{ "schedule_id", "agent", "kind": "scheduled", "task_id", "at", "reason" }`; a recurring schedule is not listed. `tick`: the period of the timer (2), the start of the last tick read in `runs/tick.lock` (or `null`), `late` when no tick started in the last 6 minutes, `active` when the active hours hold now; no time of the next tick. `pending`: the pending wakes grouped by agent, the agents in the order of their oldest wake, each with `id`, `agent`, `kind`, `task_id`, `ref`, `at`, `attempts`, `hold` and `reason`. `bulks`: the bulks of the 50 most recent past wakes (`wakes::PAST_WAKES_MAX`; the oldest tick is cut when the limit falls inside it), the most recent first, each `{ "tick_at", "agents": [ { "agent", "result", "session", "outcome", "reason", "wakes": [ { "id", "kind", "task_id", "ref", "at" } ] } ] }`. No text of a task. Token required (403 without it), like `/api/board`; writes nothing: no `Origin` or `Content-Type` check; no CORS header. |
 | GET | `/api/schedules` | — | The "Schedules" tab: `{ "schedules": [...], "targets": { "resident": [...], "skipper": [ { "id", "title", "emoji" } ], "collector": [...], "job": [...] } }`. A schedule carries the fields of `csb schedule list --all --json`: the columns of `schedules` except `start_at`, `next_run` (UTC, `null` when disabled), `rule` (the cron or the date), `words` (the rule in words) and `agent` (`<resident id>` or `skipper-<epic>`, `null` for a collector or a job), the enabled ones first, the next run first. `targets`: the names that the form offers; a job is a name, never its argv. Token required (403 without it), like `/api/board`; writes nothing; no CORS header. |
 | GET | `/api/health/<id>` | — | One old health score (written before the review pawns) with its detail: `{ "id", "pr_url", "sha", "score", "reason", "detail", "author", "at" }`. Token required (403 without it), like `/api/board`. Writes nothing: no `Origin` or `Content-Type` check. 404 for an unknown or invalid id. |
@@ -1532,9 +1538,9 @@ uses.
 | A local process can freeze the server. | The server handles the requests one by one, without a read timeout. An unfinished request body blocks it. | The page stops answering until the connection closes or `csb serve` restarts. The CLI still works. |
 | Only the new database is private. | csb creates a new `board.db` with mode `0600`, and keeps the mode of an existing one. `uploads/` and the backup dump are private too. The logs and prompts of `runs/`, and `local/`, follow your umask. | Another user who can open the folder of the board can read them. |
 | `Bash({board} *)`, which the example lists allow, is not a narrow right. | It covers every subcommand, the hidden `agent-run` and `schedule-exec` included: each runs the argv of a JSON file. `--root` makes csb use the config, so the commands, of another folder, and a text value `@path` reads any file of the user. | An agent with this rule can run any command and read any of your files. The guard of the epics and the tool lists do not contain a hostile agent. |
-| The `review` profile is not strictly read-only. | `git fetch`, `git grep`, `git diff`, `git show` and `git log` with a trailing `*` accept options that run a command (`git grep -O`, `git fetch --upload-pack`) or write a file (`--output`). | A review pawn that follows a hostile text can act on the machine. |
+| The `read-only` permissions of the example are not strictly read-only. | `git fetch`, `git grep`, `git diff`, `git show` and `git log` with a trailing `*` accept options that run a command (`git grep -O`, `git fetch --upload-pack`) or write a file (`--output`). | A review pawn that follows a hostile text can act on the machine. |
 | The agents read text that others wrote. | PR descriptions, comments and diffs, task texts, signal titles and collected sources reach the prompts. The data blocks and the sentence that marks them as data lower the risk, they do not remove it. | A hostile text can steer an agent, which acts with your GitHub and harness credentials. |
-| The tool lists are not a sandbox. | The `pawn`, `session` and `skipper` lists of the examples set no permission mode, so your own harness settings add to them. No list bounds the remote session of a cloud pawn. | Check your default permission mode and your allow rules before you launch agents. |
+| The tool lists are not a sandbox. | The `default` and `skipper` permissions of the example set no permission mode, so your own harness settings add to them. No list bounds the remote session of a cloud pawn. | Check your default permission mode and your allow rules before you launch agents. |
 
 A value that the templates put in a data block (`<task>`, `<instructions>`,
 `<known-signals>`, `<signals>`, `<events>`) cannot close its block: `agents::render` writes a
@@ -1546,8 +1552,9 @@ The engine launches its agents with a harness declared in `local/harness.json`, 
 (`src/harness.rs`). The repository ships no active declaration: `examples/harness/` holds examples
 (`claude-code.json`: no model, no folder added outside `{epic_dir}`, no third-party tool, only
 `csb` and the read of `uploads/`), to copy to `local/harness.json` and then adapt. `cargo test`
-reads each file of `examples/harness/` and refuses an invalid file. `csb check` refuses an argument
-list with a `{variable}` that the launch does not replace.
+reads each file of `examples/harness/` and refuses an invalid file. The file says how the tool is
+called; the registry says which model and which permissions each agent takes; the engine builds each
+command (`agents::Template`).
 
 Errors: an unknown field or an invalid JSON gives code 2 with the path of the file. A missing file
 makes a launch command exit with code 2, which says to copy a file of `examples/harness/` to
@@ -1559,40 +1566,43 @@ that launch), with `/api/info` at each call. `csb skills sync` and `csb lock pas
 when it exists (without it: no links and no folder variables). `/api/board`, `csb list`, `csb add`
 and the other commands do not read it.
 
-Entry `harness` (local agents, detached with a log):
-
 | Field | Required | Role |
 |---|---|---|
-| `bin` | yes | Name in the `PATH` or path (`~/` allowed, a relative path starts at the root of the board). Not found: code 2 that cites the field `bin`. No fallback to another folder. |
-| `pawn` | yes | Argument list of a local pawn (with a worktree). |
-| `session` | yes | Argument list of a session without a worktree: pass of a resident (by hand, by a collect, by the tick). |
-| `skipper` | no | Argument list of a skipper pass. Absent: a skipper launch exits with code 2 and cites `skipper`. |
+| `bin` | yes | Name in the `PATH` or path (`~/` allowed, a relative path starts at the root of the board). Not found: code 2 that cites the field `bin`, before any run file or lock. No fallback to another folder. |
+| `args` | yes | Arguments of every local launch. |
+| `options` | no | Option of `session_id`, `name` and `worktree` (local pawn only). A value without an option is not passed. |
+| `models`, `permissions` | `permissions` | Named argument lists: an object name → list, names of lower case, digits and `-`. `permissions.default` is required. |
+| `cloud` | no | `args`, `bin` (default: the one of the file), `link_prefix` (`https://` only, else code 2: the page shows this link; absent: no link searched), `disabled_reason` (non-empty: the cloud mode is disabled with this reason), `report` (path of a script, see Pawn report). |
+| `login` | no | `check` and `command`, two argument lists of `bin` (see Login of the harness). |
 | `skills_dir` | no | Folder of the links of `csb skills sync`, and variable `{skills_dir}`. |
 | `memory_dir` | no | Variable `{memory_dir}` of the assembled skills and of the templates. |
 | `sessions_dir` | no | Folder of the scheduled tasks read for the state of the routines (see State of the routines). |
-| `profiles` | no | Named argument lists of a local session without a worktree (`Local::profile`): an object name → list, names of lower case, digits and `-` (code 2 otherwise), the variables of `session`. A review profile of a repo names one (see Review pawn). A name that a repo cites and `profiles` does not hold, or an empty list: the launch exits with code 2 and cites `profiles.<name>` of `local/harness.json`. The example `profiles.review` names no model and allows `Read`, `Grep`, `Glob`, `git fetch|diff|show|grep|log` and `gh pr view` only. These rules are not strictly read-only (see Security, Known limits). |
 
-Entry `harness-cloud` (optional; cloud pawns, under a pseudo-terminal, that return a link):
+Order of a local command: `bin`, `args`, the options, the model, the permissions, the `args` of the
+agent; the prompt goes through standard input. Agents: a resident (`agents::launch_pass`,
+`launch_wake`, `launch_events`), `roles.pawn`, `roles.skipper`, `roles.review`. Order of a cloud
+command: the cloud binary, the model of `roles.pawn`, `cloud.args`, the prompt as the last argument.
 
-| Field | Required | Role |
-|---|---|---|
-| `pawn` | yes | Argument list of a cloud pawn. |
-| `bin` | no | Binary of the cloud. Default: `bin` of the `harness` entry. Not found: code 2 that cites `harness-cloud.bin`. |
-| `link_prefix` | no | Start of the session link searched in the log. `https://` only, else code 2: the page shows this link. Absent: no link searched. |
-| `disabled_reason` | no | Non-empty: the cloud mode is disabled, the page shows the reason. |
+Names (`Harness::model_of`, `Harness::permissions_of`): the name of the agent, else `default`, else
+no model argument. An unknown name exits with code 2 and cites the key (`roles.pawn.model`), the name
+and the declared names. A review without permissions exits with code 2: it never takes `default`.
+The launch resolves the names before any lock, run file, wake or state change.
 
-Without a `harness-cloud` entry, or with a non-empty `disabled_reason`, `/api/info` announces the
-cloud as disabled with the reason, and a cloud launch exits with code 2 (400 for the page).
+Variables, in one pass and without a shell: `{board}` and `{root}`, and for the skipper `{epic_dir}`
+and `{default_repo_dir}`, in the lists of `permissions` and in the `args` of an agent only. Another
+list that carries a variable of csb is refused. `csb check` refuses an unknown `{word}`.
 
-Variables of the argument lists (`agents::prepare`, one pass, no shell): `{bin}` (resolved path of
-the binary), `{session_id}`, `{name}`, `{worktree}`, `{board}`, `{root}`, `{prompt}` (the prompt in
-a single argument; without it, the prompt goes through standard input), and for the skipper
-`{epic_dir}` and `{default_repo_dir}`. An empty list: code 2 that cites the field. A harness
-without a `--worktree` or `--session-id` option omits the variable: csb does not require it, and
-the session tracking of the page is then partial.
+A file with an entry `harness` or `harness-cloud` has the former format: `harness::parse` exits with
+code 2 and gives the new place of each key that the file carries. The engine reads one format.
+
+Without a `cloud` entry, or with a non-empty `disabled_reason`, `/api/info` announces the cloud as
+disabled with the reason, and a cloud launch exits with code 2 (400 for the page).
+
+Without `options.session_id`, csb gives the session an id of its own, without hyphens. The launch
+event carries no `source_ref`, and the page shows a resume command only for a UUID.
 
 Security: the declaration has the trust of the config, it comes from `local/`. No task text enters
-it. The prompt stays a single argument, without a shell.
+it. The prompt goes through standard input, or stays a single argument for the cloud, without a shell.
 
 Remaining couplings to Claude Code, outside the declaration:
 
@@ -1601,7 +1611,7 @@ Remaining couplings to Claude Code, outside the declaration:
 | `collect::agent_argv` | Options `-p`, `--model`, `--allowedTools`, `--disallowedTools` and tool names of the collect agent: built in the code to keep its tools read-only. Only its binary comes from `bin`. |
 | `src/routines.rs` | Internal format of the scheduled tasks of the desktop app, read only with `sessions_dir`. |
 | `web/app.js` | Links `claude://code/continue?session=…` and commands `claude --resume <id>` (with the path of `/api/info`, field `claude`). |
-| `agents::launch` | Text `claude --resume <sid>` of the launch event and `source_ref` `claude-session:<sid>`. |
+| `agents::launch` | Text `claude --resume <sid>` of the launch event and `source_ref` `claude-session:<sid>`, with `options.session_id` only. |
 | `Paths::skill` | `.claude/skills/csb/SKILL.md`, development file of the board. |
 | Names of sessions and worktrees | `csb #<id> pawn`, `csb epic #<id> skipper`, `csb <routine>`, `csb collect <source>`, `csb review <slug>#<n>`, worktrees `csb-<id>-<sid8>`: they follow the project name. |
 
@@ -1637,14 +1647,14 @@ the repo of the PR names (see Review pawn). The file of `runs/` carries the type
      command line, not a shell: a root or run path with a space, a quote, `\`, `$`, `%` or `;` is
      refused at launch.
    - with `"detach": "spawn"` in the config (tests): process in its own group.
-4. `csb agent-run` launches the binary of the harness (argument list of `local/harness.json`, see
-   Harness), prompt by stdin unless the argv contains `{prompt}`, output in `.log`. In cloud mode,
+4. `csb agent-run` launches the binary of the harness (see Harness), prompt by stdin for a local session,
+   output in `.log`. In cloud mode,
    the CLI can require an interactive terminal (`claude --cloud` of the example requires it):
    `agent-run` opens a pseudo-terminal (`libc::openpty`, 50 lines, 400 columns, without a shell or
    a controlling terminal), gives the slave side to the input, output and error of the CLI, and a
    thread copies the master side to `.log` (until `EIO`, wait bounded to 5 s after the end of the
    CLI). The log therefore keeps the escape sequences and the `\r\n` of the terminal. `agent-run`
-   searches the first link that starts with `link_prefix` of the `harness-cloud` entry (copied into
+   searches the first link that starts with `link_prefix` of the `cloud` entry (copied into
    the run file; `https://claude.ai/code/…` in the example), escape sequences removed
    (`find_cloud_url`), and adds it to the task without the query (`?from=cli…`): the identifier
    stops at the first character outside `[A-Za-z0-9_-]`. With the link of a cloud pawn, it also
@@ -1673,14 +1683,12 @@ they still carry the note of this session. The task gets `Unit stopped (<result>
 the session. Log: <path>`. `agent-end` then writes the `.end` file, launches nothing, and always
 exits 0: an error goes to the journal and leaves the unit result alone.
 
-`{bin}`: field `bin` of `local/harness.json`, a name in the `PATH` or a path (see Harness).
-
 Pasted images: the text that an agent receives keeps the reference `![image](uploads/<name>)`. The
 template `pawn.md` receives `{images}`, an empty line if the task cites no image. Otherwise, in
 local mode, the absolute folder `<root>/uploads/` to read with the Read tool, and in cloud mode, the
 warning that the agent cannot read them (a cloud pawn clones the repo on another machine: this is a
 known limit). Every template receives `{uploads}` (the absolute folder): `pass.md` gives it to the
-agent. Every argv receives `{root}`: the lists `pawn`, `session` and `skipper` of
+agent. The permissions receive `{root}`: the lists `default` and `skipper` of
 `examples/harness/claude-code.json` allow `Read(/{root}/uploads/**)`. The skipper template
 (`prompts/skipper.md`) can cite `{uploads}` or `{root}/uploads/`.
 
@@ -1756,14 +1764,13 @@ report with `csb show` and decides. `report` is a kind of the engine (`ENGINE_KI
   `runs/report-<last 8 characters of the session>/`: `git init`, `git remote add origin <address of
   the clone of the repo of the task>` (argv, read with `git remote get-url origin` in the clone,
   which csb never writes), and `.git/objects/info/alternates` with the objects of the clone. It runs
-  the `report` argv of `harness-cloud` there, without a shell, timeout 2 minutes, with
-  `{session}`, `{bin}` (the cloud binary) and `{root}`, and deletes the folder afterwards. The
+  `<cloud.report> <cloud binary> <session>` there, without a shell, timeout 2 minutes, and deletes the folder afterwards. The
   standard output is the answer: the single line `running`, or the last message with which the
   session ended a turn. An answer `running` or without an `outcome:` line counts as a pawn still at
   work (`end_turn` does not mean finished: a session that waits for a background command ends a
   turn too); at the last reading time it becomes `silent` or `unknown`. A non-zero exit code, a
   timeout or an empty output is a failed reading: nothing is recorded, the reading does not count,
-  and the outage `pawn-report` opens; the next complete reading lifts it. Without a `report` argv,
+  and the outage `pawn-report` opens; the next complete reading lifts it. Without a `report` script,
   the tick reads nothing (`csb check` warns).
 
 The first reading waits because most pawns open their PR before it: a PR linked by the watch ends
@@ -1771,9 +1778,8 @@ the readings, so these pawns never get one.
 
 #### How the example script reads a cloud session
 
-`examples/harness/claude-report.sh <claude binary> <session>` (the `report` argv of
-`examples/harness/claude-code.json`: `["examples/harness/claude-report.sh", "{bin}", "{session}"]`)
-runs, with `GIT_SSH_COMMAND=false` and `GIT_TERMINAL_PROMPT=0`:
+`examples/harness/claude-report.sh <claude binary> <session>` (`cloud.report` of
+`examples/harness/claude-code.json`) runs, with `GIT_SSH_COMMAND=false` and `GIT_TERMINAL_PROMPT=0`:
 
 ```
 claude -p x --teleport <session> --model <a name that does not exist> --session-id <new uuid>
@@ -1826,8 +1832,8 @@ resident and no parent session. `src/reviews.rs`.
 - **Launch** (`reviews::launch`, `agents::prepare_review`). `Kind::Review` (name `review`), source
   `Source::Pr`: name `csb review <slug>#<n>`, run files `runs/<date>-pr<n>-review-local-<sid8>.*`,
   `CSB_AGENT` `review-<task id>`. The run file carries `pr` and `review` (the row id), no `task_id`:
-  the launch and the end add no event to the task. Argument list: `profiles.<harness>` of the
-  `harness` entry, rendered like `session`. Template: `prompts/<template>.md`, with the overlay of
+  the launch and the end add no event to the task. Model and permissions: the
+  role `review` of the registry (see Harness). Template: `prompts/<template>.md`, with the overlay of
   `local/prompts/`. Variables `{pr}`, `{sha}`, `{task}`, and `{github}`, `{base_branch}`,
   `{conventions}` of the repo of the PR. `{task}` is `text::mission_text` of the task as it is at
   the launch, plus the expected result of the parent epic of a subtask under "Project criteria";
@@ -1889,8 +1895,8 @@ warns about it.
 
 The "Launch" button of a resident calls `agents::launch_pass`: template `prompts/pass.md` (`{file}`:
 `out/routines/<routine>.md` of the root, assembled just before by `agents::prepare`. 404 when
-neither the base nor `local/` carries the routine), argv `session` (local, without a worktree,
-model and permission mode of the argv), run files `runs/<date>-<routine>-pass-local-<sid8>.*`. In
+neither the base nor `local/` carries the routine), settings of the resident (local, without a
+worktree), run files `runs/<date>-<routine>-pass-local-<sid8>.*`. In
 order: the lock `pass:<routine>` (TTL 120 min, note `manual launch, session <sid>`), refused (409)
 if it is already taken. A pass `Launched by hand from the board, in progress.` with the session and
 without an outcome. The detach. At the end, if the agent published no pass (the pass still has no
@@ -1905,7 +1911,7 @@ sessions launched by the tick (a request of 👊 included), by a collect, and th
 
 `agents::launch_wake` (called by `csb collect`, see Collect) launches the routine of the agent
 `wake` of a source: template `prompts/wake.md` (`{file}`, `{source}`, `{n}`, `{total}`,
-`{signals}`), argv `session`, run files `runs/<date>-<routine>-wake-local-<sid8>.*`. It reuses
+`{signals}`), settings of the resident, run files `runs/<date>-<routine>-wake-local-<sid8>.*`. It reuses
 `start_pass`: lock `pass:<routine>` (refused, code 3, if the resident runs), pass `Woken by the collect
 <source>: <n> due signal(s), in progress.`, detach. The end follows the end of a pass launched by hand.
 `{signals}`: one JSON line for each due signal or family (the entry of `signal due` without `days`,
@@ -1944,7 +1950,7 @@ task is no longer `in-review` or has no PR (`task no longer in review`). `POST
 
 `agents::launch_skipper` launches a skipper pass on an open epic: template `prompts/skipper.md`
 (or `local/prompts/skipper.md`), rendered once at the launch like the template of a pawn (404 when
-neither exists), list `skipper` of `local/harness.json` (400 if it is missing), local, without a
+neither exists), role `skipper` of the registry, local, without a
 worktree, run files `runs/<date>-e<id>-skipper-local-<sid8>.*`. In order: the working folder
 `runs/epics/<id>/`. The lock on the id of the epic, `<id>` (TTL 120 min, note `skipper pass,
 session <sid>`), refused (code 3, 409) if a lock covers it. A pass of the agent `skipper-<id>` (`Skipper pass launched
@@ -1972,17 +1978,17 @@ the engine launches no pawn for the epic, launch the pawn of a subtask only when
 asks, the board refuses the questions and to-dos of the skipper on the epic, write the needs in
 its history), `{closing}` (empty outside the closing phase; during it, one sentence: the operator
 asked to close the epic, the reason is the note "Closing asked", end the closing work, then close
-the epic or ask to keep it open; the reason itself stays out of the prompt). The argv also receives
+the epic or ask to keep it open; the reason itself stays out of the prompt). Its permissions and its `args` also receive
 `{epic_dir}`, `{default_repo_dir}` and `{root}`.
 
 Tools of the skipper: the shipped example gives only `csb`, `Edit` of `{epic_dir}` and the read of
-the images. A private `skipper` list adds what the operator wants. Two forms work. With
+the images. Private `skipper` permissions add what the operator wants. Two forms work. With
 `--permission-mode default`, a `-p` session refuses any tool outside `--allowedTools`: the list
 names the read-only tools that the skipper needs, and the current folder (the repo) stays
 read-only. With `--permission-mode auto`, the skipper gets the tools and the MCP servers of the
 operator's own sessions in the same current folder, and the Auto mode classifier judges each call;
 `--allowedTools` then only approves in advance `csb`, `Edit(/{epic_dir}/**)` and the reads of the
-board. Both forms keep `--add-dir {epic_dir}`. A tool list cannot limit a write to a given page
+board. Both forms keep `--add-dir {epic_dir}`, in the `args` of the role. A tool list cannot limit a write to a given page
 of an external service: this limit, and the prior agreement of the operator by a question, rest on
 the skipper template. `--disallowedTools` removes `git push` and `git commit`. The skipper of an
 automatic epic launches no pawn: the admiral launches them. The skipper of a manual epic launches
@@ -2233,8 +2239,8 @@ per repo, far under the GraphQL limit of 5,000 points per hour.
    lifted the interval (▶): one of the wakes of the session carries `skip_interval`. The delivery
    clears this flag on every pending wake of the agent, so one click serves one session, even one
    that fails; a failed launch keeps it. The lift passes no other hold. A
-   resident starts with `agents::launch_events` (template `prompts/wake-events.md`, argv
-   `session`, lock `pass:<routine>`, pass `Woken by the tick: <n> event(s), in progress.`), a
+   resident starts with `agents::launch_events` (template `prompts/wake-events.md`,
+   settings of the resident, lock `pass:<routine>`, pass `Woken by the tick: <n> event(s), in progress.`), a
    skipper with `launch_skipper` and the reason `events: <kinds>`. Lock taken at the launch: `wake
    kept: <agent> is running`, the wakes stay. Launched: the wakes are `delivered` with the session
    and the tick time, their reason cleared. A failed launch writes `launch failed: <error>` (240
@@ -2328,9 +2334,8 @@ The hold carries no time and is never stored: it is the state at the read, not a
 
 ### Login of the harness
 
-`harness.login` of `local/harness.json` (optional) declares `check`, an argv that exits with code 0
-when the harness is logged in, and `command`, the argv that the operator runs to log in (both with
-`{bin}` only). `login::check` runs `check` without a shell, with the error output captured, killed
+`login` of `local/harness.json` (optional) declares `check`, the arguments of `bin` that exit with
+code 0 when the harness is logged in, and `command`, those that the operator runs to log in. `login::check` runs `check` without a shell, with the error output captured, killed
 after 30 s (`harness::LOGIN_TIMEOUT`); the result is passed, or failed with `exit code <n>: <first
 line>` (the error output first), the spawn error or the timeout. The example declares `claude auth
 status` (exit 1 logged out) and `claude auth login`.
@@ -2511,7 +2516,7 @@ optional: without `backup.command`, csb saves nothing.
 ## State of the routines
 
 Source, read-only: `<sessions_dir>/*/*/scheduled-tasks.json` and the neighbor `local_*.json` files
-(internal format of the desktop app). `sessions_dir` is an optional field of the `harness` entry of
+(internal format of the desktop app). `sessions_dir` is an optional field of
 `local/harness.json` (`~/.config/Claude/claude-code-sessions` in the example). Without it, or
 without a declaration, `/api/info` returns `routines: []` and the page shows the residents without a
 scheduling state. Only the scheduled tasks whose id is the `routine` of a resident of the registry

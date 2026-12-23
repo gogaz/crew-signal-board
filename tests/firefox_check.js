@@ -22,17 +22,21 @@ fs.cpSync(path.join(ROOT, 'prompts'), path.join(APP, 'prompts'), { recursive: tr
 const FAKE_OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'csb-fake-'));
 const fake = path.join(ROOT, 'tests', 'fake-claude.sh');
 fs.mkdirSync(path.join(APP, 'local'), { recursive: true });
-fs.writeFileSync(path.join(APP, 'local', 'harness.json'), JSON.stringify({
-  harness: {
-    bin: fake,
-    pawn: ['{bin}', '-p', '--session-id', '{session_id}', '--worktree', '{worktree}', '--allowedTools', 'Bash({board} *)'],
-    session: ['{bin}', '-p', '--session-id', '{session_id}'],
-    skipper: ['{bin}', '-p', '--session-id', '{session_id}', '--add-dir', '{epic_dir}'],
-    sessions_dir: path.join(APP, 'desktop'),
-    login: { check: ['{bin}', 'auth', 'status'], command: ['{bin}', 'auth', 'login'] },
+const HARNESS = {
+  bin: fake,
+  args: ['-p'],
+  options: { session_id: '--session-id', name: '--name', worktree: '--worktree' },
+  permissions: {
+    default: ['--allowedTools', 'Bash({board} *)'],
+    skipper: ['--allowedTools', 'Bash({board} *)', 'Edit(/{epic_dir}/**)'],
+    'read-only': ['--allowedTools', 'Read'],
   },
-  'harness-cloud': { pawn: ['{bin}', '--cloud', '{prompt}'], link_prefix: 'https://claude.ai/code/' },
-}));
+  cloud: { args: ['--cloud'], link_prefix: 'https://claude.ai/code/' },
+  sessions_dir: path.join(APP, 'desktop'),
+  login: { check: ['auth', 'status'], command: ['auth', 'login'] },
+};
+const setHarness = (h) => fs.writeFileSync(path.join(APP, 'local', 'harness.json'), JSON.stringify(h));
+setHarness(HARNESS);
 fs.writeFileSync(path.join(APP, 'config.json'), JSON.stringify({
   default_repo_dir: APP, detach: 'spawn',
   repos: {
@@ -410,6 +414,16 @@ async function actionChecks(b, url) {
   await waitFor(b, `(${history}).includes('Agent launched from the board, mode local')`, 'local launch by the CLI', 15000);
   await waitFor(b, `[...document.querySelectorAll('.modal .cmd input')].some((i) => i.value.startsWith(${JSON.stringify(fake)} + ' --resume ') && /--resume [0-9a-f-]{36}$/.test(i.value))`, 'resume command', 15000);
   await b.screenshot(path.join(OUT, 'modal-actions.png'));
+  // Without the option `session_id`, the session gets no id: the page shows no command for it.
+  const resumes = `[...document.querySelectorAll('.modal .cmd input')].filter((i) => i.value.includes(' --resume ')).length`;
+  const before = await b.eval(resumes);
+  for (let i = 0; i < 100 && JSON.parse(cli(['locks', '--json'])).some((l) => l.key === String(id)); i++) await new Promise((ok) => setTimeout(ok, 100));
+  setHarness({ ...HARNESS, options: { name: '--name' } });
+  execFileSync(CSB, ['--root', APP, '--author', 'cli', 'launch', String(id), '--mode', 'local'],
+    { encoding: 'utf8', env: { ...CLI_ENV, FAKE_CLAUDE_OUT: FAKE_OUT } });
+  setHarness(HARNESS);
+  await waitFor(b, `(${history}).split('Agent launched from the board, mode local').length === 3`, 'local launch without a session id', 15000);
+  assert.equal(await b.eval(resumes), before, 'no resume command for a session without a session id');
 
   await b.eval(`document.querySelector('.modal .close').click()`);
   await waitFor(b, `!document.querySelector('.modal')`, 'close');

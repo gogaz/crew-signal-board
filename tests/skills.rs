@@ -341,7 +341,7 @@ fn links_in_skills_dir() {
     .unwrap();
     std::os::unix::fs::symlink(other.join("local-testing"), harness.join("local-testing")).unwrap();
     let mut decl = r.test_harness();
-    decl["harness"]["skills_dir"] = harness.display().to_string().into();
+    decl["skills_dir"] = harness.display().to_string().into();
     r.set_harness(decl);
 
     let o = r.run(&["skills", "sync", "--json"]);

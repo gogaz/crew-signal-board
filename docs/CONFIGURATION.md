@@ -35,7 +35,7 @@ not name.
 |---|---|---|---|
 | `config.json` | Your settings and repos. | Replaces `config.json` as a whole. | This guide |
 | `harness.json` | How to launch an agent. | No file at the root. | [Harness](#localharnessjson) |
-| `residents.json` | Your residents, icons of the engine roles, contract. | Merges into `residents.json` by resident id; `roles` and `contract` win. | [RESIDENTS.md](RESIDENTS.md#the-registry) |
+| `residents.json` | Your residents, icons and launch settings of the engine roles, contract. | Merges into `residents.json` by resident id; each role and `contract` win. | [RESIDENTS.md](RESIDENTS.md#the-registry) |
 | `skills/<skill>/` | Skills of your residents, `skipper` and `contract` included. | Each file replaces the file at the same path, or is added. | [RESIDENTS.md](RESIDENTS.md#replace-a-base-skill) |
 | `routines/<routine>.md` | A routine of your own. | Replaces the routine generated from `prompts/routine.md`. | [RESIDENTS.md](RESIDENTS.md#add-a-resident) |
 | `prompts/<name>.md` | Templates of the prompts: `pawn`, `review`, `pass`, `wake`, `wake-events`, `collect`, `skipper`, `routine`. | Replaces `prompts/<name>.md`. | [Template variables](#template-variables) |
@@ -161,7 +161,7 @@ The name of a repo has lower-case letters, digits and `-`. One repo must have th
 | `status` | yes | `home` (your scope) or `guest` (out of bounds: only the operator puts a task there). |
 | `base` | yes | Base branch of the PRs: `{base_branch}` of the templates. |
 | `conventions` | no | Files to read before any change, relative to the repo: `{conventions}` of the templates. Default: the `README`. |
-| `review` | no | Review profile: `{ "template": "review", "harness": "review" }`. `template` names `prompts/<template>.md` (replaceable in `local/prompts/`), `harness` names a list of `profiles` in `local/harness.json`. Both are required, with lower-case letters, digits and `-`. Without it, the PRs of the repo get no review pawn. The implicit repo `main` has none. |
+| `review` | no | Review profile: `{ "template": "review" }`. `template` is required and names `prompts/<template>.md` (replaceable in `local/prompts/`), with lower-case letters, digits and `-`. The model and the permissions of the review pawns are those of `roles.review` in [`residents.json`](#settings-of-an-agent). The former key `review.harness` exits with code 2: remove it. Without it, the PRs of the repo get no review pawn. The implicit repo `main` has none. |
 
 ### `signals`
 
@@ -256,34 +256,96 @@ failed. The third failure in a row shows the outage `watch:<repo>` on the page.
 
 The harness is the command-line agent that csb launches. csb reads it only from `local/harness.json`.
 Without this file the page and the CLI work, but a launch exits with code 2. An unknown field exits
-with code 2.
+with code 2. The file says how the tool is called; `residents.json` says which model and which
+permissions each agent takes ([settings of an agent](#settings-of-an-agent)). csb builds each
+command itself.
 
-Entry `harness` (local agents):
+```json
+{
+  "bin": "claude",
+  "args": ["-p"],
+  "options": { "session_id": "--session-id", "name": "--name", "worktree": "--worktree" },
+  "models": {
+    "default": ["--model", "<model>"],
+    "strong": ["--model", "<model>", "--effort", "high"]
+  },
+  "permissions": {
+    "default": ["--allowedTools", "Bash({board} *)"],
+    "read-only": ["--permission-mode", "default", "--allowedTools", "Read", "Grep", "Glob"]
+  },
+  "cloud": { "args": ["--cloud"], "link_prefix": "https://claude.ai/code/" }
+}
+```
 
 | Field | Required | Role |
 |---|---|---|
 | `bin` | yes | Binary: a name in the `PATH`, or a path (`~/` allowed, a relative path starts at the root). The systemd units have a fixed `PATH` ([systemd units](#systemd-units)): write a full path when the binary is not there. |
-| `pawn` | yes | Argument list of a local pawn, with a worktree. |
-| `session` | yes | Argument list of a session without a worktree: pass of a resident (by hand, by a collect, by the tick). |
-| `skipper` | no | Argument list of a skipper pass. Without it, a skipper launch exits with code 2. |
+| `args` | yes | Arguments of every local launch, right after the binary. |
+| `options` | no | The option that receives each value of csb: `session_id` (a new UUID), `name` (the name of the session, for example `csb #12 pawn`) and `worktree` (the name of the worktree, local pawn only). csb does not pass a value without an option. Without `session_id`, the page shows no command that resumes the session. |
+| `models` | no | Named argument lists: an object name → list. An agent that names no model takes `default`. Without `default`, such an agent gets no model argument: the harness chooses. |
+| `permissions` | yes | Named argument lists of the tools and the permission mode. `default` is required: an agent that names no permissions takes it, except a review. |
+| `cloud` | no | The cloud pawns, see below. |
+| `login` | no | Login of the harness: `{ "check": [...], "command": [...] }`, two argument lists of `bin`. csb runs `check` (no shell, killed after 30 s): exit code 0 means logged in. The tick runs it after the PR watch, an admiral round and a collect run it first, and a session that ends `failed` with no pass runs it again. A failed check opens the outage of the tool `login`: csb launches no session until a check passes and lifts it, wakes keep their attempts, and a go-ahead holds its pawn until then. csb never runs `command`: the banner of the outage shows it with a Copy button. The example uses `claude auth status` and `claude auth login`. Without it, csb checks no login. |
 | `skills_dir` | no | Folder where `csb skills sync` links each assembled skill, and the variable `{skills_dir}`. |
 | `memory_dir` | no | The variable `{memory_dir}`: a folder where your skills keep their memory. |
 | `sessions_dir` | no | Folder of the scheduled tasks of the desktop app, read for the state of the routines in the page. |
-| `profiles` | no | Named argument lists: an object name → list, with the variables of `session`. A name has lower-case letters, digits and `-`. A review profile of a repo names one. A name that a repo cites and `profiles` does not hold, or an empty list, refuses the launch with code 2. The example `profiles.review` names no model (add `--model` in your copy) and allows `Read`, `Grep`, `Glob`, `git` `fetch`, `diff`, `show`, `grep` and `log`, and `gh pr view`. Some options of these `git` commands run a program or write a file: it is not strictly read-only. |
-| `login` | no | Login of the harness: `{ "check": [...], "command": [...] }`, both lists with `{bin}` only. csb runs `check` (no shell, killed after 30 s): exit code 0 means logged in. The tick runs it after the PR watch, an admiral round and a collect run it first, and a session that ends `failed` with no pass runs it again. A failed check opens the outage of the tool `login`: csb launches no session until a check passes and lifts it, wakes keep their attempts, and a go-ahead holds its pawn until then. csb never runs `command`: the banner of the outage shows it with a Copy button. The example uses `claude auth status` and `claude auth login`. Without it, csb checks no login. |
 
-Entry `harness-cloud` (optional, cloud pawns):
+A name of `models` or `permissions` has lower-case letters, digits and `-`. An empty list exits with
+code 2. Only the lists of `permissions` and the `args` of an agent take
+[variables](#template-variables).
+
+Entry `cloud`:
 
 | Field | Required | Role |
 |---|---|---|
-| `pawn` | yes | Argument list of a cloud pawn. |
-| `bin` | no | Binary of the cloud. Default: `bin` of the `harness` entry. |
+| `args` | yes | Arguments between the model and the prompt. |
+| `bin` | no | Binary of the cloud. Default: `bin` of the file. |
 | `link_prefix` | no | Start of the session link that csb looks for in the log. `https://` only. |
 | `disabled_reason` | no | Not empty: the cloud mode is off, and the page shows this reason. |
-| `report` | no | Argument list that prints the final answer of a cloud session (`{session}`), or the single line `running`. The tick runs it at the reading times of `pawn_report`, without a shell, in a throwaway git folder under `runs/`. Without it, no report of a cloud pawn is read (`csb check` warns). The example names `examples/harness/claude-report.sh`; a relative `argv[0]` starts at the root. Variables: `{session}`, `{bin}` (the cloud binary), `{root}`. |
+| `report` | no | Path of a script (a relative path starts at the root). csb runs `<report> <cloud binary> <session>`: it prints the final answer of the cloud session, or the single line `running`. The tick runs it at the reading times of `pawn_report`, without a shell, in a throwaway git folder under `runs/`. Without it, no report of a cloud pawn is read (`csb check` warns). The example names `examples/harness/claude-report.sh`. |
+
+Order of a command:
+
+- Local: `bin`, `args`, the options, the model, the permissions, the `args` of the agent. The prompt
+  goes on the standard input. When the last list repeats an option, the harness decides what it does.
+- Cloud: the cloud binary, the model of `roles.pawn`, `cloud.args`, then the prompt as the last
+  argument. The options, the permissions and the `args` of the agent do not apply.
+
+A file of the former format (entries `harness` and `harness-cloud`) exits with code 2. The message
+gives the new place of each key that the file carries, and csb does not change the file.
 
 Without `local/harness.json`, csb launches no agent. The example lists are not a sandbox: read
 [Security and cost](../README.md#security-and-cost) before you use them.
+
+### Settings of an agent
+
+A resident of `residents.json` and the roles `pawn`, `skipper` and `review` of its key `roles` take
+the same three optional keys:
+
+| Key | Default | Role |
+|---|---|---|
+| `model` | `default` | Name of a list of `models`. |
+| `permissions` | `default` | Name of a list of `permissions`. |
+| `args` | `[]` | More arguments, the last ones of the command. |
+
+```json
+"roles": {
+  "pawn": { "model": "strong" },
+  "skipper": { "permissions": "skipper", "args": ["--add-dir", "{epic_dir}"] },
+  "review": { "permissions": "read-only" }
+}
+```
+
+- `roles.pawn` serves the local and the cloud pawns; the cloud takes its model only.
+- `roles.review` must name its permissions: a review never takes `default` in place of a missing
+  name. Without them, no review starts (code 2). The base registry names `read-only`. The list
+  `read-only` of the example allows `Read`, `Grep`, `Glob`, `git` `fetch`, `diff`, `show`, `grep` and
+  `log`, and `gh pr view`. Some options of these `git` commands run a program or write a file: it is
+  not strictly read-only.
+- The base registry gives the skipper the permissions `skipper` and its work folder. A role of
+  `local/residents.json` replaces the base role as a whole.
+- A name that `local/harness.json` does not declare refuses the launch with code 2, before any lock:
+  the message cites the key and the declared names, and a wake stays pending.
 
 ## systemd units
 
@@ -326,26 +388,19 @@ csb replaces `{name}` in one pass. A value is never read again, and an unknown `
 is. The variables of the engine, `{skills_dir}` and `{memory_dir}` of the harness, and `vars` of the
 config never share a name: a `vars` key with the name of another variable exits with code 2.
 
-Argument lists of `local/harness.json`:
+Lists of `permissions` in `local/harness.json`, and `args` of an agent in `residents.json`:
 
 | Variable | Value |
 |---|---|
-| `{bin}` | Resolved path of the binary. |
-| `{session_id}` | Id of the new session (a UUID). |
-| `{name}` | Name of the session, for example `csb #12 pawn` or `csb review acme/app#123`. |
-| `{worktree}` | Name of the worktree of a pawn. |
 | `{board}` | The `csb` command that the agent must use; it adds `--root` when the board is not the folder where `csb` was built. |
 | `{root}` | Root folder of the board. |
-| `{prompt}` | The whole prompt in one argument. Without it, csb gives the prompt on the standard input. |
 | `{epic_dir}` | Skipper only: the work folder of the epic, `runs/epics/<id>/`. |
 | `{default_repo_dir}` | Skipper only: `default_repo_dir` of the config. |
-| `{session}` | `harness-cloud.report` only: the id of the cloud session to read (the end of its link). |
 
-An argument list accepts only the variables of this table. `{epic_dir}` and `{default_repo_dir}`
-work in `skipper` only. This applies to `pawn`, `session`, `skipper`, each list of `profiles` and
-`harness-cloud.pawn`. `harness-cloud.report` takes `{session}`, `{bin}` and `{root}`; the `login`
-lists take `{bin}`. A key of `vars`, `{skills_dir}` and `{memory_dir}` are not replaced in an
-argument list: `csb check` refuses them there.
+No other variable works there, and no other list of the file takes one. `{epic_dir}` and
+`{default_repo_dir}` work in `roles.skipper.args` and in the permissions that the skipper alone
+names. `csb check` refuses another `{word}`, a key of `vars`, `{skills_dir}` and `{memory_dir}`
+included.
 
 Templates of `prompts/` (replace one with `local/prompts/<name>.md`):
 
@@ -358,8 +413,8 @@ Templates of `prompts/` (replace one with `local/prompts/<name>.md`):
 | `{conventions}` | `pawn`, `review` | `conventions` of the repo. |
 | `{branch_suffix}` | `pawn` | `-t<id>`: the end of the branch name of the pawn. The PR watch links the PR to its task by it. The only place where the pawn template names the task. |
 | `{guest_note}` | `pawn` | The rules of a guest repo, empty for a home repo. |
-| `{board}` | `skipper`, `wake`, `wake-events` | The `csb` command of the agent, as in the argument lists. |
-| `{root}`, `{epic_dir}`, `{default_repo_dir}` | `skipper` | As in the argument lists. |
+| `{board}` | `skipper`, `wake`, `wake-events` | The `csb` command of the agent, as in the lists of `permissions`. |
+| `{root}`, `{epic_dir}`, `{default_repo_dir}` | `skipper` | As in the lists of `permissions`. |
 | `{id}` | `skipper` | Id of the epic. |
 | `{skill}` | `skipper` | Path of the skill of the CLI, `.claude/skills/csb/SKILL.md`. In `routine`: the skill of the resident. |
 | `{file}` | `pass`, `wake`, `wake-events` | The routine file of the resident. In `backup.command`: the dump. |
@@ -381,7 +436,7 @@ Templates of `prompts/` (replace one with `local/prompts/<name>.md`):
 | `{agent}`, `{routine}` | `routine` | Id of the resident, and name of its routine. |
 
 `{skills_dir}` and `{memory_dir}` come from `local/harness.json` and work in the skills, the routines
-and the templates, not in the argument lists.
+and the templates, not in the lists of `permissions` or the `args` of an agent.
 
 ## Check the configuration
 
@@ -403,7 +458,7 @@ Units, in this order:
 | Config | The reader of `config.json` (`wake`, `pr_watch`, `open_prs_max` and `pawn_report` included); `default_repo_dir` is a folder; the first element of `backup.command` is in the `PATH` (when the key is present); `open_prs` gives a warning: the key is no longer read. |
 | Repos | The registry of the repos; each `path` is a folder; the GitHub slug and the base branch are known. |
 | Residents | The registry of the residents (a `wake_on` with an unknown event kind is an error; `wake_after_checks` without `wake_on` is a warning: the flag has no effect; `epics_need_operator` is a warning that cites the file and the resident: the key has no effect); then the config values that need it (`signals.agents`, the `owner` of `signals.families`). |
-| Harness | `local/harness.json`; `bin` and `harness-cloud.bin` are found; no argument list is empty; each `{word}` of an argument list, `profiles` included, is a variable that this launch replaces ([template variables](#template-variables)); `skills_dir` and `sessions_dir` are folders; `login.check` and `login.command` are both present and use no variable other than `{bin}`; a `harness-cloud` entry without `report` is a warning, a `report` list without `{session}` an error. |
+| Harness | `local/harness.json`; `bin` and `cloud.bin` are found; no argument list is empty; each name of `model` and `permissions` in the registry is declared, and each declared name is used (a warning otherwise, `default` apart); each `{word}` of `permissions` and of the `args` of an agent is a variable that this launch replaces ([template variables](#template-variables)); `skills_dir` and `sessions_dir` are folders; `login.check` and `login.command` are both present; a `cloud` entry without `report` is a warning, a `report` that is not an executable file an error. A file of the former format is an error that gives the new place of each key. |
 | Collectors | Each declaration; the script of `argv[0]` exists and is executable; `cwd` is a folder. Skipped when the registry of the residents is invalid. |
 | Skills | The assembly of `out/`. Skipped when the registry of the residents is invalid. |
 | Private files | Each `local/prompts/<name>.md` has a template `prompts/<name>.md` (a warning otherwise: nothing reads it, for example `local/prompts/investigation.md` since the investigation from the page is gone); each `local/<name>.json` is `config.json`, `harness.json` or `residents.json`. The other entries of `local/` are not checked. |

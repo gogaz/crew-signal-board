@@ -45,7 +45,7 @@ code. The board MUST NOT launch an "interact" session: no route, no `--prompt` o
 In cloud mode, `agent-run` SHALL launch the binary of the cloud harness under a pseudo-terminal opened
 without a shell: the process sees a terminal on its input, its output and its error, and the log
 receives its output. `agent-run` SHALL look in the log for a link that starts with the `link_prefix`
-of the `harness-cloud` entry (`https://claude.ai/code/` in the shipped example), ignoring the terminal
+of the entry `cloud` (`https://claude.ai/code/` in the shipped example), ignoring the terminal
 escape sequences, and add it to the task without a query or a stray character. Without a
 `link_prefix`, `agent-run` MUST NOT look for a link. The other modes MUST NOT go through a
 pseudo-terminal.
@@ -71,12 +71,12 @@ pseudo-terminal.
 - **THEN** the task carries exactly `https://example.test/s/abc`
 
 #### Scenario: No prefix
-- **WHEN** the `harness-cloud` entry has no `link_prefix`
+- **WHEN** the entry `cloud` has no `link_prefix`
 - **THEN** the cloud pawn runs, and the task receives no link
 
 ### Requirement: Manual launch of a resident
 The launch of a resident SHALL take the `pass:<id>` lock (409 if it is taken), publish a pass
-"running", and launch without a worktree, with the `session` argv of the harness. At the end without a published summary,
+"running", and launch without a worktree, with the settings of the resident. At the end without a published summary,
 `agent-run` SHALL note the exit code and remove the lock if it still carries its note.
 
 #### Scenario: Resident already running

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Report argv of the Claude Code example (harness-cloud.report): prints the final answer of a cloud
+# Report script of the Claude Code example (cloud.report): prints the final answer of a cloud
 # session, word for word, or the single line `running`. csb runs it from a throwaway git folder
 # under runs/ whose origin is the repo of the task, then deletes the folder.
 #

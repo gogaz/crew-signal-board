@@ -2247,7 +2247,7 @@ fn skills_sync_exit_codes_and_help() {
     assert!(r.dir.join("out/skills/skipper/SKILL.md").is_file());
     std::fs::create_dir_all(r.dir.join("harness/skipper")).unwrap();
     let mut decl = r.test_harness();
-    decl["harness"]["skills_dir"] = r.dir.join("harness").display().to_string().into();
+    decl["skills_dir"] = r.dir.join("harness").display().to_string().into();
     r.set_harness(decl);
     let out = r.run(&["skills", "sync"]);
     assert_eq!(out.status.code(), Some(2), "conflict");
@@ -2303,7 +2303,7 @@ fn private_template_and_vars_render_the_pawn_prompt() {
     assert_eq!(refused.status.code(), Some(2));
     let err = String::from_utf8_lossy(&refused.stderr);
     assert!(
-        err.contains("vars.board") && err.contains("session_id"),
+        err.contains("vars.board") && err.contains("epic_dir"),
         "{err}"
     );
     assert!(r.fake_calls().is_empty(), "no launch with a reserved name");
@@ -2366,7 +2366,7 @@ fn launch_reads_the_harness_declaration() {
     );
 
     let mut decl = r.test_harness();
-    decl["harness"]["bogus"] = "m".into();
+    decl["bogus"] = "m".into();
     r.set_harness(decl);
     refused(
         &["launch", "h:1", "--mode", "local"],
@@ -2374,20 +2374,57 @@ fn launch_reads_the_harness_declaration() {
     );
 
     let mut decl = r.test_harness();
-    decl["harness"]["bin"] = "absent-csb-test".into();
+    decl["bin"] = "absent-csb-test".into();
     r.set_harness(decl);
     refused(
         &["launch", "h:1", "--mode", "local"],
         &["field bin of local/harness.json"],
     );
 
-    let mut decl = r.test_harness();
-    decl["harness"].as_object_mut().unwrap().remove("skipper");
-    decl["harness"]["pawn"] = serde_json::json!([]);
-    r.set_harness(decl);
-    refused(&["launch", "h:1", "--mode", "local"], &["field pawn"]);
+    // The former format: refused with the new place of its keys, the file intact.
+    let former = serde_json::json!({
+        "harness": { "bin": "x", "pawn": ["{bin}"], "session": ["{bin}"], "skipper": ["{bin}"],
+                     "profiles": { "review": ["{bin}"] } },
+        "harness-cloud": { "pawn": ["{bin}", "{prompt}"] }
+    });
+    r.set_harness(former.clone());
+    let places = [
+        "models",
+        "permissions",
+        "roles.review",
+        "roles.skipper",
+        "cloud.args",
+    ];
+    refused(&["launch", "h:1", "--mode", "local"], &places);
+    let raw = std::fs::read_to_string(r.dir.join("local/harness.json")).unwrap();
+    assert_eq!(raw, former.to_string(), "file not changed");
+
+    // A name that the harness does not declare: nothing starts, no lock, no state change.
+    r.set_harness(r.test_harness());
     let epic = r.epic("Project", "🧪");
-    refused(&["epic", "launch", &epic.to_string()], &["field skipper"]);
+    let private = r.dir.join("local/residents.json");
+    let before = r.json(&["show", "1", "--json"]);
+    let roles = r#"{"residents": [], "roles": {"pawn": {"model": "huge"},
+                    "skipper": {"permissions": "wide"}}}"#;
+    std::fs::write(&private, roles).unwrap();
+    for mode in ["local", "cloud"] {
+        refused(
+            &["launch", "h:1", "--mode", mode],
+            &["roles.pawn.model", "'huge'", "declared: none"],
+        );
+    }
+    refused(
+        &["epic", "launch", &epic.to_string()],
+        &[
+            "roles.skipper.permissions",
+            "'wide'",
+            "default, read-only, skipper",
+        ],
+    );
+    let task = r.json(&["show", "1", "--json"]);
+    assert_eq!(task["state"], before["state"], "state kept");
+    assert_eq!(r.ok(&["locks", "--json"]).trim(), "[]", "no lock");
+    std::fs::remove_file(&private).unwrap();
     assert!(r.fake_calls().is_empty(), "no agent launched");
 
     r.set_harness(r.test_harness());
@@ -2403,16 +2440,64 @@ fn launch_reads_the_harness_declaration() {
     assert!(r.fake_calls().is_empty());
 }
 
+/// Specs `harness` "Cloud launch", "Order of the arguments" and "Session without a session id",
+/// `team` "Model of the pawns", with a real launch of the fake agent.
+#[test]
+fn a_pawn_gets_its_command_from_the_harness_and_its_role() {
+    let r = Root::new("pawn-command");
+    let mut decl = r.test_harness();
+    decl["models"] = serde_json::json!({ "strong": ["--model", "s"] });
+    decl["options"] = serde_json::json!({ "name": "--name" });
+    r.set_harness(decl);
+    let roles =
+        r#"{"residents": [], "roles": {"pawn": {"model": "strong", "args": ["{root}/x"]}}}"#;
+    std::fs::write(r.dir.join("local/residents.json"), roles).unwrap();
+    r.add("p:1");
+    r.add("p:2");
+    let call = |cloud: bool| -> serde_json::Value {
+        let find = || {
+            let calls = r.fake_calls().into_iter();
+            let is_cloud = |c: &serde_json::Value| c["argv"].to_string().contains("\"--cloud\"");
+            calls.into_iter().find(|c| is_cloud(c) == cloud)
+        };
+        wait_until("pawn", || find().is_some());
+        find().unwrap()
+    };
+    let argv = |call: &serde_json::Value| -> Vec<String> {
+        let argv = call["argv"].as_array().unwrap().iter();
+        argv.map(|a| a.as_str().unwrap().to_string()).collect()
+    };
+    r.ok_as("cli", &["launch", "p:1", "--mode", "local"]);
+    let pawn = call(false);
+    let local = argv(&pawn);
+    assert_eq!(local[..2], ["-p", "--name"]);
+    assert_eq!(local[3..6], ["--model", "s", "--allowedTools"]);
+    assert_eq!(local[7..], [format!("{}/x", r.dir.display())]);
+    let prompt = pawn["stdin"].as_str().unwrap();
+    assert!(prompt.contains("<task>"), "prompt on the standard input");
+    let show = r.ok(&["show", "1"]);
+    assert!(!show.contains("--resume"), "no id to resume: {show}");
+    assert!(!show.contains("claude-session:"), "{show}");
+
+    r.ok_as("cli", &["launch", "p:2", "--mode", "cloud"]);
+    let pawn = call(true);
+    let cloud = argv(&pawn);
+    assert_eq!(cloud[..3], ["--model", "s", "--cloud"]);
+    assert_eq!(cloud.len(), 4, "{cloud:?}");
+    // The fake agent keeps the first 200 characters of an argument.
+    assert!(prompt
+        .replace('"', "")
+        .starts_with(cloud[3].get(..60).unwrap()));
+    assert_eq!(pawn["stdin_bytes"], 0, "nothing on the standard input");
+}
+
 /// Without `link_prefix`, the cloud pawn runs and the task gets no link.
 #[test]
 fn cloud_pawn_without_link_prefix_gets_no_link() {
-    let r = Root::new("harness-cloud");
+    let r = Root::new("no-link-prefix");
     r.add("c:1");
     let mut decl = r.test_harness();
-    decl["harness-cloud"]
-        .as_object_mut()
-        .unwrap()
-        .remove("link_prefix");
+    decl["cloud"].as_object_mut().unwrap().remove("link_prefix");
     r.set_harness(decl);
     r.ok_as("cli", &["launch", "c:1", "--mode", "cloud"]);
     wait_until("end of the cloud launcher", || {
@@ -2436,7 +2521,7 @@ fn harness_dirs_render_the_pawn_template() {
     let r = Root::new("template-dirs");
     r.add("d:1");
     let mut decl = r.test_harness();
-    decl["harness"]["memory_dir"] = "~/.agent/memory".into();
+    decl["memory_dir"] = "~/.agent/memory".into();
     r.set_harness(decl);
     std::fs::create_dir_all(r.dir.join("local/prompts")).unwrap();
     std::fs::write(
@@ -3594,7 +3679,7 @@ fn the_go_ahead_of_the_operator_launches_the_pawn() {
     assert!(out.contains("pawn: not started: the lock"), "{out}");
 
     let mut no_cloud = r.test_harness();
-    no_cloud.as_object_mut().unwrap().remove("harness-cloud");
+    no_cloud.as_object_mut().unwrap().remove("cloud");
     r.set_harness(no_cloud);
     let failed = r.add("go:fail").to_string();
     let out = go(&failed);

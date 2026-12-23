@@ -445,7 +445,7 @@ mod tests {
         .unwrap();
         let repos = serde_json::from_value(serde_json::json!({
             "app": { "path": "/m", "github": "acme/app", "status": "home", "base": "main",
-                     "review": { "template": "review", "harness": "review" } }
+                     "review": { "template": "review" } }
         }))
         .unwrap();
         let registry = crate::repos::Registry::build("/m", Some(repos)).unwrap();

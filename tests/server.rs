@@ -938,12 +938,8 @@ fn review_root(name: &str, sha: &str) -> (Root, i64) {
     r.set_config(
         "repos",
         serde_json::json!({ "app": { "path": clone, "github": "acme/app", "status": "home",
-            "base": "main", "review": { "template": "review", "harness": "review" } } }),
+            "base": "main", "review": { "template": "review" } } }),
     );
-    let mut h = r.test_harness();
-    h["harness"]["profiles"] =
-        serde_json::json!({ "review": ["{bin}", "-p", "--session-id", "{session_id}"] });
-    r.set_harness(h);
     let id = pr_task(&r, "feat: export");
     rusqlite::Connection::open(r.dir.join("board.db"))
         .unwrap()
@@ -1599,7 +1595,12 @@ fn the_end_of_a_session_gives_its_pass_an_outcome() {
     std::fs::remove_file(r.fake_out.join("exit")).unwrap();
 
     let mut decl = r.test_harness();
-    decl["harness"]["session"][0] = serde_json::json!(r.dir.join("gone/claude"));
+    // An executable file that cannot start: its interpreter does not exist.
+    let gone = r.dir.join("gone/claude");
+    std::fs::create_dir_all(gone.parent().unwrap()).unwrap();
+    std::fs::write(&gone, "#!/absent/interpreter\n").unwrap();
+    std::fs::set_permissions(&gone, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    decl["bin"] = serde_json::json!(gone);
     r.set_harness(decl);
     let pass = launch();
     assert_eq!(pass["outcome"], "failed", "{pass}");
@@ -2182,7 +2183,7 @@ fn upload(port: u16, origin: bool, tok: &str, ctype: &str, body: &[u8], len: usi
 fn uploads_write_serve_and_reach_agents() {
     let r = Root::new("uploads");
     let mut decl = r.test_harness();
-    decl["harness"]["pawn"]
+    decl["permissions"]["default"]
         .as_array_mut()
         .unwrap()
         .push("Read(/{root}/uploads/**)".into());
@@ -3201,11 +3202,8 @@ fn info_and_launches_follow_the_harness_declaration() {
         .ends_with("tests/fake-claude.sh"));
 
     let mut decl = r.test_harness();
-    decl.as_object_mut().unwrap().remove("harness-cloud");
-    decl["harness"]
-        .as_object_mut()
-        .unwrap()
-        .remove("sessions_dir");
+    decl.as_object_mut().unwrap().remove("cloud");
+    decl.as_object_mut().unwrap().remove("sessions_dir");
     std::fs::create_dir_all(r.dir.join("desktop")).unwrap();
     r.set_harness(decl.clone());
     let i = info();
@@ -3214,15 +3212,15 @@ fn info_and_launches_follow_the_harness_declaration() {
         i["cloud"]["reason"]
             .as_str()
             .unwrap()
-            .contains("harness-cloud"),
+            .contains("No cloud entry"),
         "{i}"
     );
     assert_eq!(i["routines"], serde_json::json!([]), "without sessions_dir");
     let cloud = post(p, &tok, "/api/tasks/1/launch", r#"{"mode":"cloud"}"#);
     assert_eq!(cloud.status, 400, "{}", cloud.body);
-    assert!(cloud.body.contains("harness-cloud"), "{}", cloud.body);
+    assert!(cloud.body.contains("No cloud entry"), "{}", cloud.body);
 
-    decl["harness-cloud"] = serde_json::json!({ "pawn": ["{bin}", "--cloud", "{prompt}"], "disabled_reason": "quota reached" });
+    decl["cloud"] = serde_json::json!({ "args": ["--cloud"], "disabled_reason": "quota reached" });
     r.set_harness(decl);
     let i = info();
     assert_eq!(i["cloud"]["enabled"], false);

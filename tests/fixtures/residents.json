@@ -23,6 +23,8 @@
   ],
   "roles": {
     "collector": { "icon": "📥" },
-    "auditor": { "icon": "🔬" }
+    "auditor": { "icon": "🔬" },
+    "skipper": { "permissions": "skipper", "args": ["--add-dir", "{epic_dir}"] },
+    "review": { "permissions": "read-only" }
   }
 }

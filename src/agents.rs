@@ -2,6 +2,7 @@
 
 use crate::config::{expand_home, Config, Detach, Paths};
 use crate::harness::{self, Harness};
+use crate::residents::{self, Resident, Residents, Settings};
 use crate::{db, repos, text, uploads, AppError, Result};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -110,6 +111,12 @@ pub fn random_hex(n: usize) -> Result<String> {
         .collect())
 }
 
+/// Id of a session whose harness takes no session id: csb alone knows it. It has no hyphen, so the
+/// page sees that it is no UUID to resume.
+fn internal_id() -> Result<String> {
+    random_hex(18)
+}
+
 pub fn uuid4() -> Result<String> {
     let mut b = random_bytes(16)?;
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -127,11 +134,10 @@ pub fn uuid4() -> Result<String> {
 
 /// Variables that the engine gives to the templates: a key of `vars` with the same name is refused
 /// (`config::check_vars`).
-pub const ENGINE_VARS: [&str; 41] = [
+pub const ENGINE_VARS: [&str; 35] = [
     "agent",
     "author",
     "base_branch",
-    "bin",
     "board",
     "branch_suffix",
     "closing",
@@ -150,15 +156,11 @@ pub const ENGINE_VARS: [&str; 41] = [
     "memory_dir",
     "mode",
     "n",
-    "name",
     "pr",
-    "prompt",
     "reason",
     "repos",
     "root",
     "routine",
-    "session",
-    "session_id",
     "sha",
     "signals",
     "skill",
@@ -168,7 +170,6 @@ pub const ENGINE_VARS: [&str; 41] = [
     "task",
     "total",
     "uploads",
-    "worktree",
 ];
 
 /// Variables of `vars` (config). `config::check_vars` refuses a name of the engine.
@@ -255,9 +256,9 @@ pub fn board_cmd(paths: &Paths) -> String {
     }
 }
 
-/// Binary of the `harness` entry, searched in the `PATH` of the process when `bin` is a name.
+/// Binary of the harness, searched in the `PATH` of the process when `bin` is a name.
 pub fn harness_bin(paths: &Paths, h: &Harness) -> Result<PathBuf> {
-    harness::find_bin(&h.harness.bin, "bin", &paths.root, std::env::var_os("PATH"))
+    harness::find_bin(&h.bin, "bin", &paths.root, std::env::var_os("PATH"))
 }
 
 /// What an agent works on: a task, a resident pass, or an epic.
@@ -323,13 +324,17 @@ struct Prepared {
     log: PathBuf,
 }
 
-/// What the harness declaration gives to a launch.
+/// What the harness declaration and the settings of the agent give to a launch.
 struct Template {
-    /// Argument list, variables not replaced.
-    argv: Vec<String>,
-    /// Binary (`{bin}`) and its field in `local/harness.json`, for the error message.
+    /// Binary and its field in `local/harness.json`, for the error message.
     bin: String,
     bin_field: &'static str,
+    /// Arguments right after the binary.
+    args: Vec<String>,
+    /// Options that receive the values of the engine: none for the cloud.
+    options: harness::Options,
+    /// Model, permissions and arguments of the agent, variables not replaced: none for the cloud.
+    agent_args: Vec<String>,
     /// Start of the session link searched in the log of a cloud pawn.
     link_prefix: Option<String>,
     /// Variables `{skills_dir}` and `{memory_dir}`.
@@ -338,81 +343,100 @@ struct Template {
     prompt: Option<String>,
 }
 
-/// Reads `local/harness.json` and chooses the argument list of the launch (code 2 without it).
-fn argv_template(paths: &Paths, kind: Kind, mode: &str) -> Result<Template> {
-    let h = harness::load(paths)?;
-    argv_of(&h, kind, mode)
-}
-
-fn argv_of(h: &Harness, kind: Kind, mode: &str) -> Result<Template> {
-    let file = harness::FILE;
-    let local = &h.harness;
-    let (argv, field, bin, bin_field, link_prefix) = match (kind, mode) {
-        (Kind::Pass | Kind::Wake | Kind::Events, _) => {
-            (local.session.clone(), "session", &local.bin, "bin", None)
-        }
-        (Kind::Skipper, _) => (
-            local.skipper.clone().ok_or_else(|| {
-                AppError::usage(format!(
-                    "no skipper list in the harness entry of {file} (field skipper)"
-                ))
-            })?,
-            "skipper",
-            &local.bin,
-            "bin",
-            None,
-        ),
-        (Kind::Pawn, "local") => (local.pawn.clone(), "pawn", &local.bin, "bin", None),
-        (Kind::Pawn, "cloud") => {
-            let cloud = h
-                .cloud_enabled()
-                .map_err(|reason| AppError::usage(format!("cloud mode disabled: {reason}")))?;
-            let (bin, bin_field) = match &cloud.bin {
-                Some(b) => (b, "harness-cloud.bin"),
-                None => (&local.bin, "bin"),
-            };
-            (
-                cloud.pawn.clone(),
-                "harness-cloud.pawn",
-                bin,
-                bin_field,
-                cloud.link_prefix.clone(),
-            )
-        }
-        (Kind::Review, _) => {
-            return Err(AppError::usage(
-                "a review pawn takes the named list of the review profile of its repo",
-            ))
-        }
-        _ => return Err(AppError::usage("mode: local or cloud")),
-    };
-    if argv.is_empty() {
-        return Err(AppError::usage(format!(
-            "empty argument list: field {field} of {file}"
-        )));
-    }
+/// Local launch of the agent `who` (a resident id, or `roles.<role>`). Code 2 for a name that the
+/// harness does not declare.
+fn local_template(h: &Harness, who: &str, s: &Settings) -> Result<Template> {
+    let mut agent_args = h.model_of(who, s)?.to_vec();
+    agent_args.extend_from_slice(h.permissions_of(who, s)?);
+    agent_args.extend_from_slice(&s.args);
     Ok(Template {
-        argv,
-        bin: bin.clone(),
-        bin_field,
-        link_prefix,
-        dirs: local.dir_values(),
+        bin: h.bin.clone(),
+        bin_field: "bin",
+        args: h.args.clone(),
+        options: harness::Options {
+            worktree: None,
+            ..h.options.clone()
+        },
+        agent_args,
+        link_prefix: None,
+        dirs: h.dir_values(),
         prompt: None,
     })
 }
 
-/// Argument list and template of a review profile: the named list `profiles.<harness>` of the
-/// `harness` entry, and `prompts/<template>.md`.
-fn review_template(h: &Harness, profile: &repos::ReviewProfile) -> Result<Template> {
-    let local = &h.harness;
+/// Local launch of an engine role.
+fn role_template(h: &Harness, reg: &Residents, role: &str) -> Result<Template> {
+    local_template(h, &residents::role_key(role), &reg.role_settings(role))
+}
+
+/// Launch of a pawn. The cloud takes the model of the role `pawn` only: the options, the
+/// permissions and the arguments of a local session do not fit it.
+fn pawn_template(h: &Harness, reg: &Residents, mode: &str) -> Result<Template> {
+    let role = residents::PAWN_ROLE;
+    match mode {
+        "local" => Ok(Template {
+            options: h.options.clone(),
+            ..role_template(h, reg, role)?
+        }),
+        "cloud" => {
+            let cloud = h
+                .cloud_enabled()
+                .map_err(|reason| AppError::usage(format!("cloud mode disabled: {reason}")))?;
+            let (bin, bin_field) = h.cloud_bin(cloud);
+            let model = h.model_of(&residents::role_key(role), &reg.role_settings(role))?;
+            Ok(Template {
+                bin: bin.to_string(),
+                bin_field,
+                args: [model, &cloud.args].concat(),
+                options: harness::Options::default(),
+                agent_args: Vec::new(),
+                link_prefix: cloud.link_prefix.clone(),
+                dirs: h.dir_values(),
+                prompt: None,
+            })
+        }
+        _ => Err(AppError::usage("mode: local or cloud")),
+    }
+}
+
+/// Launch of a review pawn: the role `review`, and the template of the review profile.
+fn review_template(
+    h: &Harness,
+    reg: &Residents,
+    profile: &repos::ReviewProfile,
+) -> Result<Template> {
     Ok(Template {
-        argv: local.profile(&profile.harness)?.clone(),
-        bin: local.bin.clone(),
-        bin_field: "bin",
-        link_prefix: None,
-        dirs: local.dir_values(),
         prompt: Some(profile.template.clone()),
+        ..role_template(h, reg, residents::REVIEW_ROLE)?
     })
+}
+
+impl Template {
+    /// The command, in its fixed order: binary, arguments, options, then the model, the
+    /// permissions and the arguments of the agent. No shell. `values`: the variables of the last
+    /// part. The options come before it: an option that takes several values never swallows them.
+    fn argv(
+        &self,
+        bin: &Path,
+        sid: &str,
+        name: &str,
+        worktree: &str,
+        values: &HashMap<&str, String>,
+    ) -> Vec<String> {
+        let mut argv = vec![bin.display().to_string()];
+        argv.extend(self.args.iter().cloned());
+        for (option, value) in [
+            (&self.options.session_id, sid),
+            (&self.options.name, name),
+            (&self.options.worktree, worktree),
+        ] {
+            if let Some(option) = option {
+                argv.extend([option.clone(), value.to_string()]);
+            }
+        }
+        argv.extend(self.agent_args.iter().map(|a| render(a, values)));
+        argv
+    }
 }
 
 /// Renders `prompts/<kind>.md` with `values`, writes the prompt and the run file to `runs/`.
@@ -434,7 +458,18 @@ fn prepare(
     if paths.db().is_file() {
         crate::login::gate(paths, &db::open(&paths.db())?)?;
     }
-    let sid = uuid4()?;
+    let bin = harness::find_bin(
+        &tpl.bin,
+        tpl.bin_field,
+        &paths.root,
+        std::env::var_os("PATH"),
+    )?;
+    let cloud = mode == "cloud";
+    let sid = if cloud || tpl.options.session_id.is_some() {
+        uuid4()?
+    } else {
+        internal_id()?
+    };
     let sid8 = &sid[..8];
     std::fs::create_dir_all(paths.runs())?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
@@ -445,7 +480,7 @@ fn prepare(
     ));
     let with_ext = |ext: &str| PathBuf::from(format!("{}.{ext}", base.display()));
 
-    crate::skills::before_launch(paths, &cfg.vars, &tpl.dirs, crate::residents::get())?;
+    crate::skills::before_launch(paths, &cfg.vars, &tpl.dirs, residents::get())?;
     let template_path = paths.template(tpl.prompt.as_deref().unwrap_or(kind.name()));
     let template = std::fs::read_to_string(&template_path)
         .map_err(|e| AppError::usage(format!("read {}: {e}", template_path.display())))?;
@@ -458,30 +493,25 @@ fn prepare(
     with_vars.extend(tpl.dirs.iter().map(|(k, v)| (*k, v.clone())));
     with_vars.extend(values.iter().map(|(k, v)| (*k, v.clone())));
     let prompt_text = render(&template, &with_vars);
-    let skipper_values: Vec<(&str, String)> = ["epic_dir", "default_repo_dir", "root"]
-        .into_iter()
-        .filter_map(|k| values.get(k).map(|v| (k, v.clone())))
-        .collect();
     let prompt_file = with_ext("prompt.md");
     std::fs::write(&prompt_file, &prompt_text)?;
 
-    let mut values: HashMap<&str, String> = HashMap::new();
-    let bin = harness::find_bin(
-        &tpl.bin,
-        tpl.bin_field,
-        &paths.root,
-        std::env::var_os("PATH"),
-    )?;
-    values.insert("bin", bin.display().to_string());
-    values.insert("session_id", sid.clone());
-    values.insert("worktree", source.worktree(sid8));
-    values.insert("name", source.name(kind));
-    values.insert("prompt", prompt_text);
-    values.insert("board", board);
-    values.insert("root", paths.root.display().to_string());
-    values.extend(skipper_values);
-    let argv: Vec<String> = tpl.argv.iter().map(|a| render(a, &values)).collect();
-    let prompt_in_argv = tpl.argv.iter().any(|a| a.contains("{prompt}"));
+    let mut argv_values: HashMap<&str, String> = harness::SKIPPER_ARGV_VARS
+        .into_iter()
+        .filter_map(|k| values.get(k).map(|v| (k, v.clone())))
+        .collect();
+    argv_values.insert("board", board);
+    argv_values.insert("root", paths.root.display().to_string());
+    let mut argv = tpl.argv(
+        &bin,
+        &sid,
+        &source.name(kind),
+        &source.worktree(sid8),
+        &argv_values,
+    );
+    if cloud {
+        argv.push(prompt_text);
+    }
     let log = with_ext("log");
     let (task_id, routine, epic) = match source {
         Source::Task(id) => (Some(id), None, None),
@@ -511,7 +541,7 @@ fn prepare(
         session_id: sid.clone(),
         argv,
         cwd: cwd.to_string(),
-        stdin: (!prompt_in_argv).then(|| prompt_file.clone()),
+        stdin: (!cloud).then(|| prompt_file.clone()),
         log: log.clone(),
         author: author.into(),
         agent_env,
@@ -678,7 +708,7 @@ pub fn launch(
     author: &str,
 ) -> Result<Launched> {
     let kind = Kind::Pawn;
-    let tpl = argv_template(paths, kind, mode)?;
+    let tpl = pawn_template(&harness::load(paths)?, residents::get(), mode)?;
     let t = db::get(conn, task_id)?
         .ok_or_else(|| AppError::not_found(format!("task not found: {task_id}")))?;
     if t.is_paused() {
@@ -731,21 +761,24 @@ pub fn launch(
 
     let local = mode == "local";
     let mut lines = vec![format!("Agent launched from the board, mode {mode}.")];
-    if local {
+    let resumable = local && tpl.options.session_id.is_some();
+    if resumable {
         lines.push(format!(
             "- session: `{sid}` · resume: `claude --resume {sid}`"
         ));
+    } else if local {
+        lines.push(format!("- session: `{sid}`"));
     } else {
         lines.push(
             "- the cloud session link comes in another event as soon as the CLI shows it".into(),
         );
     }
-    if tpl.argv.iter().any(|a| a.contains("{worktree}")) {
+    if tpl.options.worktree.is_some() {
         lines.push(format!("- worktree: `{}`", source.worktree(sid8)));
     }
     lines.push(format!("- log: `{}`", log.display()));
     lines.push(format!("- prompt: `{}`", prompt_file.display()));
-    let source_ref = local.then(|| format!("claude-session:{sid}"));
+    let source_ref = resumable.then(|| format!("claude-session:{sid}"));
     let launch_event = db::write(conn, |tx| {
         db::add_event(
             tx,
@@ -869,17 +902,6 @@ fn images_note(paths: &Paths, mode: &str, texts: &[&str]) -> String {
     }
 }
 
-/// Routine `name` served to the agent: `out/routines/<name>.md`, which the assembly of `prepare`
-/// writes. Refusal (code 1) when no resident of the registry has this routine.
-fn scheduled_task(paths: &Paths, name: &str) -> Result<PathBuf> {
-    if !crate::residents::get().routines().contains(&name) {
-        return Err(AppError::not_found(format!(
-            "routine not found: no resident of the registry has the routine {name}"
-        )));
-    }
-    Ok(paths.routine_prompt(name))
-}
-
 /// Key of the lock that prevents two passes of the same routine launched by hand.
 pub fn pass_lock_key(routine: &str) -> String {
     format!("pass:{routine}")
@@ -889,19 +911,19 @@ fn pass_lock_note(sid: &str) -> String {
     format!("manual launch, session {sid}")
 }
 
-/// Launches by hand a pass of the routine `routine`: a local session that reads and follows
-/// `routines/<routine>.md`. The lock `pass:<routine>` prevents a second launch while the session
+/// Launches by hand a pass of `resident`: a local session that reads and follows its routine,
+/// `out/routines/<routine>.md`, which the assembly of `prepare` writes. The lock `pass:<routine>` prevents a second launch while the session
 /// runs; a pass enters the activity feed.
 pub fn launch_pass(
     paths: &Paths,
     cfg: &Config,
     conn: &mut Connection,
-    routine: &str,
+    resident: &Resident,
     author: &str,
 ) -> Result<Launched> {
-    db::check_agent(routine)?;
-    let file = scheduled_task(paths, routine)?;
-    let tpl = argv_template(paths, Kind::Pass, "local")?;
+    let routine = resident.routine_name();
+    let file = paths.routine_prompt(routine);
+    let tpl = local_template(&harness::load(paths)?, &resident.id, &resident.settings())?;
     let mut values: HashMap<&str, String> = HashMap::new();
     values.insert("file", file.display().to_string());
     let p = prepare(
@@ -933,24 +955,24 @@ pub fn launch_pass(
     })
 }
 
-/// Wakes the resident whose routine is `task`, after a collect that left due signals: template
+/// Wakes `resident`, after a collect that left due signals: template
 /// `prompts/wake.md` (`{file}`, `{source}`, `{signals}`, `{n}`, `{total}`). `signals` is data (JSON
-/// lines), put in the `<signals>` block of the template. Same lock `pass:<task>` as a launch by
+/// lines), put in the `<signals>` block of the template. Same lock `pass:<routine>` as a launch by
 /// hand: refusal (code 3) if the routine is already running.
 #[allow(clippy::too_many_arguments)]
 pub fn launch_wake(
     paths: &Paths,
     cfg: &Config,
     conn: &mut Connection,
-    task: &str,
+    resident: &Resident,
     source: &str,
     signals: &str,
     counts: (usize, usize),
     author: &str,
 ) -> Result<Launched> {
-    db::check_agent(task)?;
-    let file = scheduled_task(paths, task)?;
-    let tpl = argv_template(paths, Kind::Wake, "local")?;
+    let routine = resident.routine_name();
+    let file = paths.routine_prompt(routine);
+    let tpl = local_template(&harness::load(paths)?, &resident.id, &resident.settings())?;
     let mut values: HashMap<&str, String> = HashMap::new();
     values.insert("file", file.display().to_string());
     values.insert("source", source.to_string());
@@ -965,7 +987,7 @@ pub fn launch_wake(
         paths,
         cfg,
         &tpl,
-        Source::Routine(task),
+        Source::Routine(routine),
         Kind::Wake,
         "local",
         author,
@@ -973,7 +995,7 @@ pub fn launch_wake(
         Some(&started),
         &cfg.default_repo_dir,
     )?;
-    let unit = start_pass(paths, cfg, conn, task, author, &p, &started, None)?;
+    let unit = start_pass(paths, cfg, conn, routine, author, &p, &started, None)?;
     Ok(Launched {
         session_id: Some(p.sid),
         log: p.log.display().to_string(),
@@ -981,7 +1003,7 @@ pub fn launch_wake(
     })
 }
 
-/// Wakes the resident whose routine is `routine` with its wake events, from the tick: template
+/// Wakes `resident` with its wake events, from the tick: template
 /// `prompts/wake-events.md` (`{file}`, `{events}`, `{n}`). `events` is data (JSON lines with a
 /// kind, a date, a task id or a PR URL), put in the `<events>` block of the template. Same lock
 /// `pass:<routine>` as a launch by hand: refusal (code 3) if the routine is already running.
@@ -989,14 +1011,14 @@ pub fn launch_events(
     paths: &Paths,
     cfg: &Config,
     conn: &mut Connection,
-    routine: &str,
+    resident: &Resident,
     events: &str,
     n: usize,
     author: &str,
 ) -> Result<Launched> {
-    db::check_agent(routine)?;
-    let file = scheduled_task(paths, routine)?;
-    let tpl = argv_template(paths, Kind::Events, "local")?;
+    let routine = resident.routine_name();
+    let file = paths.routine_prompt(routine);
+    let tpl = local_template(&harness::load(paths)?, &resident.id, &resident.settings())?;
     let mut values: HashMap<&str, String> = HashMap::new();
     values.insert("file", file.display().to_string());
     values.insert("events", events.to_string());
@@ -1082,7 +1104,7 @@ pub struct ReviewOf<'a> {
     pub task: String,
 }
 
-/// Prepares a review pawn of `repo`: the named list and the template of its review profile, the
+/// Prepares a review pawn of `repo`: the role `review`, the template of its review profile, the
 /// values `{pr}`, `{sha}`, `{task}` and those of the repo of the PR, and the throwaway folder
 /// `runs/review-<sid8>/` that borrows the objects of the clone (the clone is only read). The
 /// caller writes the session on the `reviews` row (`set_review_row`), then detaches.
@@ -1094,7 +1116,7 @@ pub fn prepare_review(
     of: ReviewOf<'_>,
     author: &str,
 ) -> Result<ReviewLaunch> {
-    let tpl = review_template(&harness::load(paths)?, profile)?;
+    let tpl = review_template(&harness::load(paths)?, residents::get(), profile)?;
     let mut values: HashMap<&str, String> = HashMap::new();
     values.insert("pr", of.pr.to_string());
     values.insert("sha", of.sha.to_string());
@@ -1243,7 +1265,7 @@ fn epic_lock_note(sid: &str) -> String {
 }
 
 /// Launches a pass of the skipper of the epic `epic_id`: a local session that follows the template
-/// `prompts/skipper.md`, rendered once (argv `skipper` of the harness). The lock `<id>` of the epic prevents a second
+/// `prompts/skipper.md`, rendered once. The lock `<id>` of the epic prevents a second
 /// pass while the first one runs; a pass `skipper-<id>` enters the activity feed. `reason` says why
 /// the skipper passes; it enters the template (`{reason}`).
 /// `{skipper_mode}` of the skipper template: empty for an automatic epic, one sentence for a
@@ -1306,7 +1328,11 @@ pub fn launch_skipper(
             source.display()
         )));
     }
-    let tpl = argv_template(paths, Kind::Skipper, "local")?;
+    let tpl = role_template(
+        &harness::load(paths)?,
+        residents::get(),
+        residents::SKIPPER_ROLE,
+    )?;
     let workdir = paths.epic_dir(epic_id);
     std::fs::create_dir_all(&workdir)?;
     let mut values: HashMap<&str, String> = HashMap::new();
@@ -2126,87 +2152,152 @@ mod tests {
         assert_eq!(strip_escapes("a\x1b(Bb\x1b[2Kc"), "abc");
     }
 
-    fn decl(json: &str) -> Harness {
-        harness::parse(json, Path::new("local/harness.json")).unwrap()
-    }
-
-    #[test]
-    fn argv_from_the_declaration() {
-        let h = decl(
-            r#"{"harness": {"bin": "agent", "pawn": ["{bin}", "-w"], "session": ["{bin}", "-s"],
-                            "memory_dir": "~/m"},
-                "harness-cloud": {"pawn": ["{bin}", "--cloud", "{prompt}"], "bin": "cloud-bin",
-                                  "link_prefix": "https://example.test/s/"}}"#,
-        );
-        let t = argv_of(&h, Kind::Pawn, "local").unwrap();
-        assert_eq!(
-            (t.argv[1].as_str(), t.bin.as_str(), t.bin_field),
-            ("-w", "agent", "bin")
-        );
-        assert!(t.link_prefix.is_none());
-        assert_eq!(t.dirs, vec![("memory_dir", "~/m".to_string())]);
-        for kind in [Kind::Pass, Kind::Wake, Kind::Events] {
-            assert_eq!(argv_of(&h, kind, "local").unwrap().argv[1], "-s");
+    fn harness_of(more: serde_json::Value) -> Harness {
+        let mut v = serde_json::json!({
+            "bin": "agent", "args": ["-p"],
+            "options": {"session_id": "--session-id", "name": "--name", "worktree": "--worktree"},
+            "models": {"default": ["--model", "a"], "strong": ["--model", "b"]},
+            "permissions": {"default": ["--permission-mode", "auto"], "read-only": ["--read"]},
+            "cloud": {"args": ["--cloud"], "link_prefix": "https://example.test/s/"},
+            "memory_dir": "~/m"
+        });
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
         }
-        let c = argv_of(&h, Kind::Pawn, "cloud").unwrap();
-        assert_eq!(
-            (c.bin.as_str(), c.bin_field),
-            ("cloud-bin", "harness-cloud.bin")
-        );
-        assert_eq!(c.link_prefix.as_deref(), Some("https://example.test/s/"));
-        let err = argv_of(&h, Kind::Skipper, "local").err().unwrap();
-        assert_eq!(err.code, 2);
-        assert!(err.message.contains("field skipper"), "{}", err.message);
-        assert_eq!(argv_of(&h, Kind::Pawn, "other").err().unwrap().code, 2);
+        harness::parse(&v.to_string(), Path::new("local/harness.json")).unwrap()
     }
 
-    /// The declaration of the operator, when it exists: each list can be chosen, without launching anything.
+    fn registry(json: serde_json::Value) -> Residents {
+        serde_json::from_value(json).unwrap()
+    }
+
+    /// The command of a template, without the resolution of the binary.
+    fn command(t: &Template, values: &[(&'static str, &str)]) -> String {
+        let values = values.iter().map(|(k, v)| (*k, v.to_string())).collect();
+        t.argv(Path::new(&t.bin), "ID", "NAME", "TREE", &values)
+            .join(" ")
+    }
+
+    /// Specs `harness` "Order of the arguments", "Three options", "Variables of the permissions",
+    /// and `team` "Resident with a model", "Skipper with its work folder".
     #[test]
-    fn the_private_declaration_gives_every_list() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(harness::FILE);
-        let Ok(raw) = std::fs::read_to_string(&path) else {
-            return;
+    fn a_local_launch_has_a_fixed_order() {
+        let h = harness_of(serde_json::json!({}));
+        let reg = registry(serde_json::json!({
+            "residents": [
+                {"id": "captain", "icon": "x", "model": "strong", "args": ["--add-dir", "/data"]},
+                {"id": "lookout", "icon": "x"}
+            ],
+            "roles": {"skipper": {"args": ["--add-dir", "{epic_dir}", "Bash({board} *)"]}}
+        }));
+        let of = |id: &str| {
+            let r = reg.resident(id).unwrap();
+            local_template(&h, id, &r.settings()).unwrap()
         };
-        let h = harness::parse(&raw, &path).unwrap_or_else(|e| panic!("{}", e.message));
-        for kind in [Kind::Pawn, Kind::Pass] {
-            assert_eq!(argv_of(&h, kind, "local").unwrap().argv[0], "{bin}");
-        }
-        if h.harness.skipper.is_some() {
-            argv_of(&h, Kind::Skipper, "local").unwrap();
-        }
-        if h.cloud_enabled().is_ok() {
-            argv_of(&h, Kind::Pawn, "cloud").unwrap();
+        let t = of("captain");
+        assert_eq!(
+            command(&t, &[]),
+            "agent -p --session-id ID --name NAME --model b --permission-mode auto --add-dir /data"
+        );
+        assert_eq!(t.dirs, vec![("memory_dir", "~/m".to_string())]);
+        assert!(t.link_prefix.is_none());
+        assert_eq!(
+            command(&of("lookout"), &[]),
+            "agent -p --session-id ID --name NAME --model a --permission-mode auto"
+        );
+        let t = role_template(&h, &reg, residents::SKIPPER_ROLE).unwrap();
+        assert_eq!(
+            command(&t, &[("epic_dir", "/e/7"), ("board", "/b/csb")]),
+            "agent -p --session-id ID --name NAME --model a --permission-mode auto \
+             --add-dir /e/7 Bash(/b/csb *)"
+        );
+        let t = pawn_template(&h, &reg, "local").unwrap();
+        assert_eq!(
+            command(&t, &[]),
+            "agent -p --session-id ID --name NAME --worktree TREE --model a --permission-mode auto"
+        );
+    }
+
+    /// Specs `harness` "Options of the engine", "No model declared" and the Codex case of the
+    /// design (D2): nothing that the harness does not declare is passed.
+    #[test]
+    fn a_value_without_an_option_is_not_passed() {
+        let h = harness_of(serde_json::json!({"options": {}, "models": {}, "args": ["exec"]}));
+        let reg = registry(serde_json::json!({
+            "residents": [], "roles": {"pawn": {"args": ["--worktree"]}}
+        }));
+        let t = pawn_template(&h, &reg, "local").unwrap();
+        assert_eq!(
+            command(&t, &[]),
+            "agent exec --permission-mode auto --worktree"
+        );
+    }
+
+    /// Specs `harness` "Cloud launch", "Cloud suspended", and `team` "Model of the pawns": the
+    /// cloud takes the model of the role `pawn` only.
+    #[test]
+    fn a_cloud_launch_takes_the_model_only() {
+        let reg = registry(serde_json::json!({
+            "residents": [],
+            "roles": {"pawn": {"model": "strong", "permissions": "read-only", "args": ["--x"]}}
+        }));
+        let h = harness_of(serde_json::json!({}));
+        let t = pawn_template(&h, &reg, "cloud").unwrap();
+        assert_eq!(command(&t, &[]), "agent --model b --cloud");
+        assert_eq!(t.bin_field, "bin", "bin of the file by default");
+        assert_eq!(t.link_prefix.as_deref(), Some("https://example.test/s/"));
+        let t = pawn_template(&h, &reg, "local").unwrap();
+        assert!(command(&t, &[]).ends_with("--worktree TREE --model b --read --x"));
+        assert_eq!(pawn_template(&h, &reg, "other").err().unwrap().code, 2);
+
+        let h = harness_of(serde_json::json!({"cloud": {"args": ["--cloud"], "bin": "far"}}));
+        let t = pawn_template(&h, &reg, "cloud").unwrap();
+        assert_eq!((t.bin.as_str(), t.bin_field), ("far", "cloud.bin"));
+        assert!(t.link_prefix.is_none(), "no link searched without a prefix");
+        let off = serde_json::json!({"args": ["--cloud"], "disabled_reason": "quota reached"});
+        for (cloud, why) in [
+            (off, "quota reached"),
+            (serde_json::Value::Null, "No cloud"),
+        ] {
+            let h = harness_of(serde_json::json!({ "cloud": cloud }));
+            let err = pawn_template(&h, &reg, "cloud").err().unwrap();
+            assert_eq!(err.code, 2);
+            assert!(err.message.contains(why), "{}", err.message);
         }
     }
 
+    /// Specs `pr-review` "Profile of the repo", `team` "Permissions not chosen" and `harness`
+    /// "Unknown name".
     #[test]
-    fn empty_list_and_disabled_cloud_are_refused() {
-        let h = decl(
-            r#"{"harness": {"bin": "a", "pawn": [], "session": ["{bin}"], "skipper": []},
-                "harness-cloud": {"pawn": ["{bin}"], "disabled_reason": "quota reached"}}"#,
-        );
-        for (kind, field) in [(Kind::Pawn, "field pawn"), (Kind::Skipper, "field skipper")] {
-            let err = argv_of(&h, kind, "local").err().unwrap();
-            assert_eq!(err.code, 2);
-            assert!(err.message.contains(field), "{}", err.message);
-        }
-        let err = argv_of(&h, Kind::Pawn, "cloud").err().unwrap();
-        assert!(err.message.contains("quota reached"), "{}", err.message);
-        let h = decl(r#"{"harness": {"bin": "a", "pawn": ["{bin}"], "session": ["{bin}"]}}"#);
-        let err = argv_of(&h, Kind::Pawn, "cloud").err().unwrap();
-        assert_eq!(err.code, 2);
-        assert!(err.message.contains("harness-cloud"), "{}", err.message);
-        let c = decl(
-            r#"{"harness": {"bin": "a", "pawn": ["{bin}"], "session": ["{bin}"]},
-                "harness-cloud": {"pawn": ["{bin}", "--cloud"]}}"#,
-        );
-        let t = argv_of(&c, Kind::Pawn, "cloud").unwrap();
+    fn a_review_takes_its_own_permissions_or_does_not_start() {
+        let h = harness_of(serde_json::json!({}));
+        let profile: repos::ReviewProfile =
+            serde_json::from_value(serde_json::json!({"template": "strict"})).unwrap();
+        let of = |role: serde_json::Value| {
+            let reg = registry(serde_json::json!({"residents": [], "roles": {"review": role}}));
+            review_template(&h, &reg, &profile)
+        };
+        let t = of(serde_json::json!({"permissions": "read-only", "model": "strong"})).unwrap();
         assert_eq!(
-            (t.bin.as_str(), t.bin_field),
-            ("a", "bin"),
-            "bin of the harness by default"
+            command(&t, &[]),
+            "agent -p --session-id ID --name NAME --model b --read"
         );
-        assert!(t.link_prefix.is_none(), "no link searched without a prefix");
+        assert_eq!(t.prompt.as_deref(), Some("strict"));
+        for (role, cited) in [
+            (serde_json::Value::Null, "roles.review.permissions"),
+            (
+                serde_json::json!({"model": "strong"}),
+                "roles.review.permissions",
+            ),
+            (
+                serde_json::json!({"permissions": "none"}),
+                "default, read-only",
+            ),
+        ] {
+            let err = of(role).err().unwrap();
+            assert_eq!(err.code, 2);
+            assert!(err.message.contains(cited), "{}", err.message);
+        }
     }
 
     #[test]

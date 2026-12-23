@@ -3,7 +3,7 @@
 //!
 //! The engine knows no resident: it reads their ids and their rights here.
 //! `main` reads the registry once and installs it; `db`, `signals` and `server` read it with `get`.
-//! `pawn`, `skipper` and `admiral` are engine roles, outside the registry.
+//! `pawn`, `skipper` and `admiral` are engine roles: no resident takes their id.
 
 use crate::config::Paths;
 use crate::{AppError, Result};
@@ -52,13 +52,23 @@ pub struct Resident {
     /// The tick keeps its wakes about an open PR whose checks run, up to `wake.checks_wait_min`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wake_after_checks: bool,
+    /// Name of its list of `models` in `local/harness.json`. Default: `default`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Name of its list of `permissions` in `local/harness.json`. Default: `default`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<String>,
+    /// Extra arguments of its sessions, the last ones of the command.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Residents {
     pub residents: Vec<Resident>,
-    /// Icon of the "code" roles of the engine. A missing role takes its neutral default.
+    /// Icon of the "code" roles of the engine, launch settings of the others. A missing role takes
+    /// its neutral default.
     #[serde(default)]
     pub roles: Roles,
     /// Skill of the shared contract: `csb skills sync` puts its body in each other skill.
@@ -76,6 +86,28 @@ impl Resident {
     pub fn routine_name(&self) -> &str {
         self.routine.as_deref().unwrap_or(&self.id)
     }
+
+    /// Settings of its sessions.
+    pub fn settings(&self) -> Settings {
+        Settings {
+            model: self.model.clone(),
+            permissions: self.permissions.clone(),
+            args: self.args.clone(),
+        }
+    }
+}
+
+/// How csb launches an agent: names of `local/harness.json` and extra arguments. A resident
+/// carries the same three fields.
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub permissions: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
 }
 
 /// Displayed icon of an engine role; its id is its name.
@@ -86,7 +118,8 @@ pub struct Role {
 }
 
 /// "Code" roles of the engine: the collect (`csb collect`) and the audit of the outcomes
-/// (`csb outcome`). Their id is fixed; the registry chooses their icon.
+/// (`csb outcome`). Their id is fixed; the registry chooses their icon. The roles that csb launches
+/// (`pawn`, `skipper`, `review`) carry the settings of their sessions.
 #[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Roles {
@@ -94,6 +127,23 @@ pub struct Roles {
     pub collector: Option<Role>,
     #[serde(default)]
     pub auditor: Option<Role>,
+    /// Local and cloud pawns. The cloud takes the model only.
+    #[serde(default)]
+    pub pawn: Option<Settings>,
+    #[serde(default)]
+    pub skipper: Option<Settings>,
+    #[serde(default)]
+    pub review: Option<Settings>,
+}
+
+/// Id of the pawn role.
+pub const PAWN_ROLE: &str = "pawn";
+/// Id of the skipper role.
+pub const SKIPPER_ROLE: &str = "skipper";
+
+/// Place of a role in `residents.json`: `roles.<role>`.
+pub fn role_key(role: &str) -> String {
+    format!("roles.{role}")
 }
 
 /// Id of the collector role: author of the passes and the outages of `csb collect`.
@@ -104,8 +154,8 @@ pub const AUDITOR_ROLE: &str = "auditor";
 pub const REVIEW_ROLE: &str = "review";
 /// Ids reserved for the engine: engine roles and reserved authors. No resident uses them.
 pub const RESERVED: [&str; 10] = [
-    "pawn",
-    "skipper",
+    PAWN_ROLE,
+    SKIPPER_ROLE,
     "admiral",
     COLLECTOR_ROLE,
     AUDITOR_ROLE,
@@ -163,12 +213,13 @@ fn read_registry(path: &std::path::Path) -> Result<Option<Residents>> {
         .map_err(|e| AppError::usage(format!("{} invalid: {e}", path.display())))
 }
 
-/// The file that gives the resident `id` of the merged registry: `local/residents.json` when the
-/// private registry carries it (it replaces the root one), else `residents.json` of the root.
-pub fn file_of(paths: &Paths, id: &str) -> std::path::PathBuf {
+/// The file that gives the agent `who` of the merged registry (a resident id, or `roles.<role>`):
+/// `local/residents.json` when the private registry carries it (it replaces the root one), else
+/// `residents.json` of the root.
+pub fn file_of(paths: &Paths, who: &str) -> std::path::PathBuf {
     let local = paths.local_dir().join(FILE);
     match read_registry(&local) {
-        Ok(Some(r)) if r.resident(id).is_some() => local,
+        Ok(Some(r)) if r.launched().iter().any(|(w, _)| w == who) => local,
         _ => paths.root.join(FILE),
     }
 }
@@ -223,8 +274,8 @@ impl Residents {
     }
 
     /// Merge of the private registry: a resident with the same `id` replaces the root one in place,
-    /// a new resident follows the root ones; a private role and a private contract replace the
-    /// root ones.
+    /// a new resident follows the root ones; a private role (as a whole) and a private contract
+    /// replace the root ones.
     pub fn merge(mut self, local: Residents) -> Residents {
         for a in local.residents {
             match self.residents.iter_mut().find(|b| b.id == a.id) {
@@ -232,12 +283,14 @@ impl Residents {
                 None => self.residents.push(a),
             }
         }
-        if local.roles.collector.is_some() {
-            self.roles.collector = local.roles.collector;
-        }
-        if local.roles.auditor.is_some() {
-            self.roles.auditor = local.roles.auditor;
-        }
+        let (base, own) = (self.roles, local.roles);
+        self.roles = Roles {
+            collector: own.collector.or(base.collector),
+            auditor: own.auditor.or(base.auditor),
+            pawn: own.pawn.or(base.pawn),
+            skipper: own.skipper.or(base.skipper),
+            review: own.review.or(base.review),
+        };
         if local.contract.is_some() {
             self.contract = local.contract;
         }
@@ -332,6 +385,32 @@ impl Residents {
         ]
         .into_iter()
         .collect()
+    }
+
+    /// Settings of the role `pawn`, `skipper` or `review`; a missing role takes the defaults.
+    pub fn role_settings(&self, role: &str) -> Settings {
+        let r = match role {
+            PAWN_ROLE => &self.roles.pawn,
+            SKIPPER_ROLE => &self.roles.skipper,
+            REVIEW_ROLE => &self.roles.review,
+            _ => &None,
+        };
+        r.clone().unwrap_or_default()
+    }
+
+    /// The agents that the registry declares and csb launches, each with its settings: the
+    /// residents by id, then the declared roles by `roles.<role>`.
+    pub fn launched(&self) -> Vec<(String, Settings)> {
+        let residents = self.residents.iter().map(|r| (r.id.clone(), r.settings()));
+        let roles = [
+            (PAWN_ROLE, &self.roles.pawn),
+            (SKIPPER_ROLE, &self.roles.skipper),
+            (REVIEW_ROLE, &self.roles.review),
+        ];
+        let roles = roles
+            .into_iter()
+            .filter_map(|(id, r)| Some((role_key(id), r.clone()?)));
+        residents.chain(roles).collect()
     }
 
     pub fn resident(&self, id: &str) -> Option<&Resident> {
@@ -440,6 +519,9 @@ impl Residents {
             wake_on: Vec::new(),
             wake_epics: false,
             wake_after_checks: false,
+            model: None,
+            permissions: None,
+            args: Vec::new(),
         };
         let mut captain = resident("captain", "captain-test", false, None);
         captain.arbiter = true;
@@ -569,6 +651,9 @@ mod tests {
             wake_on: Vec::new(),
             wake_epics: false,
             wake_after_checks: false,
+            model: None,
+            permissions: None,
+            args: Vec::new(),
         }
     }
 
@@ -599,6 +684,54 @@ mod tests {
         assert_eq!(m.roles.auditor.unwrap().icon, "v", "private role");
         let kept = registry(vec![]).merge(registry(vec![]));
         assert_eq!(kept.contract, None);
+    }
+
+    /// Spec `team`, "Settings of an agent": a resident and the three launched roles carry them; a
+    /// private role replaces the base one as a whole.
+    #[test]
+    fn settings_of_residents_and_roles() {
+        let base = parse(
+            r#"{"residents": [{"id": "a", "icon": "x", "model": "strong", "args": ["--add-dir", "/d"]}],
+                "roles": {"skipper": {"permissions": "wide", "args": ["-x"]},
+                          "review": {"permissions": "read-only"}}}"#,
+        )
+        .unwrap();
+        let local = parse(
+            r#"{"residents": [], "roles": {"skipper": {"model": "light"}, "pawn": {"model": "b"}}}"#,
+        )
+        .unwrap();
+        let m = base.merge(local);
+        let settings = |model: Option<&str>, permissions: Option<&str>, args: &[&str]| Settings {
+            model: model.map(String::from),
+            permissions: permissions.map(String::from),
+            args: args.iter().map(|a| a.to_string()).collect(),
+        };
+        assert_eq!(
+            m.launched(),
+            [
+                (
+                    "a".into(),
+                    settings(Some("strong"), None, &["--add-dir", "/d"])
+                ),
+                ("roles.pawn".into(), settings(Some("b"), None, &[])),
+                ("roles.skipper".into(), settings(Some("light"), None, &[])),
+                (
+                    "roles.review".into(),
+                    settings(None, Some("read-only"), &[])
+                ),
+            ]
+        );
+        assert_eq!(
+            Residents::default().role_settings(PAWN_ROLE),
+            Settings::default()
+        );
+        for bad in [
+            r#"{"residents": [], "roles": {"pawn": {"icon": "x"}}}"#,
+            r#"{"residents": [], "roles": {"auditor": {"icon": "x", "model": "a"}}}"#,
+            r#"{"residents": [{"id": "a", "icon": "x", "args": "--add-dir /d"}]}"#,
+        ] {
+            assert_eq!(parse(bad).unwrap_err().code, 2, "{bad}");
+        }
     }
 
     #[test]

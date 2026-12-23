@@ -106,7 +106,7 @@ An event MUST NOT wake the agent that made the write.
 ### Requirement: One session per agent and per tick
 `csb tick` SHALL deliver the pending wakes of an agent that it does not keep in one session,
 whatever their number, and SHALL mark them delivered with this session. A resident SHALL start
-with the launcher of a wake (argv `session`, lock `pass:<routine>`), a skipper with the launcher
+with the launcher of a wake (settings of the resident, lock `pass:<routine>`), a skipper with the launcher
 of a skipper pass.
 
 #### Scenario: Three events in one tick

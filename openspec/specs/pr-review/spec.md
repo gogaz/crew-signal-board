@@ -71,8 +71,8 @@ obstacle ends, on the head sha of that time.
 - **THEN** no review pawn is launched before the next active hour
 
 ### Requirement: Launch of a review pawn
-A review pawn SHALL be a local session without a worktree, launched with the named argument list
-and the template of the review profile of the repo, detached like any agent. It SHALL run in a
+A review pawn SHALL be a local session without a worktree, launched with
+the role `review` and the template of the review profile of the repo, detached like any agent. It SHALL run in a
 throwaway git folder under `runs/` whose `origin` is the address of the repo and which borrows the
 objects of the clone. The engine MUST NOT run it in the clone and SHALL delete the folder at the
 end of the session.
@@ -82,8 +82,8 @@ end of the session.
 - **THEN** no file, branch or config of the clone of `main` changes, and the folder of the review is gone after the session
 
 #### Scenario: Profile of the repo
-- **WHEN** the repo `main` carries `"review": { "template": "review", "harness": "review" }`
-- **THEN** the pawn runs the list `profiles.review` of `local/harness.json` with the prompt rendered from `prompts/review.md`
+- **WHEN** the repo `main` carries `"review": { "template": "review" }`
+- **THEN** the pawn runs with the model and the permissions of the role `review`, and the prompt rendered from `prompts/review.md`
 
 ### Requirement: Review template blind to the board
 The template `prompts/review.md` MUST NOT cite the board, `csb`, a task id or the word "pawn". It

@@ -58,9 +58,13 @@ with a review profile ([Review of a PR](OPERATING.md#review-of-a-pr)). Your `loc
 | `wake_on` | `[]` | Kinds of wake events that wake this resident (see Schedule a pass). An unknown kind exits with code 2, cites the file and lists the kinds. |
 | `wake_epics` | `false` | With `wake_on`: also woken by the events of an epic and of its subtasks (their skipper is woken first). Without it, these events go to the skipper only. |
 | `wake_after_checks` | `false` | With `wake_on`: the tick keeps the wakes about an open PR whose checks run, and delivers them together when the checks end (or after `wake.checks_wait_min` minutes, 45 by default). The other wakes still start a session. Without `wake_on`, `csb check` warns that the flag has no effect. A value of another type exits with code 2 and cites the file. |
+| `model`, `permissions` | `default` | Names of a model and of permissions of `local/harness.json` ([settings of an agent](CONFIGURATION.md#settings-of-an-agent)). |
+| `args` | `[]` | More arguments of its sessions, for example `["--add-dir", "/data"]`. |
 
-The keys `roles` (icons of the engine roles `collector`, 🤖 by default, and `auditor`, 🔎 by default) and `contract` (the skill of
-the common contract) also merge: the value of `local/` wins. The page reads the registry when the
+The key `roles` gives the icons of the engine roles `collector` (🤖 by default) and `auditor` (🔎 by
+default), and the `model`, the `permissions` and the `args` of the roles `pawn`, `skipper` and
+`review`. The key `contract` names the skill of the common contract. Both also merge: a role or a
+contract of `local/` replaces the base one as a whole. The page reads the registry when the
 server starts: restart it after a change (`systemctl --user restart csb.service`). The CLI reads it
 at each command.
 

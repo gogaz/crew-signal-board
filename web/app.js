@@ -25,6 +25,9 @@ var CLOSED_REASONS = [
 var PEOPLE = ['board', 'operator', 'cli'];
 // Notes of the operator, the only events that can be edited (same rule as `db::edit_note`).
 var OPERATOR_NOTES = [['note', 'board'], ['notes', 'operator']];
+// Session id that the harness knows. A session that csb started without a session id carries an id
+// without hyphens: nothing resumes it.
+var UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 var EPIC_ICON = '🎖️';
 // Skipper modes of an epic (same list as `db::SKIPPER_MODES`): the engine launches the skipper and
 // the pawns of an automatic epic, nothing for a manual one.
@@ -1729,11 +1732,13 @@ function board() {
       return 'declined ' + (n >= 2 ? n + '× ' : '') + this.date(x.declined_at);
     },
 
-    // "claude --resume" commands of the local sessions launched from the board.
+    // "claude --resume" commands of the local sessions launched from the board. A session that got
+    // no session id has no such source.
     commands: function (t) {
       var claude = this.info && this.info.claude ? quoteArg(this.info.claude) : 'claude';
       return (this.events[t.id] || []).filter(function (e) {
-        return /^claude-session:[0-9a-f-]{36}$/.test(e.source_ref || '');
+        var ref = e.source_ref || '';
+        return ref.startsWith('claude-session:') && UUID.test(ref.slice('claude-session:'.length));
       }).map(function (e) {
         return { label: 'Session', cmd: claude + ' --resume ' + e.source_ref.slice(15) };
       });
@@ -1902,7 +1907,7 @@ function board() {
           return Object.assign(e, {
             key: s || e.agent + e.at + (e.id || ''),
             link: /^local_[A-Za-z0-9-]{1,64}$/.test(s) ? 'claude://code/continue?session=' + s : null,
-            cmd: /^[0-9a-f-]{36}$/.test(s) ? claude + ' --resume ' + s : null,
+            cmd: UUID.test(s) ? claude + ' --resume ' + s : null,
           });
         });
     },

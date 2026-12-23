@@ -1889,7 +1889,7 @@ mod tests {
                 "{}",
                 err.message
             );
-            assert!(err.message.contains("session_id"), "{}", err.message);
+            assert!(err.message.contains("epic_dir"), "{}", err.message);
         }
     }
 
@@ -2079,15 +2079,16 @@ mod tests {
         .unwrap();
         keys.extend(names(serde_json::to_value(repo).unwrap()));
         let h = crate::harness::parse(
-            r#"{"harness": {"bin": "x", "pawn": ["{bin}"], "session": ["{bin}"]},
-                "harness-cloud": {"pawn": ["{bin}"]}}"#,
+            r#"{"bin": "x", "args": ["-p"], "permissions": {"default": ["-s"]},
+                "cloud": {"args": ["--cloud"]}, "login": {"check": ["a"], "command": ["b"]}}"#,
             Path::new("harness.json"),
         )
         .unwrap();
         let h = serde_json::to_value(h).unwrap();
         keys.extend(names(h.clone()));
-        keys.extend(names(h["harness"].clone()));
-        keys.extend(names(h["harness-cloud"].clone()));
+        for entry in ["options", "cloud", "login"] {
+            keys.extend(names(h[entry].clone()));
+        }
         let mut missing: Vec<String> = keys
             .iter()
             .filter(|k| !guide.contains(&format!("`{k}`")))

@@ -1008,7 +1008,7 @@ fn info(paths: &Paths, sessions: &mut routines::SessionCache) -> Value {
     let decl = decl.ok().flatten();
     let routines = decl
         .as_ref()
-        .and_then(|h| h.harness.sessions_dir.as_deref())
+        .and_then(|h| h.sessions_dir.as_deref())
         .map(|dir| routines::routines_state(dir, &residents::get().routines(), sessions))
         .unwrap_or_default();
     json!({
@@ -1024,21 +1024,18 @@ fn info(paths: &Paths, sessions: &mut routines::SessionCache) -> Value {
 
 /// Pass of a resident launched from the page: its routine, followed by a local session.
 fn launch_resident(st: &mut State, id: &str) -> Result<Value> {
-    let routine = residents::get()
-        .resident(id)
-        .map(|r| r.routine_name().to_string())
-        .ok_or_else(|| {
-            AppError::not_found(format!(
-                "no resident: {id} (residents: {})",
-                residents::get()
-                    .residents
-                    .iter()
-                    .map(|r| r.id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))
-        })?;
-    let out = agents::launch_pass(&st.paths, &st.cfg, &mut st.conn, &routine, "board")?;
+    let resident = residents::get().resident(id).ok_or_else(|| {
+        AppError::not_found(format!(
+            "no resident: {id} (residents: {})",
+            residents::get()
+                .residents
+                .iter()
+                .map(|r| r.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    })?;
+    let out = agents::launch_pass(&st.paths, &st.cfg, &mut st.conn, resident, "board")?;
     Ok(serde_json::to_value(out)?)
 }
 

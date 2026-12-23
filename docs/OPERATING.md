@@ -14,8 +14,8 @@ An epic is a project of several weeks and several PRs. Two engine roles move it 
 - **The skipper ⛵**: a local session of the harness that takes command of an epic for the length
   of one pass. It prepares the epic, proposes the subtasks, follows the pawns and the PRs, and asks
   you its questions. Template: `prompts/skipper.md` (or `local/prompts/skipper.md`), rendered
-  once at the launch; skill: `skills/skipper/`; tools: the `skipper` list of the `harness` entry of
-  `local/harness.json`.
+  once at the launch; skill: `skills/skipper/`; model, tools and folders: the role
+  `skipper` of `residents.json` ([settings of an agent](CONFIGURATION.md#settings-of-an-agent)).
 
 An epic starts in preparation (`proposed`). Its plan is approved when it leaves `proposed`: "✅
 Approve the plan" in its modal, an answer "✅ Approve…" to the plan question of its skipper, or
@@ -172,9 +172,10 @@ out of scope, the criteria of the epic of a subtask)? It does not judge bugs, st
 checks, review threads or the branch name, which the engine sets. The tick launches one review pawn per PR and per head sha, when:
 
 - the repo of the PR carries a review profile in `config.json`:
-  `"review": { "template": "review", "harness": "review" }` (the template `prompts/review.md`, or
-  yours in `local/prompts/`, and a named argument list of `profiles` in `local/harness.json`; the
-  example `profiles.review` names no model: add `--model` in your copy);
+  `"review": { "template": "review" }` (the template `prompts/review.md`, or yours in
+  `local/prompts/`). The model and the permissions of every review come from `roles.review` of
+  `residents.json`. The base role names the permissions `read-only` and no model: name one in your
+  `local/residents.json`;
 - a task `in-review` carries the PR (a PR without a task gets no review; a draft does);
 - `review.settle_min` minutes (5) passed since the watch read the head sha, no lock covers the PR,
   and fewer than `review.max_running` (2) reviews run.
@@ -337,8 +338,8 @@ csb skills sync --json   # same report as JSON
 replaces `{name}` in the skills, the routines and the templates (`"vars": {"team": "app team"}`);
 a name that the engine uses is refused with code 2 ([template variables](CONFIGURATION.md#template-variables)). The fields `skills_dir` and `memory_dir` of `local/harness.json` also give
 `{skills_dir}` and `{memory_dir}`. The key `contract` of the registry names the skill of the
-contract: its text enters each other skill. With `"skills_dir": "~/.claude/skills"` in the `harness`
-entry of `local/harness.json`, `csb skills sync` links each skill of `out/skills/` into that folder.
+contract: its text enters each other skill. With `"skills_dir": "~/.claude/skills"` in
+`local/harness.json`, `csb skills sync` links each skill of `out/skills/` into that folder.
 It never touches a real folder or the link of another project. csb reruns the assembly before each
 agent launch and when a scheduled pass takes its lock; a failure at the lock shows the outage
 `csb:skills` in the page.

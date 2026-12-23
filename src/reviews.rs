@@ -883,7 +883,7 @@ mod tests {
     fn registry() -> Registry {
         let repos = serde_json::from_value(serde_json::json!({
             "app": { "path": "/m", "github": "acme/app", "status": "home", "base": "main",
-                     "review": { "template": "review", "harness": "review" } },
+                     "review": { "template": "review" } },
             "data": { "path": "/d", "github": "o/data", "status": "guest", "base": "master" }
         }))
         .unwrap();

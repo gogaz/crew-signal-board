@@ -70,7 +70,7 @@ its source.
 ### Requirement: Waking an agent
 When a complete collect leaves at least one due signal of the source (a fingerprint of the collect, or
 a due family one of whose members is) and the declaration carries `wake`, csb SHALL launch the routine
-of this agent with the routine launcher (argv `session`, lock `pass:<routine>`). Without a due signal,
+of this agent with the routine launcher (settings of the resident, lock `pass:<routine>`). Without a due signal,
 csb SHALL launch no agent. Lock taken: no wake.
 
 #### Scenario: No due signal

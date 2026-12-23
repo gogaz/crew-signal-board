@@ -555,7 +555,7 @@ fn run_agent(
         .iter()
         .map(|(k, v)| (k.as_str(), v.clone()))
         .collect();
-    values.extend(decl.harness.dir_values());
+    values.extend(decl.dir_values());
     values.insert("source", src.name.clone());
     values.insert("instructions", instructions.trim_end().to_string());
     values.insert("author", src.decl.author.clone());
@@ -928,7 +928,12 @@ fn wake(
     let shown = &dues[..dues.len().min(cfg.collect.wake_max)];
     let payload = wake_payload(shown);
     let counts = (shown.len(), dues.len());
-    match agents::launch_wake(paths, cfg, conn, task, &src.name, &payload, counts, author) {
+    let resident = residents::get()
+        .resident(agent)
+        .ok_or_else(|| AppError::not_found(format!("no resident: {agent}")))?;
+    match agents::launch_wake(
+        paths, cfg, conn, resident, &src.name, &payload, counts, author,
+    ) {
         Ok(l) => {
             report.wake =
                 Some(json!({ "agent": agent, "session": l.session_id, "signals": shown.len() }));

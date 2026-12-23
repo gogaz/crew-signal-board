@@ -49,18 +49,19 @@ pub struct Repo {
     git: OnceLock<GitRemote>,
 }
 
-/// Review profile of a repo: the template `prompts/<template>.md` (replaceable in `local/prompts/`)
-/// and the name of a list of `profiles` in `local/harness.json`.
+/// Review profile of a repo: the template `prompts/<template>.md` (replaceable in `local/prompts/`).
+/// The model and the permissions of the review pawns are those of the role `review`.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewProfile {
     #[serde(default)]
     pub template: String,
-    #[serde(default)]
-    pub harness: String,
+    /// Former field, refused with what to do.
+    #[serde(default, skip_serializing)]
+    harness: Option<serde_json::Value>,
 }
 
-/// A name of a template or of a named list: lowercase letters, digits and `-`.
+/// A name of a template, of a model or of permissions: lowercase letters, digits and `-`.
 pub fn valid_name(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
@@ -227,13 +228,18 @@ impl Registry {
                 return Err(bad("github in the form <organization>/<repo>"));
             }
             if let Some(p) = &r.review {
-                for (field, v) in [("template", &p.template), ("harness", &p.harness)] {
-                    if !valid_name(v) {
-                        return Err(bad(&format!(
-                            "review.{field} required, a name of lowercase letters, digits and - \
-                             (got '{v}'), such as {{\"template\": \"review\", \"harness\": \"review\"}}"
-                        )));
-                    }
+                if p.harness.is_some() {
+                    return Err(bad(
+                        "remove review.harness: the role review of residents.json names the model \
+                         and the permissions of the review pawns",
+                    ));
+                }
+                if !valid_name(&p.template) {
+                    return Err(bad(&format!(
+                        "review.template required, a name of lowercase letters, digits and - \
+                         (got '{}'), such as {{\"template\": \"review\"}}",
+                        p.template
+                    )));
                 }
             }
         }
@@ -465,12 +471,12 @@ mod tests {
         }
     }
 
-    /// Spec `repos`, "Two repos, two choices" and "Field missing".
+    /// Spec `repos`, "Two repos, two choices", "Field missing" and "Former field".
     #[test]
     fn review_profile_of_a_repo() {
         let main: Repo = serde_json::from_str(
             r#"{"path": "/m", "github": "o/main", "status": "home", "base": "main",
-                "review": {"template": "review", "harness": "review"}}"#,
+                "review": {"template": "review"}}"#,
         )
         .unwrap();
         let data = repo("/d", GUEST);
@@ -480,24 +486,18 @@ mod tests {
                 .collect();
         let r = Registry::build("/m", Some(repos)).unwrap();
         let p = r.repos["main"].review.as_ref().unwrap();
-        assert_eq!(
-            (p.template.as_str(), p.harness.as_str()),
-            ("review", "review")
-        );
+        assert_eq!(p.template, "review");
         assert!(r.repos["data"].review.is_none(), "no review for data");
         assert!(Registry::build("", None).unwrap().repos[IMPLICIT]
             .review
             .is_none());
         for (review, cited) in [
-            (r#"{"template": "review"}"#, "review.harness"),
-            (r#"{"harness": "review"}"#, "review.template"),
+            (r#"{}"#, "review.template"),
+            (r#"{"template": ""}"#, "review.template"),
+            (r#"{"template": "../x"}"#, "review.template"),
             (
-                r#"{"template": "", "harness": "review"}"#,
-                "review.template",
-            ),
-            (
-                r#"{"template": "../x", "harness": "review"}"#,
-                "review.template",
+                r#"{"template": "review", "harness": "review"}"#,
+                "remove review.harness",
             ),
         ] {
             let json = format!(
@@ -513,7 +513,7 @@ mod tests {
             assert!(err.message.contains(cited), "{review}: {}", err.message);
         }
         let extra = r#"{"path": "/m", "github": "o/r", "status": "home", "base": "b",
-                        "review": {"template": "a", "harness": "b", "model": "x"}}"#;
+                        "review": {"template": "a", "model": "x"}}"#;
         assert!(
             serde_json::from_str::<Repo>(extra).is_err(),
             "unknown field"

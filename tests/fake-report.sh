@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fake report argv for the tests (harness-cloud.report): appends its arguments and its folder to
+# Fake report script for the tests (cloud.report): appends its arguments and its folder to
 # $FAKE_CLAUDE_OUT/report-calls (one line per call: folder, then the arguments separated by tabs),
 # and the list of the files of its folder, without .git, to $FAKE_CLAUDE_OUT/report-files.
 # It prints $FAKE_CLAUDE_OUT/report-answer, or `running` without that file. With

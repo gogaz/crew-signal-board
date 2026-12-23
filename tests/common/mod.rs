@@ -84,20 +84,20 @@ impl Root {
     pub fn test_harness(&self) -> serde_json::Value {
         let src = Path::new(env!("CARGO_MANIFEST_DIR"));
         serde_json::json!({
-            "harness": {
-                "bin": src.join("tests/fake-claude.sh"),
-                "pawn": ["{bin}", "-p", "--session-id", "{session_id}", "--worktree", "{worktree}",
-                         "--allowedTools", "Bash({board} *)"],
-                "session": ["{bin}", "-p", "--session-id", "{session_id}"],
-                "skipper": ["{bin}", "-p", "--session-id", "{session_id}", "--add-dir", "{epic_dir}",
-                             "--allowedTools", "Bash({board} *)", "Edit(/{epic_dir}/**)"],
-                "sessions_dir": self.dir.join("desktop"),
+            "bin": src.join("tests/fake-claude.sh"),
+            "args": ["-p"],
+            "options": { "session_id": "--session-id", "name": "--name", "worktree": "--worktree" },
+            "permissions": {
+                "default": ["--allowedTools", "Bash({board} *)"],
+                "skipper": ["--allowedTools", "Bash({board} *)", "Edit(/{epic_dir}/**)"],
+                "read-only": ["--allowedTools", "Read"],
             },
-            "harness-cloud": {
-                "pawn": ["{bin}", "--cloud", "{prompt}"],
+            "cloud": {
+                "args": ["--cloud"],
                 "link_prefix": "https://claude.ai/code/",
-                "report": [src.join("tests/fake-report.sh"), "{session}"],
+                "report": src.join("tests/fake-report.sh"),
             },
+            "sessions_dir": self.dir.join("desktop"),
         })
     }
 

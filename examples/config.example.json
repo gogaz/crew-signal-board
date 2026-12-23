@@ -8,7 +8,7 @@
       "status": "home",
       "base": "main",
       "conventions": ["CLAUDE.md", "CONTRIBUTING.md"],
-      "review": { "template": "review", "harness": "review" }
+      "review": { "template": "review" }
     },
     "docs": {
       "path": "~/code/docs",

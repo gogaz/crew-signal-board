@@ -45,8 +45,8 @@ failed check SHALL open a new one.
 - **THEN** the outage of `login` is lifted by `timer` and leaves the banner
 
 ### Requirement: Login command in the banner
-The outage of `login` SHALL carry the login command of the harness, as one line with `{bin}`
-replaced and each argument quoted for a shell. The banner SHALL show it in a read-only field with a
+The outage of `login` SHALL carry the login command of the harness, as one line with the
+path of the binary and each argument quoted for a shell. The banner SHALL show it in a read-only field with a
 Copy button. The page MUST NOT run it.
 
 #### Scenario: Copy the command

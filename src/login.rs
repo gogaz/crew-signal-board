@@ -1,4 +1,4 @@
-//! Login of the harness: the check of `harness.login` (`local/harness.json`), the outage of the
+//! Login of the harness: the check of `login` (`local/harness.json`), the outage of the
 //! tool `login`, and the gate that holds every launch while this outage is open.
 //!
 //! The open outage is the gate: a launch reads it in the database and runs no process. The check
@@ -16,13 +16,12 @@ pub const TOOL: &str = "login";
 /// Note of the engine when a passing check lifts the outage.
 const LIFTED: &str = "login check passed";
 
-/// The login command of the harness, one line for a shell, `{bin}` resolved. None without a login
+/// The login command of the harness, one line for a shell. None without a login
 /// entry or without a readable declaration.
 pub fn command(paths: &Paths) -> Option<String> {
     let h = harness::load_optional(paths).ok()??;
-    let bin =
-        agents::harness_bin(paths, &h).unwrap_or_else(|_| std::path::PathBuf::from(&h.harness.bin));
-    h.harness.login_command(&bin)
+    let bin = agents::harness_bin(paths, &h).unwrap_or_else(|_| std::path::PathBuf::from(&h.bin));
+    h.login_command(&bin)
 }
 
 /// Runs the check of the login entry. None without a declaration or without a login entry.
@@ -30,11 +29,11 @@ pub fn check(paths: &Paths) -> Result<Option<LoginCheck>> {
     let Some(h) = harness::load_optional(paths)? else {
         return Ok(None);
     };
-    if h.harness.login.is_none() {
+    if h.login.is_none() {
         return Ok(None);
     }
     Ok(match agents::harness_bin(paths, &h) {
-        Ok(bin) => h.harness.check_login(&bin, &paths.root, LOGIN_TIMEOUT),
+        Ok(bin) => h.check_login(&bin, &paths.root, LOGIN_TIMEOUT),
         Err(e) => Some(LoginCheck::Failed(e.message)),
     })
 }

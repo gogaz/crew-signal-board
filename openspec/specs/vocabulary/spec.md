@@ -65,7 +65,7 @@ An agent SHALL be a resident of the registry or a role of the engine. The roles 
 - **THEN** csb exits with code 2 and says that the id is reserved for the engine
 
 #### Scenario: Template of a review
-- **WHEN** the repo `main` carries `"review": { "template": "strict-review", "harness": "review" }` and the tick launches a review pawn on one of its PRs
+- **WHEN** the repo `main` carries `"review": { "template": "strict-review" }` and the tick launches a review pawn on one of its PRs
 - **THEN** csb renders `prompts/strict-review.md`, and the file of `runs/` carries `review` in its name
 
 #### Scenario: Resident named like the review role
@@ -108,7 +108,7 @@ pass SHALL be `pass:<routine>`, and the outage of a collect `collect:<source>`.
 The commands SHALL include `admiral`, `repos` and `pass`. The option for the notes of the operator SHALL be `--by-operator`. The config SHALL carry
 `default_repo_dir`, `repos` (a repo carries `path` and `status`, with the value `home` or `guest`),
 `admiral_pawn_mode` and `signals.agents`, and MUST NOT carry a team key. The declaration of the
-harness SHALL carry `pawn` and `skipper`.
+harness SHALL carry `options`, `models` and `permissions`.
 
 #### Scenario: Guest repo
 - **WHEN** the config declares a repo `"status": "guest"`
@@ -156,4 +156,4 @@ score" for a review.
 
 #### Scenario: Meaning of the terms
 - **WHEN** a doc uses a term
-- **THEN** a review pawn is a session that the engine launches on one PR and one head sha, a verdict is `ok` or `gaps`, and a review profile is the template and the named argument list that a repo of the registry gives to its review pawns
+- **THEN** a review pawn is a session that the engine launches on one PR and one head sha, a verdict is `ok` or `gaps`, and a review profile is what a repo of the registry chooses for its review pawns

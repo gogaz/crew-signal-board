@@ -54,13 +54,13 @@ that is not a folder SHALL be a warning. It MUST NOT run any of these binaries.
 - **THEN** `csb check` reports an error that lists the residents that note signals
 
 ### Requirement: Unknown variable in a harness argument list
-`csb check` SHALL report as an error a `{word}` of lower-case letters, digits and `_` in an argument
-list of the harness when the word is neither a variable of the argument lists, nor `skills_dir` or
-`memory_dir`, nor a key of `vars`. The message SHALL list the known variables.
+`csb check` SHALL report as an error a `{word}` of lower-case letters, digits and `_` in a list of
+`permissions` or in the `args` of a resident or of a role when csb
+does not replace this word there. The message SHALL list the known variables.
 
 #### Scenario: Typo in a variable
-- **WHEN** the `session` list of `local/harness.json` contains `{sesion_id}`
-- **THEN** `csb check` reports an error that cites `{sesion_id}` and lists `{session_id}` among the known variables
+- **WHEN** `permissions.default` of `local/harness.json` contains `Bash({bord} *)`
+- **THEN** `csb check` reports an error that cites `{bord}` and lists `{board}` among the known variables
 
 ### Requirement: Files of the private folder that nothing reads
 `csb check` SHALL report as a warning a file `local/prompts/<name>.md` without a template
@@ -156,16 +156,16 @@ list of positive integers, and a `wake_on` with an unknown event kind.
 ### Requirement: Pawn template and report argv checked
 `csb check` SHALL report as a warning a pawn template without `{branch_suffix}` (the watch cannot
 link the PRs of its pawns), a pawn template without the word `outcome:` (the report of its pawns
-has no outcome), and a `harness-cloud` entry without `report` (no report of a cloud pawn is read).
-It SHALL report as an error a `report` argument list without `{session}`.
+has no outcome), and an entry `cloud` without `report` (no report of a cloud pawn is read).
+It SHALL report as an error a `report` that is not an executable file.
 
 #### Scenario: Private pawn template without these words
 - **WHEN** `local/prompts/pawn.md` contains neither `{branch_suffix}` nor `outcome:`
 - **THEN** `csb check` reports two warnings that cite this file, and exits with code 0
 
 #### Scenario: Report argv without the session
-- **WHEN** `harness-cloud.report` is `["/opt/report.sh"]`
-- **THEN** `csb check` reports an error that cites `report` and `{session}`, and exits with code 2
+- **WHEN** `cloud.report` is `/opt/report.sh` and this file does not exist
+- **THEN** `csb check` reports an error that cites `cloud.report` and the path, and exits with code 2
 
 ### Requirement: Agent unit limits checked
 `csb check` SHALL report as an error an `agent_unit.memory_high` or `agent_unit.memory_max` that is
@@ -185,17 +185,17 @@ from 1% to 100%, or `infinity`). It SHALL report as an error a `memory_high` lar
 ### Requirement: Review settings checked
 `csb check` SHALL report as an error a `review.settle_min` outside 0 to 1440, a `review.max_running`
 outside 1 to 20, an unknown key under `review`, a review profile of a repo whose template file does
-not exist, and one whose `harness` name is not a list of `profiles`. It SHALL report as a warning
+not exist, and one while the role `review` names no permissions. It SHALL report as a warning
 a review template without the word `verdict:`, and a review profile when the tick timer is not
 enabled.
 
 #### Scenario: Template not found
-- **WHEN** the repo `main` carries `"review": { "template": "review-full", "harness": "review" }` and no `prompts/review-full.md` exists in the base or in `local/`
+- **WHEN** the repo `main` carries `"review": { "template": "review-full" }` and no `prompts/review-full.md` exists in the base or in `local/`
 - **THEN** `csb check` reports an error that cites the repo `main` and the file, and exits with code 2
 
 #### Scenario: List not declared
-- **WHEN** a repo names the list `light` and `local/harness.json` has no `profiles.light`
-- **THEN** `csb check` reports an error that cites `profiles.light`
+- **WHEN** a repo carries a review profile and the role `review` has no `permissions`
+- **THEN** `csb check` reports an error that cites `roles.review.permissions`
 
 #### Scenario: Private template without the verdict line
 - **WHEN** `local/prompts/review.md` does not contain `verdict:`
@@ -251,3 +251,16 @@ not executable, and a warning for an enabled schedule whose target no longer exi
 #### Scenario: Schedule of a removed source
 - **WHEN** an enabled schedule targets the collector `demo` and no source `demo` is declared
 - **THEN** `csb check` reports a warning for this schedule
+
+### Requirement: Names of models and permissions checked
+`csb check` SHALL report as an error a resident or a role that names a model or permissions absent
+from the harness file. It SHALL report as a warning a declared name, except `default`, that nothing
+uses.
+
+#### Scenario: Unknown model of a resident
+- **WHEN** `lookout` names the model `huge` and `models` has no `huge`
+- **THEN** `csb check` reports an error that cites the file, `lookout` and `huge`
+
+#### Scenario: Name that nothing uses
+- **WHEN** `models` holds `light`, and no resident, role or schedule names it
+- **THEN** `csb check` reports a warning and exits with code 0

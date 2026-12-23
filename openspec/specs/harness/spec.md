@@ -2,23 +2,25 @@
 
 ## Purpose
 
-Connect the engine to an agent harness through a declaration: the engine knows two entries, `harness`
-and `harness-cloud`, and carries neither the name nor the paths of a particular tool.
+Connect the engine to an agent harness through a declaration: the engine builds each command from the
+names of the options, the models and the permissions that the file gives, and carries neither the name
+nor the paths of a particular tool.
 
 ## Requirements
 
 ### Requirement: Declaration file
 csb SHALL read the declaration of the harness from `local/harness.json`, and nowhere else. The file
-SHALL carry a `harness` entry and MAY carry a `harness-cloud` entry. An unknown field or an invalid
-file SHALL make a launch command exit with code 2 and the path of the file. A missing file SHALL make
-a launch command exit with code 2 and name the folder `examples/harness/`.
+SHALL carry `bin`, `args` and `permissions`, and MAY carry `options`, `models`, `cloud`, `login`,
+`skills_dir`, `memory_dir` and `sessions_dir`. An unknown field or an invalid file SHALL make a launch
+command exit with code 2 and the path of the file. A missing file SHALL make a launch command exit
+with code 2 and name the folder `examples/harness/`.
 
 #### Scenario: No declaration
 - **WHEN** `local/harness.json` does not exist and the operator launches an agent from the page
 - **THEN** the launch is refused with code 2, and the message says to copy a file from `examples/harness/` to `local/harness.json`
 
 #### Scenario: Unknown field
-- **WHEN** the `harness` entry carries a field `model`
+- **WHEN** the file carries a field `model`
 - **THEN** launching an agent exits with code 2 and cites the file and the field
 
 ### Requirement: Shipped example
@@ -31,33 +33,31 @@ home folder and no tool of a third-party service. The checks of the project SHAL
 - **THEN** a manual launch of an agent starts without any other harness setting
 
 ### Requirement: Entry of the local harness
-The `harness` entry SHALL carry `bin` (a name in the `PATH` or a path, `~/` allowed) and the argument
-lists `pawn` and `session`. It MAY carry the list `skipper` and the folders `skills_dir`,
-`memory_dir` and `sessions_dir`. csb SHALL launch each list without a shell, with `{bin}` replaced by
-the path of the binary. A `bin` that is not found or an empty list SHALL refuse the launch with code
-2.
+`bin` SHALL be a name in the `PATH` or a path (`~/` allowed). `args` SHALL hold the arguments of every
+local launch, without the binary. csb SHALL launch without a shell. A `bin` that is not found SHALL
+refuse the launch with code 2.
 
 #### Scenario: Other harness
-- **WHEN** `bin` is `tests/fake-claude.sh` and `session` is `["{bin}", "-p", "--session-id", "{session_id}"]`
-- **THEN** a manual launch of an agent runs `tests/fake-claude.sh -p --session-id <id>`
+- **WHEN** `bin` is `tests/fake-claude.sh`, `args` is `["-p"]` and `options.session_id` is `--session-id`
+- **THEN** a manual launch of an agent runs `tests/fake-claude.sh -p --session-id <id>`, then its model and its permissions
 
 #### Scenario: Binary not found
 - **WHEN** `bin` is `missing` and no executable `missing` is in the `PATH`
 - **THEN** the launch exits with code 2 and cites the field `bin` of `local/harness.json`
 
 #### Scenario: Skipper not declared
-- **WHEN** the `harness` entry has no `skipper` list and the admiral wants to launch a skipper
-- **THEN** the launch exits with code 2 and cites the field `skipper`
+- **WHEN** the registry has no `roles.skipper` and the admiral launches a skipper
+- **THEN** the skipper runs with the model and the permissions `default`
 
 ### Requirement: Entry of the cloud harness
-The `harness-cloud` entry SHALL carry the argument list `pawn`. It MAY carry `bin` (default: the one
-of `harness`), `link_prefix`, `disabled_reason` and the argument list `report`, which reads the
-final answer of a cloud session with the variable `{session}`. Without this entry, or with a non-empty
-`disabled_reason`, the cloud mode SHALL be disabled: the page SHALL say so with the reason, and a
-cloud launch SHALL exit with code 2.
+The entry `cloud` SHALL carry `args`, and MAY carry `bin` (default: the one of the file),
+`link_prefix`, `disabled_reason` and `report`: a script that csb runs with the binary and the cloud
+session, and that prints the final answer. Without `cloud`, or with a non-empty `disabled_reason`,
+the cloud mode SHALL be disabled: the page SHALL say so with the reason, and a cloud launch SHALL exit
+with code 2.
 
 #### Scenario: Cloud not declared
-- **WHEN** the file has no `harness-cloud` entry
+- **WHEN** the file has no `cloud`
 - **THEN** `/api/board` announces that the cloud is disabled, and launching a cloud pawn exits with code 2
 
 #### Scenario: Cloud suspended
@@ -65,8 +65,8 @@ cloud launch SHALL exit with code 2.
 - **THEN** the page displays "quota reached" in place of the cloud button
 
 #### Scenario: Report argv
-- **WHEN** `harness-cloud` carries `"report": ["/opt/report.sh", "{session}"]` and the session of a launch is `session_X`
-- **THEN** the reading of this launch runs `/opt/report.sh` with the single argument `session_X`, without a shell
+- **WHEN** `cloud.report` is `/opt/report.sh` and the session of a launch is `session_X`
+- **THEN** the reading of this launch runs `/opt/report.sh <binary> session_X`, without a shell
 
 ### Requirement: Folders of the harness
 `skills_dir` SHALL be the folder where `csb skills sync` links the skills. `sessions_dir` SHALL be the
@@ -79,37 +79,18 @@ assembled skills and in the templates when the field exists.
 - **THEN** the assembled skill contains "Memory: `~/.agent/memory/unblocker.md`"
 
 #### Scenario: No sessions folder
-- **WHEN** the `harness` entry has no `sessions_dir`
+- **WHEN** the file has no `sessions_dir`
 - **THEN** `/api/board` lists each agent without a next pass or last pass, without an error
 
-### Requirement: Named argument lists
-The `harness` entry MAY carry `profiles`: an object whose keys are names (lower-case letters,
-digits and `-`) and whose values are argument lists of a local session without a worktree, with
-the variables of the list `session`. csb SHALL launch a named list without a shell, like `session`.
-An empty list, or a name that a review profile cites and `profiles` does not hold, SHALL refuse the
-launch with code 2 and cite the name.
-
-#### Scenario: List of a review profile
-- **WHEN** `profiles` is `{ "review": ["{bin}", "-p", "--session-id", "{session_id}"] }` and a repo names the list `review`
-- **THEN** a review pawn of this repo runs `<bin> -p --session-id <id>`
-
-#### Scenario: Name not declared
-- **WHEN** a repo names the list `light` and `profiles` has no `light`
-- **THEN** the launch of a review pawn exits with code 2 and cites `profiles.light` of `local/harness.json`
-
-#### Scenario: Shipped example
-- **WHEN** the operator copies `examples/harness/claude-code.json`
-- **THEN** it carries `profiles.review`, a list that names no model and allows no write tool
-
 ### Requirement: Login of the harness
-The `harness` entry MAY carry a `login` entry with two argument lists: `check`, which exits with
-code 0 when the harness is logged in, and `command`, which the operator runs to log in. Both lists
-SHALL accept `{bin}`. csb SHALL run `check` without a shell and with a timeout of 30 seconds, and
+The file MAY carry a `login` entry with two argument lists for `bin`: `check`, which exits with
+code 0 when the harness is logged in, and `command`, which the operator runs to log in. Neither
+list SHALL repeat the binary. csb SHALL run `check` without a shell and with a timeout of 30 seconds, and
 SHALL never run `command`. Without a `login` entry, csb SHALL run no check and open no login outage.
 
 #### Scenario: Example declares the login
 - **WHEN** the operator copies `examples/harness/claude-code.json` to `local/harness.json`
-- **THEN** `check` is `["{bin}", "auth", "status"]` and `command` is `["{bin}", "auth", "login"]`
+- **THEN** `check` is `["auth", "status"]` and `command` is `["auth", "login"]`
 
 #### Scenario: Check that hangs
 - **WHEN** the `check` list runs for more than 30 seconds
@@ -117,4 +98,61 @@ SHALL never run `command`. Without a `login` entry, csb SHALL run no check and o
 
 #### Scenario: Incomplete login entry
 - **WHEN** the `login` entry carries `check` and no `command`
-- **THEN** `csb check` reports an error on `harness.login.command`, and a launch exits with code 2 and cites the field
+- **THEN** `csb check` reports an error on `login.command`, and a launch exits with code 2 and cites the field
+
+### Requirement: Options of the engine
+`options` SHALL map a value of the engine to the option of the harness that receives it. The keys
+SHALL be `session_id`, `name` and `worktree`, all optional. csb SHALL add the option, then the value.
+A value without an option SHALL NOT be passed. The option `worktree` SHALL apply to a local pawn only.
+
+#### Scenario: Three options
+- **WHEN** `options` is `{ "session_id": "--session-id", "name": "--name", "worktree": "--worktree" }`
+- **THEN** a local pawn gets the three options, and a resident gets `--session-id <id> --name <name>`
+
+#### Scenario: Harness without a session id
+- **WHEN** `options` has no `session_id`
+- **THEN** the launch passes no session id, and the page shows no command to resume this session
+
+### Requirement: Order of the arguments
+csb SHALL build a local launch in this order: `bin`, `args`, the options, the model, the permissions,
+the `args` of the resident or of the role. It SHALL give the prompt on the standard input. It SHALL
+build a cloud launch in this order: the binary, the model, `cloud.args`, the prompt as the last argument.
+
+#### Scenario: Local launch
+- **WHEN** `captain` uses the model `["--model", "b"]`, the permissions `["--permission-mode", "auto"]` and the `args` `["--add-dir", "/data"]`
+- **THEN** csb runs `<bin> -p --session-id <id> --name <name> --model b --permission-mode auto --add-dir /data`, with the prompt on the standard input
+
+#### Scenario: Cloud launch
+- **WHEN** `cloud.args` is `["--cloud"]` and the role `pawn` uses the model `["--model", "b"]`
+- **THEN** csb runs `<bin> --model b --cloud <prompt>`, without a local permission or option
+
+### Requirement: Named models and permissions
+`models` and `permissions` SHALL be objects: a name (lower-case letters, digits and `-`) → an
+argument list. The engine SHALL read no meaning in these arguments. `permissions.default` SHALL be
+declared. Without `models.default`, an agent that names no model SHALL get no model argument. A name
+that is not declared SHALL refuse the launch with code 2 and list the declared names.
+
+#### Scenario: No model declared
+- **WHEN** the file has no `models` and no agent names one
+- **THEN** each launch uses the model that the harness chooses
+
+#### Scenario: Unknown name
+- **WHEN** the role `pawn` names the model `huge` and `models` has no `huge`
+- **THEN** the launch of a pawn exits with code 2, cites `roles.pawn.model` and `huge`, and lists the declared names
+
+### Requirement: Variables of the permissions
+A list of `permissions`, and the `args` of a resident or of a role, SHALL accept `{board}` (the
+command of the board), `{root}` and, for a skipper, `{epic_dir}` and `{default_repo_dir}`. No other
+list of the file SHALL accept a variable.
+
+#### Scenario: Command of the board
+- **WHEN** `permissions.default` holds `Bash({board} *)`
+- **THEN** the session gets `Bash(<path of csb> *)`
+
+### Requirement: Former format refused
+A file with the former key `harness` or `harness-cloud` SHALL be refused with code 2. The message SHALL
+give the new place of each former key that the file carries. csb MUST NOT rewrite the file.
+
+#### Scenario: Former file
+- **WHEN** the file carries `harness.session` and `harness.profiles.review`
+- **THEN** the message names `models`, `permissions` and `roles.review`, and the file does not change

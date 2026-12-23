@@ -54,7 +54,7 @@
   skipper nor its pawns, the operator asks each launch; an automatic epic (mode `auto`, the
   default) is driven by the engine. The column and the JSON key are `skipper_mode`. A review pawn is a session
   that the engine launches on one PR and one head sha; a verdict is `ok` or `gaps`; a review
-  profile is the template and the named argument list that a repo gives to its review pawns. The
+  profile is the template that a repo gives to its review pawns. The
   docs and the page do not say "health score" for a review. The text that the program shows, and the docs, are in English: `tests/language.rs`
   fails on a French accented letter.
 

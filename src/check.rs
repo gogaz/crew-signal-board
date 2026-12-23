@@ -129,6 +129,9 @@ pub fn run(paths: &Paths) -> Report {
     repos_unit(paths, &mut r);
     let registry = residents_unit(paths, cfg.as_ref(), &mut r);
     let decl = harness_unit(paths, &mut r);
+    if let (Some(h), Some(reg)) = (&decl, &registry) {
+        settings_unit(paths, h, reg, &mut r);
+    }
     match &registry {
         Some(_) => collectors_unit(paths, &mut r),
         None => r.warning(
@@ -148,7 +151,7 @@ pub fn run(paths: &Paths) -> Report {
     private_unit(paths, &mut r);
     pawn_template_unit(paths, &mut r);
     wake_template_unit(paths, &mut r);
-    review_unit(paths, decl.as_ref(), &mut r);
+    review_unit(paths, registry.as_ref(), &mut r);
     if let (Some(_), Some(c)) = (&registry, &cfg) {
         schedules_unit(paths, c, &mut r);
     }
@@ -305,20 +308,7 @@ fn residents_unit(paths: &Paths, cfg: Option<&Config>, r: &mut Report) -> Option
     }
 }
 
-/// `{word}` of lower-case letters, digits and `_` in an argument.
-fn words(arg: &str) -> Vec<&str> {
-    arg.split('{')
-        .skip(1)
-        .filter_map(|part| part.split_once('}').map(|(w, _)| w))
-        .filter(|w| {
-            !w.is_empty()
-                && w.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-        })
-        .collect()
-}
-
-/// Unit 4: the harness declaration, its binaries, its argument lists and its folders.
+/// Unit 4: the harness declaration, its binaries, its report script and its folders.
 fn harness_unit(paths: &Paths, r: &mut Report) -> Option<Harness> {
     let file = harness::FILE;
     let h = match harness::load_optional(paths) {
@@ -341,85 +331,31 @@ fn harness_unit(paths: &Paths, r: &mut Report) -> Option<Harness> {
     };
     let path_var = || std::env::var_os("PATH");
     let advice = "write a full path: the systemd units have their own PATH (docs/CONFIGURATION.md, systemd units)";
-    if let Err(e) = harness::find_bin(&h.harness.bin, "bin", &paths.root, path_var()) {
+    if let Err(e) = harness::find_bin(&h.bin, "bin", &paths.root, path_var()) {
         r.error(file, "bin", format!("{}; {advice}", e.message));
     }
     if let Some(bin) = h.cloud.as_ref().and_then(|c| c.bin.as_ref()) {
-        if let Err(e) = harness::find_bin(bin, "harness-cloud.bin", &paths.root, path_var()) {
-            r.error(
-                file,
-                "harness-cloud.bin",
-                format!("{}; {advice}", e.message),
-            );
+        if let Err(e) = harness::find_bin(bin, "cloud.bin", &paths.root, path_var()) {
+            r.error(file, "cloud.bin", format!("{}; {advice}", e.message));
         }
     }
-    let listed = |known: &[&str]| {
-        known
-            .iter()
-            .map(|v| format!("{{{v}}}"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let unknown = |field: &str, list: &[String], skipper: bool, r: &mut Report| {
-        let known: Vec<&str> = harness::ARGV_VARS
-            .into_iter()
-            .filter(|v| skipper || !harness::SKIPPER_ARGV_VARS.contains(v))
-            .collect();
-        for w in list.iter().flat_map(|a| words(a)) {
-            if !known.contains(&w) {
-                r.error(
-                    file,
-                    field,
-                    format!(
-                        "unknown variable {{{w}}} in field {field}; known: {}",
-                        listed(&known)
-                    ),
-                );
-            }
-        }
-    };
-    let lists = [
-        ("pawn", Some(&h.harness.pawn)),
-        ("session", Some(&h.harness.session)),
-        ("skipper", h.harness.skipper.as_ref()),
-        ("harness-cloud.pawn", h.cloud.as_ref().map(|c| &c.pawn)),
-    ];
-    for (field, list) in lists {
-        let Some(list) = list else { continue };
-        if list.is_empty() {
-            r.error(
-                file,
-                field,
-                format!("empty argument list: field {field} of {file}"),
-            );
-        }
-        unknown(field, list, field == "skipper", r);
-    }
-    for (name, list) in &h.harness.profiles {
-        unknown(&format!("profiles.{name}"), list, false, r);
-    }
-    if let Some(c) = &h.cloud {
-        report_argv(c.report.as_deref(), r);
-    }
-    if let Some(login) = &h.harness.login {
-        for (field, list) in [
-            ("login.check", &login.check),
-            ("login.command", &login.command),
-        ] {
-            for w in list.iter().flat_map(|a| words(a)) {
-                if w != "bin" {
-                    r.error(
-                        file,
-                        field,
-                        format!("unknown variable {{{w}}} in field {field}; known: {{bin}}"),
-                    );
-                }
-            }
-        }
+    match h.cloud.as_ref().map(|c| &c.report) {
+        Some(None) => r.warning(
+            file,
+            "cloud.report",
+            "missing: the tick reads no report of a cloud pawn; a pawn that ends without a PR \
+             leaves no reason (examples/harness/claude-code.json has one)",
+        ),
+        Some(Some(script)) if !found(paths, script) => r.error(
+            file,
+            "cloud.report",
+            format!("cloud.report: not an executable file: '{script}'"),
+        ),
+        _ => {}
     }
     for (field, dir) in [
-        ("skills_dir", &h.harness.skills_dir),
-        ("sessions_dir", &h.harness.sessions_dir),
+        ("skills_dir", &h.skills_dir),
+        ("sessions_dir", &h.sessions_dir),
     ] {
         if let Some(d) = dir {
             if !expand_home(d).is_dir() {
@@ -434,40 +370,73 @@ fn harness_unit(paths: &Paths, r: &mut Report) -> Option<Harness> {
     Some(h)
 }
 
-/// The `report` argument list of `harness-cloud`: absent, a warning (no report of a cloud pawn is
-/// read); without `{session}` or with an unknown variable, an error.
-fn report_argv(report: Option<&[String]>, r: &mut Report) {
-    let file = harness::FILE;
-    let field = "harness-cloud.report";
-    let Some(list) = report else {
-        return r.warning(
-            file,
-            field,
-            "missing: the tick reads no report of a cloud pawn; a pawn that ends without a PR \
-             leaves no reason (examples/harness/claude-code.json has one)",
-        );
-    };
-    if !list.iter().any(|a| words(a).contains(&"session")) {
-        r.error(
-            file,
-            field,
-            "the report argument list needs {session}: the id of the cloud session to read",
+/// The settings of the agents that csb launches: each name exists in the harness file, each name
+/// of the file is used, and each `{word}` is a variable that the launch replaces.
+fn settings_unit(paths: &Paths, h: &Harness, reg: &Residents, r: &mut Report) {
+    let agents = reg.launched();
+    for (who, s) in &agents {
+        let file = shown(paths, &residents::file_of(paths, who));
+        if let Err(e) = h.model_of(who, s) {
+            r.error(&file, &format!("{who}.model"), e.message);
+        }
+        if s.permissions.is_some() {
+            if let Err(e) = h.permissions_of(who, s) {
+                r.error(&file, &format!("{who}.permissions"), e.message);
+            }
+        }
+        let skipper = *who == residents::role_key(residents::SKIPPER_ROLE);
+        unknown_variables(&file, &format!("{who}.args"), &s.args, skipper, r);
+    }
+    let pawn = reg.role_settings(residents::PAWN_ROLE).permissions;
+    for (name, list) in &h.permissions {
+        // The variables of a skipper work in a list that no other agent takes.
+        let skipper = pawn.as_deref().unwrap_or(harness::DEFAULT) != name
+            && !agents.iter().any(|(who, s)| {
+                *who != residents::role_key(residents::SKIPPER_ROLE)
+                    && s.permissions.as_deref().unwrap_or(harness::DEFAULT) == name
+            });
+        unknown_variables(
+            harness::FILE,
+            &format!("permissions.{name}"),
+            list,
+            skipper,
+            r,
         );
     }
-    let known = harness::REPORT_VARS;
-    for arg in list {
-        for w in words(arg) {
-            if !known.contains(&w) {
-                let listed: Vec<String> = known.iter().map(|k| format!("{{{k}}}")).collect();
-                r.error(
-                    file,
-                    field,
-                    format!(
-                        "unknown variable {{{w}}} in field report; known: {}",
-                        listed.join(", ")
-                    ),
+    let unused = |field: &str, lists: &harness::Lists, used: Vec<&str>, r: &mut Report| {
+        for name in lists.keys() {
+            if name != harness::DEFAULT && !used.contains(&name.as_str()) {
+                r.warning(
+                    harness::FILE,
+                    &format!("{field}.{name}"),
+                    format!("{field}.{name}: no resident and no role of residents.json names it"),
                 );
             }
+        }
+    };
+    let models = agents.iter().filter_map(|(_, s)| s.model.as_deref());
+    unused("models", &h.models, models.collect(), r);
+    let permissions = agents.iter().filter_map(|(_, s)| s.permissions.as_deref());
+    unused("permissions", &h.permissions, permissions.collect(), r);
+}
+
+/// Each `{word}` of `list` that the launch does not replace, with the known variables.
+fn unknown_variables(file: &str, field: &str, list: &[String], skipper: bool, r: &mut Report) {
+    let known: Vec<&str> = harness::ARGV_VARS
+        .into_iter()
+        .filter(|v| skipper || !harness::SKIPPER_ARGV_VARS.contains(v))
+        .collect();
+    let listed: Vec<String> = known.iter().map(|v| format!("{{{v}}}")).collect();
+    for w in list.iter().flat_map(|a| harness::words(a)) {
+        if !known.contains(&w) {
+            r.error(
+                file,
+                field,
+                format!(
+                    "unknown variable {{{w}}} in field {field}; known: {}",
+                    listed.join(", ")
+                ),
+            );
         }
     }
 }
@@ -539,8 +508,8 @@ fn wake_template_unit(paths: &Paths, r: &mut Report) {
 const TICK_TIMER_LINK: &str = "~/.config/systemd/user/timers.target.wants/csb-tick.timer";
 
 /// The review profile of each repo: its template exists (base or `local/prompts/`) and holds
-/// `verdict:`, its named list exists in `profiles` of the harness, and the tick timer runs.
-fn review_unit(paths: &Paths, decl: Option<&Harness>, r: &mut Report) {
+/// `verdict:`, the role `review` names its permissions, and the tick timer runs.
+fn review_unit(paths: &Paths, residents: Option<&Residents>, r: &mut Report) {
     let Ok(registry) = repos::Registry::load(paths) else {
         return;
     };
@@ -574,15 +543,14 @@ fn review_unit(paths: &Paths, decl: Option<&Harness>, r: &mut Report) {
             }
             Ok(_) => {}
         }
-        if let Some(h) = decl {
-            if let Err(e) = h.harness.profile(&p.harness) {
-                r.error(
-                    harness::FILE,
-                    &format!("profiles.{}", p.harness),
-                    format!("repo {key}, review.harness: {}", e.message),
-                );
-            }
-        }
+    }
+    let role = residents.map(|reg| reg.role_settings(residents::REVIEW_ROLE));
+    if any && role.is_some_and(|s| s.permissions.is_none()) {
+        let key = format!(
+            "{}.permissions",
+            residents::role_key(residents::REVIEW_ROLE)
+        );
+        r.error(residents::FILE, &key, harness::NO_REVIEW_PERMISSIONS);
     }
     if any && !expand_home(TICK_TIMER_LINK).exists() {
         r.warning(
@@ -733,7 +701,7 @@ fn schedules_unit(paths: &Paths, cfg: &Config, r: &mut Report) {
 /// events (`wake_on`). Read when the harness declares `sessions_dir`. A resident with both an
 /// enabled schedule of the board and an enabled scheduled task would run twice.
 fn routines_unit(paths: &Paths, decl: Option<&Harness>, registry: &Residents, r: &mut Report) {
-    let Some(dir) = decl.and_then(|h| h.harness.sessions_dir.as_deref()) else {
+    let Some(dir) = decl.and_then(|h| h.sessions_dir.as_deref()) else {
         return;
     };
     if !expand_home(dir).is_dir() {
@@ -822,70 +790,61 @@ mod tests {
         assert!(r.has_errors());
     }
 
-    #[test]
-    fn words_of_an_argument() {
-        assert_eq!(
-            words("Bash({board} *) {sesion_id} {a-b} {} {X}"),
-            ["board", "sesion_id"]
-        );
-        assert!(words("Edit(/{epic_dir}/**)") == ["epic_dir"]);
+    /// The problems of `settings_unit` for a registry and a harness, on a root without files.
+    fn settings_problems(registry: serde_json::Value, harness: serde_json::Value) -> Report {
+        let reg: Residents = serde_json::from_value(registry).unwrap();
+        let h = harness::parse(&harness.to_string(), Path::new("h.json")).unwrap();
+        let mut r = Report::default();
+        let paths = Paths::new(Some("/nonexistent/csb-check".into()));
+        settings_unit(&paths, &h, &reg, &mut r);
+        r
     }
 
-    /// An argument list takes only the variables that its launch replaces.
+    /// Specs `harness` "Variables of the permissions" and `config-check` "Unknown variable in a
+    /// harness argument list": a list takes only the variables that its launches replace.
     #[test]
     fn argument_lists_take_the_variables_of_their_launch_only() {
-        let root = std::env::temp_dir().join(format!("csb-argv-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let paths = Paths::new(Some(root.clone()));
-        std::fs::create_dir_all(paths.local_dir()).unwrap();
-        let file = paths.local_dir().join("harness.json");
-        let lists = serde_json::json!({
-            "harness": {
-                "bin": "sh",
-                "pawn": ["{bin}", "{skills_dir}"],
-                "session": ["{bin}", "{epic_dir}"],
-                "skipper": ["{bin}", "{epic_dir}", "{default_repo_dir}", "{memory_dir}"],
-                "profiles": {"review": ["{bin}", "{team}"]}
-            },
-            "harness-cloud": {"pawn": ["{bin}", "{prompt}"], "report": ["x", "{session}", "{team}"]}
-        });
-        std::fs::write(&file, lists.to_string()).unwrap();
-        let mut r = Report::default();
-        harness_unit(&paths, &mut r);
-        let mut got: Vec<(&str, &str)> = r
+        let r = settings_problems(
+            serde_json::json!({
+                "residents": [{"id": "captain", "icon": "x", "args": ["{epic_dir}", "{root}"]}],
+                "roles": {"skipper": {"permissions": "skipper",
+                                      "args": ["{epic_dir}", "{default_repo_dir}", "{memory_dir}"]},
+                          "review": {"permissions": "read"}}
+            }),
+            serde_json::json!({
+                "bin": "sh", "args": ["-p"],
+                "permissions": {"default": ["Bash({bord} *)", "{skills_dir}"],
+                                "read": ["{epic_dir}", "{board}"],
+                                "skipper": ["{epic_dir}", "{board}"]}
+            }),
+        );
+        let got: Vec<(&str, &str)> = r
             .problems
             .iter()
-            .filter_map(|p| Some((p.key.as_str(), words(&p.message).first().copied()?)))
+            .map(|p| (p.key.as_str(), harness::words(&p.message)[0]))
             .collect();
-        got.sort();
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(
             got,
             [
-                ("harness-cloud.report", "team"),
-                ("pawn", "skills_dir"),
-                ("profiles.review", "team"),
-                ("session", "epic_dir"),
-                ("skipper", "memory_dir"),
+                ("captain.args", "epic_dir"),
+                ("roles.skipper.args", "memory_dir"),
+                ("permissions.default", "bord"),
+                ("permissions.default", "skills_dir"),
+                ("permissions.read", "epic_dir"),
             ]
         );
+        assert!(r.problems[2].message.contains("known: {board}, {root}"));
     }
 
+    /// The shipped harness and the base registry go together: each name exists, is used, and no
+    /// variable is unknown.
     #[test]
-    fn the_shipped_declarations_use_known_variables() {
-        for raw in [
-            include_str!("../examples/harness/claude-code.json"),
-            include_str!("../examples/starter/harness.json"),
-        ] {
-            let root = std::env::temp_dir().join(format!("csb-shipped-{}", std::process::id()));
-            let paths = Paths::new(Some(root.clone()));
-            std::fs::create_dir_all(paths.local_dir()).unwrap();
-            std::fs::write(paths.local_dir().join("harness.json"), raw).unwrap();
-            let mut r = Report::default();
-            harness_unit(&paths, &mut r);
-            let _ = std::fs::remove_dir_all(&root);
-            assert!(!r.text().contains("unknown variable"), "{}", r.text());
-        }
+    fn the_shipped_harness_fits_the_base_registry() {
+        let r = settings_problems(
+            serde_json::from_str(include_str!("../residents.json")).unwrap(),
+            serde_json::from_str(include_str!("../examples/harness/claude-code.json")).unwrap(),
+        );
+        assert_eq!(r.text(), "check: ok\n");
     }
 
     #[test]
@@ -901,7 +860,7 @@ mod tests {
             "default_repo_dir": root.display().to_string(),
             "repos": {"app": {"path": root.display().to_string(), "status": "home",
                 "github": "acme/app", "base": "main",
-                "review": {"template": "my-review", "harness": "review"}}}
+                "review": {"template": "my-review"}}}
         });
         std::fs::write(paths.local_dir().join("config.json"), config.to_string()).unwrap();
         let mut r = Report::default();

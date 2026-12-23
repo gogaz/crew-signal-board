@@ -262,7 +262,7 @@ mod tests {
         let mut app = serde_json::json!({ "path": "/m", "github": "acme/app", "status": "home",
                                           "base": "main" });
         if review {
-            app["review"] = serde_json::json!({ "template": "review", "harness": "review" });
+            app["review"] = serde_json::json!({ "template": "review" });
         }
         let repos = serde_json::from_value(serde_json::json!({ "app": app })).unwrap();
         Registry::build("/m", Some(repos)).unwrap()

@@ -183,11 +183,11 @@ An agent of the board is a program that acts for you, on text that other people 
 
 - **Your accounts and your settings.** Each agent runs as your user, with your environment, your
   `gh` and agent logins, and your Claude settings (permission mode, allow rules, MCP servers,
-  hooks). In the example, only the review profile sets `--permission-mode`. A permissive default
+  hooks). In the example, only the permissions of the reviews set `--permission-mode`. A permissive default
   mode of yours therefore applies to the pawns, the passes and the skipper.
 - **The example allowlist is not a sandbox.** `Bash({board} *)` allows every `csb` command,
   including the internal commands `agent-run` and `schedule-exec`, which run any program described
-  in a file. Text options of `csb` also read a file with `@<path>`. The review profile allows `git`
+  in a file. Text options of `csb` also read a file with `@<path>`. The permissions of the reviews allow `git`
   commands whose options can run a program or write a file (for example `git grep -O`,
   `git fetch --upload-pack`, `git diff --output`): it is not strictly read-only.
 - **Agents read text from others.** A PR, an issue, a CI workflow name, a TODO comment or a signal
@@ -204,7 +204,7 @@ An agent of the board is a program that acts for you, on text that other people 
   follow your umask.
 
 **Keep the agents off**: without `local/harness.json`, each launch of an agent fails. Cloud pawns
-only: set `disabled_reason` in the `harness-cloud` entry. After an install, the timers of the tick,
+only: set `disabled_reason` in the `cloud` entry. After an install, the timers of the tick,
 of the admiral and of the collect stay disabled until you enable them. A schedule of the board
 fires from the tick, or when you run it by hand. A `jobs` or `backup.command` of your config is your own program: it does not
 depend on the harness.

@@ -49,7 +49,7 @@ fn write_local_config(r: &Root, edit: impl FnOnce(&mut Value)) {
 /// The test harness without `sessions_dir`: no routine warning.
 fn harness_without_sessions(r: &Root) -> Value {
     let mut h = r.test_harness();
-    h["harness"].as_object_mut().unwrap().remove("sessions_dir");
+    h.as_object_mut().unwrap().remove("sessions_dir");
     h
 }
 
@@ -101,7 +101,7 @@ fn broken_registry_does_not_stop_the_check() {
     let r = Root::new("check-registry");
     std::fs::write(r.dir.join("local/residents.json"), "{ not json").unwrap();
     let mut h = r.test_harness();
-    h["harness"]["model"] = "m".into();
+    h["model"] = "m".into();
     r.set_harness(h);
     write_local_config(&r, |c| c["default_repo"] = "x".into());
     let (code, v, _) = check(&r, None);
@@ -226,8 +226,8 @@ fn open_family_without_an_owner_is_reported() {
 fn harness_binary_and_variables() {
     let r = Root::new("check-harness");
     let mut h = harness_without_sessions(&r);
-    h["harness"]["bin"] = "claud".into();
-    h["harness"]["session"] = json!(["{bin}", "-p", "--session-id", "{sesion_id}"]);
+    h["bin"] = "claud".into();
+    h["permissions"]["default"] = json!(["Bash({bord} *)"]);
     r.set_harness(h);
     let empty = r.dir.join("empty-path");
     std::fs::create_dir_all(&empty).unwrap();
@@ -241,11 +241,64 @@ fn harness_binary_and_variables() {
         "{errors:?}"
     );
     assert!(
-        errors[1].contains("\"session\"")
-            && errors[1].contains("{sesion_id}")
-            && errors[1].contains("{session_id}"),
+        errors[1].contains("\"permissions.default\"")
+            && errors[1].contains("{bord}")
+            && errors[1].contains("{board}"),
         "{errors:?}"
     );
+}
+
+/// Spec `config-check`, "Unknown model", "Unused permissions", "Former harness file" and the merged
+/// roles: each name of an agent exists in the harness, each name of the harness is used.
+#[test]
+fn names_of_models_and_permissions_are_checked() {
+    let r = Root::new("check-names");
+    let mut h = harness_without_sessions(&r);
+    h["models"] = json!({ "default": ["-m", "a"], "strong": ["-m", "b"], "light": ["-m", "c"] });
+    h["permissions"]["old"] = json!(["-x"]);
+    r.set_harness(h);
+    let private = |v: Value| {
+        std::fs::write(r.dir.join("local/residents.json"), v.to_string()).unwrap();
+    };
+    let roles = |pawn: Value| {
+        json!({ "residents": [{ "id": "lookout", "icon": "x", "routine": "lookout-watch",
+                                "notes_signals": true, "model": "strong" }],
+                "roles": { "pawn": pawn } })
+    };
+    private(roles(json!({ "model": "light" })));
+    let (code, v, _) = check(&r, None);
+    assert_eq!(code, Some(0), "{v}");
+    let warnings = messages(&v, "warnings");
+    let unused: Vec<&String> = warnings.iter().filter(|w| w.contains("names it")).collect();
+    assert_eq!(unused.len(), 1, "{warnings:?}");
+    assert!(unused[0].contains("local/harness.json") && unused[0].contains("permissions.old"));
+
+    private(roles(json!({ "model": "huge", "permissions": "open" })));
+    let (code, v, _) = check(&r, None);
+    assert_eq!(code, Some(2), "{v}");
+    let errors = messages(&v, "errors");
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    for (error, words) in errors.iter().zip([
+        ["roles.pawn.model", "'huge'", "default, light, strong"],
+        [
+            "roles.pawn.permissions",
+            "'open'",
+            "default, old, read-only, skipper",
+        ],
+    ]) {
+        assert!(error.contains("local/residents.json"), "{error}");
+        for word in words {
+            assert!(error.contains(word), "{word}: {error}");
+        }
+    }
+
+    r.set_harness(json!({ "harness": { "bin": "x", "profiles": { "review": ["{bin}"] } } }));
+    let (code, v, _) = check(&r, None);
+    assert_eq!(code, Some(2), "{v}");
+    let errors = messages(&v, "errors").join("\n");
+    for word in ["models", "permissions", "roles.review"] {
+        assert!(errors.contains(word), "{word}: {errors}");
+    }
 }
 
 #[test]
@@ -505,22 +558,22 @@ fn pawn_template_and_report_argv_are_checked() {
     assert!(warnings.iter().any(|w| w.contains("outcome:")));
     std::fs::remove_file(r.dir.join("local/prompts/pawn.md")).unwrap();
     let mut h = harness_without_sessions(&r);
-    h["harness-cloud"]["report"] = json!(["/opt/report.sh"]);
+    h["cloud"]["report"] = json!("/opt/absent/report.sh");
     r.set_harness(h.clone());
     let (code, v, _) = check(&r, None);
     assert_eq!(code, Some(2), "{v}");
     let errors = messages(&v, "errors").join("\n");
     assert!(
-        errors.contains("report") && errors.contains("{session}"),
+        errors.contains("cloud.report") && errors.contains("/opt/absent/report.sh"),
         "{errors}"
     );
-    h["harness-cloud"].as_object_mut().unwrap().remove("report");
+    h["cloud"].as_object_mut().unwrap().remove("report");
     r.set_harness(h);
     let (code, v, _) = check(&r, None);
     assert_eq!(code, Some(0), "{v}");
     assert!(messages(&v, "warnings")
         .iter()
-        .any(|w| w.contains("harness-cloud.report") && w.contains("missing")));
+        .any(|w| w.contains("cloud.report") && w.contains("missing")));
 }
 
 /// Change `queued-wakes-tab`, "Private template without the sentence": a private wake template
@@ -567,23 +620,21 @@ fn check_home(r: &Root, home: &Path) -> (Option<i32>, Value) {
     (out.status.code(), v)
 }
 
-/// Spec `config-check`, "Review settings checked": "Template not found", "List not declared",
+/// Spec `config-check`, "Review settings checked": "Template not found", "Review without permissions",
 /// "Private template without the verdict line", the values of `review` and the tick timer.
 #[test]
 fn review_settings_are_checked() {
     let r = Root::new("check-review");
     let home = r.dir.join("home");
     std::fs::create_dir_all(home.join(".config/systemd/user/timers.target.wants")).unwrap();
-    let mut h = harness_without_sessions(&r);
-    h["harness"]["profiles"] = json!({ "review": ["{bin}", "-p"] });
-    r.set_harness(h);
+    r.set_harness(harness_without_sessions(&r));
     let set_review = |review: Value| {
         let mut repos = json!({ "app": { "path": r.dir, "github": "acme/app", "status": "home",
                                          "base": "main" } });
         repos["app"]["review"] = review;
         r.set_config("repos", repos);
     };
-    set_review(json!({ "template": "review", "harness": "review" }));
+    set_review(json!({ "template": "review" }));
     let (code, v) = check_home(&r, &home);
     assert_eq!(code, Some(0), "{v}");
     let warnings = messages(&v, "warnings");
@@ -598,7 +649,7 @@ fn review_settings_are_checked() {
     .unwrap();
     let (code, v) = check_home(&r, &home);
     assert_eq!((code, messages(&v, "warnings").len()), (Some(0), 0), "{v}");
-    set_review(json!({ "template": "review-full", "harness": "light" }));
+    set_review(json!({ "template": "review-full" }));
     let (code, v) = check_home(&r, &home);
     assert_eq!(code, Some(2), "{v}");
     let errors = messages(&v, "errors").join("\n");
@@ -606,8 +657,15 @@ fn review_settings_are_checked() {
         errors.contains("repo app") && errors.contains("prompts/review-full.md"),
         "{errors}"
     );
-    assert!(errors.contains("profiles.light"), "{errors}");
-    set_review(json!({ "template": "review", "harness": "review" }));
+    // A review never takes the default permissions in place of missing ones.
+    let private = r.dir.join("local/residents.json");
+    std::fs::write(&private, r#"{"residents": [], "roles": {"review": {}}}"#).unwrap();
+    let (code, v) = check_home(&r, &home);
+    assert_eq!(code, Some(2), "{v}");
+    let errors = messages(&v, "errors").join("\n");
+    assert!(errors.contains("roles.review.permissions"), "{errors}");
+    std::fs::remove_file(&private).unwrap();
+    set_review(json!({ "template": "review" }));
     std::fs::create_dir_all(r.dir.join("local/prompts")).unwrap();
     std::fs::write(r.dir.join("local/prompts/review.md"), "Review {pr}.\n").unwrap();
     let (code, v) = check_home(&r, &home);
@@ -649,6 +707,10 @@ fn starter_crew_passes_the_check() {
     let fresh = r.dir.join("fresh");
     copy_dir(&src.join("prompts"), &fresh.join("prompts"));
     copy_dir(&src.join("examples/starter"), &fresh.join("local"));
+    copy_dir(
+        &src.join("examples/harness"),
+        &fresh.join("examples/harness"),
+    );
     let clone = r.dir.join("clone");
     std::fs::create_dir_all(&clone).unwrap();
     git(&clone, &["init", "-q"]);
@@ -671,7 +733,7 @@ fn starter_crew_passes_the_check() {
     .unwrap();
     let path = fresh.join("local/harness.json");
     let mut h: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    h["harness"]["bin"] = src
+    h["bin"] = src
         .join("tests/fake-claude.sh")
         .display()
         .to_string()

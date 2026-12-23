@@ -10,8 +10,8 @@ file at the root, which the CLI and the page read without recompiling.
 ### Requirement: Registry of residents
 csb SHALL read the list of residents from `residents.json` at the root, and from `local/residents.json`
 merged by `id`. Each resident SHALL carry `id` (also the displayed name) and `icon`, and optionally
-`routine`, `notes_signals`, `creates_tasks`, `arbiter`, `launchable`, `epics_need_operator` and
-`pr_pass` (`unblock` only). Neither of the two files, or an invalid file, SHALL exit with code 2
+`routine`, `notes_signals`, `creates_tasks`, `arbiter`, `launchable`, `epics_need_operator`,
+`pr_pass` (`unblock` only), `model`, `permissions` and `args`. Neither of the two files, or an invalid file, SHALL exit with code 2
 and its path. A duplicate id SHALL be refused.
 
 #### Scenario: Resident added without recompiling
@@ -52,7 +52,7 @@ of an epic. The requirement "Resident of the unblock route" gives the right `pr_
 `residents.json` SHALL accept `roles.collector` and `roles.auditor`, each `{ "icon" }`, non-empty.
 The id of a role SHALL be its displayed name. A missing role SHALL take its neutral icon (🤖, 🔎). The
 ids `pawn`, `skipper`, `admiral`, `collector`, `auditor`, `review`, `board`, `operator`, `cli` and `timer` SHALL be
-refused as a resident id. `/api/board` SHALL serve the two roles under `roles`.
+refused as a resident id. `/api/board` SHALL serve `collector` and `auditor` under `roles`.
 
 #### Scenario: Roles of the registry
 - **WHEN** `residents.json` gives the icon 🕵️ to the role `auditor`
@@ -143,3 +143,29 @@ read it: the plan of every epic is approved by the operator only.
 #### Scenario: Private registry with the old right
 - **WHEN** `local/residents.json` carries a resident with `"epics_need_operator": true`
 - **THEN** `csb list` succeeds, and the plan of an epic that this resident creates is approved as the plan of any other epic
+
+### Requirement: Settings of an agent
+A resident, `roles.pawn`, `roles.skipper` and `roles.review` MAY each carry `model` and `permissions` (names of
+the harness file, else `default`) and `args` (extra arguments, a list). Every session that csb
+launches for this agent SHALL use them. The role `pawn` SHALL serve the local and the cloud pawns; the
+cloud SHALL take its model only.
+
+#### Scenario: Resident with a model
+- **WHEN** `lookout` carries `"model": "strong"` and an event wakes it
+- **THEN** its session runs with the arguments of `strong` and the permissions `default`
+
+#### Scenario: Model of the pawns
+- **WHEN** `roles.pawn` carries `"model": "strong"`
+- **THEN** a local pawn and a cloud pawn both run with the arguments of `strong`
+
+#### Scenario: Skipper with its work folder
+- **WHEN** `roles.skipper` carries `"args": ["--add-dir", "{epic_dir}"]`
+- **THEN** a skipper gets `--add-dir <its work folder>`
+
+### Requirement: Permissions of the reviews
+The role `review` SHALL name its `permissions` when a repo carries a review profile. csb MUST NOT
+launch a review pawn with `default` in their place: the launch SHALL exit with code 2.
+
+#### Scenario: Permissions not chosen
+- **WHEN** a repo carries a review profile and `roles.review` has no `permissions`
+- **THEN** no review pawn starts, and the error cites `roles.review.permissions`

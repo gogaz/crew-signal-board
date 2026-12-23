@@ -663,16 +663,15 @@ fn launch(
         let reason = format!("events: {}", kinds.join(", "));
         return agents::launch_skipper(paths, cfg, conn, epic, &reason, author);
     }
-    let routine = residents::get()
+    let resident = residents::get()
         .resident(agent)
-        .map(|r| r.routine_name().to_string())
         .ok_or_else(|| AppError::not_found(format!("no resident: {agent}")))?;
     let lines: Vec<String> = wakes.iter().map(Wake::data_line).collect();
     agents::launch_events(
         paths,
         cfg,
         conn,
-        &routine,
+        resident,
         &lines.join("\n"),
         wakes.len(),
         author,

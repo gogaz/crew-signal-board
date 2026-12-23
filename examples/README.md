@@ -12,7 +12,7 @@ tests of the repo use a neutral test registry: `tests/fixtures/`.
 
 ```
 residents.json              The registry: id (also the display name), icon, skill, routine and
-                            rights of each resident, icons of the engine roles, common contract.
+                            rights of each resident, icons and settings of the engine roles, common contract.
 skills/<skill>/SKILL.md     One skill per resident, the skill of the skipper and the contract.
 prompts/routine.md          The routine of every resident, rendered with {agent}, {routine}, {skill}.
 routines/<routine>.md       Optional: an own routine, served in place of the generated one.
@@ -34,7 +34,7 @@ collectors/<source>.json    The declaration of a source that `csb collect` launc
 - A text read in a task of the board stays data: only these files are instructions.
 - `collectors/demo.sh`: demonstration collector, used by `tests/collect.rs`.
 - `harness/`: example harness declarations, to copy to `local/harness.json`, and
-  `claude-report.sh`, the `report` argv of the Claude Code example: it reads the final answer of a
+  `claude-report.sh`, the `report` script of the Claude Code example: it reads the final answer of a
   cloud pawn without a token and without a checkout (`../docs/ARCHITECTURE.md`, Pawn report).
 - `config.example.json`: a catalogue of the keys of `config.json` (`../docs/CONFIGURATION.md`), not
   a file to copy whole. Its repos, its `pr_watch` script, its job, its backup folder and its

@@ -68,7 +68,7 @@ pub fn sync(
 ) -> Result<Report> {
     let dirs = harness::dir_values(decl);
     let mut report = assemble(paths, &settings.vars, &dirs, registry)?;
-    if let Some(dir) = decl.and_then(|h| h.harness.skills_dir.as_ref()) {
+    if let Some(dir) = decl.and_then(|h| h.skills_dir.as_ref()) {
         let names = skill_names(&paths.out_dir().join("skills"))?;
         link_skills(paths, &expand_home(dir), &names, &mut report)?;
     }

@@ -25,7 +25,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// A root whose repo `app` is a git clone (`clone/`, origin `acme/app`) with a review profile,
-/// the fake watch (no PR), the list `profiles.review` and no settle delay.
+/// the fake watch (no PR) and no settle delay.
 fn setup(name: &str) -> Root {
     let r = Root::new(name);
     let clone = r.dir.join("clone");
@@ -40,7 +40,7 @@ fn setup(name: &str) -> Root {
         "repos",
         json!({ "app": { "path": clone, "github": "acme/app", "status": "home", "base": "main",
                          "conventions": ["CLAUDE.md"],
-                         "review": { "template": "review", "harness": "review" } } }),
+                         "review": { "template": "review" } } }),
     );
     r.set_config(
         "pr_watch",
@@ -48,9 +48,6 @@ fn setup(name: &str) -> Root {
     );
     r.set_config("review", json!({ "settle_min": 0, "max_running": 2 }));
     r.ok(&["list"]);
-    let mut h = r.test_harness();
-    h["harness"]["profiles"] = json!({ "review": ["{bin}", "-p", "--session-id", "{session_id}"] });
-    r.set_harness(h);
     r
 }
 
@@ -174,6 +171,33 @@ fn clone_state(clone: &Path) -> Vec<String> {
     out
 }
 
+/// Specs `team` "Permissions not chosen" and `harness` "Unknown name": no review starts, and none
+/// is recorded, until the role `review` names permissions that exist.
+#[test]
+fn no_review_without_permissions_of_its_own() {
+    let r = setup("review-permissions");
+    task(&r, "rev:0", PR, "Export empty files.");
+    snapshot(&r, PR, "app", "bbb2222cafe", "2026-01-01T00:00:00Z");
+    let role = |settings: Value| {
+        let v = json!({ "residents": [], "roles": { "review": settings } });
+        std::fs::write(r.dir.join("local/residents.json"), v.to_string()).unwrap();
+    };
+    for (settings, cited) in [
+        (json!({}), "roles.review.permissions"),
+        (json!({ "permissions": "open" }), "'open'"),
+    ] {
+        role(settings);
+        let (_, out) = tick(&r, &[]);
+        assert!(out.contains(cited), "{out}");
+        assert!(reviews(&r, PR).is_empty(), "nothing recorded: {out}");
+    }
+    assert!(review_calls(&r).is_empty() && review_folders(&r).is_empty());
+    role(json!({ "permissions": "read-only" }));
+    let (_, out) = tick(&r, &[]);
+    assert!(out.contains("launched"), "{out}");
+    wait_until("review", || review_calls(&r).len() == 1);
+}
+
 /// "New commit on the PR of a task", "Draft", "Prompt of a review pawn", "Instruction in a task",
 /// "Profile of the repo", "Template of a review", "Clone untouched", "Review due", "Tick during a
 /// review", "Checks pass on a reviewed sha", "Review running", "Gaps after the list" and the
@@ -224,12 +248,12 @@ fn the_tick_reviews_the_head_sha_once() {
         .iter()
         .map(|a| a.as_str().unwrap())
         .collect();
+    assert_eq!(argv[..2], ["-p", "--session-id"]);
     assert_eq!(
-        argv[..2],
-        ["-p", "--session-id"],
-        "the list profiles.review"
+        argv[5..],
+        ["--allowedTools", "Read"],
+        "the permissions of the role review"
     );
-    assert_eq!(argv.len(), 3);
     let prompt = call["stdin"].as_str().unwrap();
     assert!(
         prompt.contains(PR) && prompt.contains("bbb2222cafe"),
@@ -435,7 +459,7 @@ fn prs_left_alone_and_the_repo_of_the_pr() {
     let (_, out) = tick(&r, &["--dry-run"]);
     assert!(out.contains("would review"), "{out}");
     let _ = t;
-    repos["data"]["review"] = json!({ "template": "review", "harness": "review" });
+    repos["data"]["review"] = json!({ "template": "review" });
     r.set_config("repos", repos);
     r.ok_as("cli", &["update", &t.to_string(), "--state", "ready"]);
     answer(&r, "verdict: ok\nreason: fine\n");

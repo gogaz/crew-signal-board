@@ -976,9 +976,10 @@ in an `<events>` block of its prompt: kinds, dates, ids and URLs only; read each
 the first red job. A resident with `wake_after_checks` gets the events of a PR whose checks run
 together when they end (at most `wake.checks_wait_min` minutes later); `csb wakes` still lists
 them meanwhile, and the tick prints `<id>: keeps <n> event(s) for <PR URL>: checks running`.
-The binary and the argument lists come from `local/harness.json` (examples in
-`examples/harness/`). Without this file, a launch exits with code 2; `list`, `add` and the
-other commands work.
+The binary, the models and the permissions come from `local/harness.json` (examples in
+`examples/harness/`); a resident or a role of `residents.json` names those that it takes. Without
+this file, or with a name that it does not declare, a launch exits with code 2; `list`, `add` and
+the other commands work.
 
 ## Schedules
 

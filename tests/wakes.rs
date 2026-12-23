@@ -164,6 +164,27 @@ fn an_answer_records_a_wake_and_the_tick_launches_its_author() {
     assert!(wakes(&r).is_empty(), "delivered");
 }
 
+/// Spec `harness`, "Unknown name": the launch is refused before any trace, and the wake waits.
+#[test]
+fn an_unknown_model_keeps_the_wake_of_the_resident() {
+    let r = setup("wake-unknown-model");
+    let mut resident = captain(&["answer"]);
+    resident["model"] = json!("huge");
+    subscribe(&r, json!([resident]));
+    let t = ready_task(&r, "w:model", "proposed");
+    answered(&r, "captain", t);
+    let (_, out) = tick(&r, &[]);
+    assert!(
+        out.contains("captain.model") && out.contains("'huge'"),
+        "{out}"
+    );
+    assert!(r.fake_calls().is_empty() && locks(&r).is_empty(), "{out}");
+    assert_eq!(wake_rows(&r, "captain"), [("pending".to_string(), 0)]);
+    subscribe(&r, json!([captain(&["answer"])]));
+    let out = tick_ok(&r, &[]);
+    assert!(out.contains("woke captain ("), "{out}");
+}
+
 /// "Three events in one tick", "Two agents", "New proposal", "Captain proposes a task", "Resident
 /// of the private folder subscribes", "Events given as data".
 #[test]
@@ -843,7 +864,7 @@ fn clone_state(clone: &PathBuf) -> Vec<String> {
     out
 }
 
-/// "No PR after thirty minutes", "Tick stopped during a reading time", "Report argv", "Clone
+/// "No PR after thirty minutes", "Tick stopped during a reading time", "Report script", "Clone
 /// untouched", "Session that pushed a branch", "Pawn that waits for a background command".
 #[test]
 fn cloud_readings_at_their_times() {
@@ -859,8 +880,11 @@ fn cloud_readings_at_their_times() {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0][1..],
-        ["session_01FAKE".to_string()],
-        "one argument"
+        [
+            src().join("tests/fake-claude.sh").display().to_string(),
+            "session_01FAKE".to_string()
+        ],
+        "the cloud binary, then the session"
     );
     assert!(calls[0][0].contains("/runs/report-"), "{:?}", calls[0]);
     assert!(
@@ -1801,9 +1825,9 @@ fn a_comment_waits_for_the_tick_like_any_wake() {
 /// `auth status` from the file `logged-out`.
 fn with_login(r: &Root) {
     let mut h = r.test_harness();
-    h["harness"]["login"] = json!({
-        "check": ["{bin}", "auth", "status"],
-        "command": ["{bin}", "auth", "login"],
+    h["login"] = json!({
+        "check": ["auth", "status"],
+        "command": ["auth", "login"],
     });
     r.set_harness(h);
 }

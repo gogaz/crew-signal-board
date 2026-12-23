@@ -1,8 +1,8 @@
 //! Report of a pawn: its final answer, copied character for character into the history of its
 //! task, with the outcome that its last `outcome:` line gives. No model reads or rewrites it.
 //!
-//! A local pawn: `agent-run` reads its log at the end. A cloud pawn: the tick runs the `report`
-//! argv of `harness-cloud` at the reading times of `pawn_report.read_at_min`, in a throwaway git
+//! A local pawn: `agent-run` reads its log at the end. A cloud pawn: the tick runs the script
+//! `cloud.report` of the harness at the reading times of `pawn_report.read_at_min`, in a throwaway git
 //! folder under `runs/`, until an answer carries an outcome.
 
 use crate::collect::execute;
@@ -11,7 +11,6 @@ use crate::harness;
 use crate::{agents, db, repos, AppError, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
-use std::collections::HashMap;
 
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -27,7 +26,7 @@ pub const TEXT_MAX: usize = 4000;
 pub const REASON_MAX: usize = 2000;
 /// Readings of cloud reports per tick: a tick stays short.
 const READS_PER_TICK: usize = 2;
-/// Timeout of the `report` argv.
+/// Timeout of the `report` script.
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
 /// Tool of the outage of a failed reading.
 pub const OUTAGE: &str = "pawn-report";
@@ -281,11 +280,11 @@ enum Answer {
     Text(String),
 }
 
-/// Runs the `report` argv for a session, in a throwaway folder that is deleted afterwards.
+/// Runs the `report` script for a session, in a throwaway folder that is deleted afterwards.
 fn read_once(
     paths: &Paths,
-    argv: &[String],
-    values: &HashMap<&str, String>,
+    script: &str,
+    bin: &str,
     t: &db::Task,
     session: &str,
 ) -> std::result::Result<Answer, String> {
@@ -298,17 +297,17 @@ fn read_once(
     let sid8: String = clean[clean.len().saturating_sub(8)..].iter().collect();
     let dir = paths.runs().join(format!("report-{sid8}"));
     let result = agents::prepare_folder(&dir, &url, &objects).and_then(|()| {
-        let argv: Vec<String> = argv.iter().map(|a| agents::render(a, values)).collect();
-        let (program, args) = argv.split_first().ok_or("empty report argv")?;
         let program = harness::find_bin(
-            program,
-            "harness-cloud.report",
+            script,
+            "cloud.report",
             &paths.root,
             std::env::var_os("PATH"),
         )
         .map_err(|e| e.message)?;
         let mut cmd = Command::new(program);
-        cmd.args(args).current_dir(&dir).stdin(Stdio::null());
+        cmd.args([bin, session])
+            .current_dir(&dir)
+            .stdin(Stdio::null());
         let exec = execute(cmd, READ_TIMEOUT);
         if let Some(e) = exec.error {
             return Err(e);
@@ -317,7 +316,7 @@ fn read_once(
             let err = String::from_utf8_lossy(&exec.stderr);
             let last = err.lines().last().unwrap_or("").trim().to_string();
             return Err(format!(
-                "report argv exited with code {}: {last}",
+                "report script exited with code {}: {last}",
                 exec.code.map(|c| c.to_string()).unwrap_or_default()
             ));
         }
@@ -325,7 +324,7 @@ fn read_once(
             .trim_end_matches(['\n', '\r'])
             .to_string();
         if text.trim().is_empty() {
-            return Err("report argv printed nothing".into());
+            return Err("report script printed nothing".into());
         }
         Ok(if text.trim() == "running" {
             Answer::Running
@@ -350,7 +349,7 @@ fn count_reading(conn: &mut Connection, report: i64, now: DateTime<Utc>) -> Resu
 }
 
 /// Step 3 of the tick: reads the due reports of the cloud pawns, 2 at most. Without a `report`
-/// argv, reads nothing. A failed reading opens the outage `pawn-report` and does not count.
+/// script, reads nothing. A failed reading opens the outage `pawn-report` and does not count.
 pub fn read_due(
     paths: &Paths,
     cfg: &Config,
@@ -366,7 +365,7 @@ pub fn read_due(
     let Some(cloud) = h.cloud.as_ref() else {
         return Ok((lines, false));
     };
-    let Some(argv) = cloud.report.as_ref().filter(|a| !a.is_empty()) else {
+    let Some(script) = &cloud.report else {
         return Ok((lines, false));
     };
     let read_at = &cfg.pawn_report.read_at_min;
@@ -390,22 +389,10 @@ pub fn read_due(
         let Some(t) = db::get(conn, d.task)? else {
             continue;
         };
-        let bin = harness::find_bin(
-            cloud.bin_or(&h.harness),
-            "harness-cloud.bin",
-            &paths.root,
-            std::env::var_os("PATH"),
-        )
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| cloud.bin_or(&h.harness).to_string());
-        let values: HashMap<&str, String> = [
-            ("session", d.session.clone()),
-            ("bin", bin),
-            ("root", paths.root.display().to_string()),
-        ]
-        .into_iter()
-        .collect();
-        match read_once(paths, argv, &values, &t, &d.session) {
+        let (bin, field) = h.cloud_bin(cloud);
+        let bin = harness::find_bin(bin, field, &paths.root, std::env::var_os("PATH"))
+            .map_or_else(|_| bin.to_string(), |p| p.display().to_string());
+        match read_once(paths, script, &bin, &t, &d.session) {
             Err(e) => {
                 failed = true;
                 let problem = format!("Reading of the report of task {} failed: {e}", d.task);
@@ -413,7 +400,7 @@ pub fn read_due(
                     conn,
                     OUTAGE,
                     &problem,
-                    "Run the report argv of harness-cloud (local/harness.json) by hand on the \
+                    "Run the script cloud.report of local/harness.json by hand on the \
                      session, fix the harness, then mark the outage fixed.",
                     author,
                 )?;

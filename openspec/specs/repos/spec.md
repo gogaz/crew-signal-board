@@ -89,22 +89,25 @@ that needs the missing value SHALL exit with code 2 and ask for the key `repos`.
 
 ### Requirement: Review profile of a repo
 A repo of the registry MAY carry `review`: an object with `template` (the name of a file
-`prompts/<template>.md`, replaceable in `local/prompts/`) and `harness` (the name of a list of
-`profiles` in `local/harness.json`). Without `review`, the PRs of the repo get no review pawn. An
-unknown field, a missing field or an empty name SHALL be refused with code 2. The implicit repo
-`main` has no review profile.
+`prompts/<template>.md`, replaceable in `local/prompts/`). Without `review`, the PRs of the repo get
+no review pawn. An unknown field, a missing `template` or an empty name SHALL be refused with code 2.
+The implicit repo `main` has no review profile.
 
 #### Scenario: Two repos, two choices
-- **WHEN** the repo `main` carries `"review": { "template": "review", "harness": "review" }` and the repo `data` carries no `review`
+- **WHEN** the repo `main` carries `"review": { "template": "review" }` and the repo `data` carries no `review`
 - **THEN** the PRs of `main` with a task get a review pawn, and the PRs of `data` get none
 
 #### Scenario: Fuller template of a user
-- **WHEN** the repo `lib` carries `"review": { "template": "review-full", "harness": "review-deep" }` and `local/prompts/review-full.md` exists
-- **THEN** the review pawns of `lib` use this template and this list, without a change of csb
+- **WHEN** the repo `lib` carries `"review": { "template": "review-full" }` and `local/prompts/review-full.md` exists
+- **THEN** the review pawns of `lib` use this template, without a change of csb
 
 #### Scenario: Field missing
-- **WHEN** a repo carries `"review": { "template": "review" }`
-- **THEN** csb refuses the config with code 2 and cites `review.harness`
+- **WHEN** a repo carries `"review": {}`
+- **THEN** csb refuses the config with code 2 and cites `review.template`
+
+#### Scenario: Former field
+- **WHEN** a repo carries `"review": { "template": "review", "harness": "review" }`
+- **THEN** csb refuses the config with code 2 and says to remove `review.harness`
 
 ### Requirement: Review pawn in the repo of the PR
 A review pawn (👅, or launched by the tick) SHALL get `{github}`, `{base}` and `{conventions}` of
