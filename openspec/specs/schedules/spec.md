@@ -81,13 +81,22 @@ date is past. A schedule SHALL fire at most once per tick. A disabled schedule M
 - **THEN** the tick fires nothing for it
 
 ### Requirement: Missed runs
-When the tick did not run at the time of a cron schedule, the first tick after it SHALL fire the
-schedule once if its last matched minute is less than 60 minutes old. Otherwise it SHALL write the
-result `skipped` on the schedule and fire nothing. A one-shot schedule SHALL fire however late.
+When the tick did not run at the time of a schedule, the first tick after it SHALL fire the
+schedule once, however late and whatever the number of missed runs. csb MUST NOT drop a missed run
+of an enabled schedule. A minute before the start of the rule is not a missed run (see "Start of a
+rule").
 
 #### Scenario: Tick stopped for a weekend
-- **WHEN** the schedule 3 (`0 9-17/2 * * 1-5`) missed ten runs while the tick was stopped, and the tick starts again on Monday at 08:30
-- **THEN** the tick fires nothing for the schedule 3, and its last result is `skipped`
+- **WHEN** the schedule 3 (`0 9-17/2 * * 1-5`) of `resident captain` missed ten runs while the tick was stopped, and the tick starts again on Monday at 08:30
+- **THEN** the schedule 3 fires once, and its wake waits for the active hours
+
+#### Scenario: Next run while the wake waits
+- **WHEN** the wake of the late run of the schedule 3 still waits at 09:00, and the cron of the schedule 3 matches 09:00
+- **THEN** the last result of the schedule 3 is `kept`, and one pass of the captain starts, not two
+
+#### Scenario: Machine started late
+- **WHEN** the schedule 4 (`0 8 * * 1-5`) targets `collector patterns` and the first tick of the day runs at 09:58
+- **THEN** one collect of `patterns` starts at this tick
 
 #### Scenario: Short stop
 - **WHEN** the schedule 3 matched 09:00 and the tick runs again at 09:25
@@ -133,10 +142,10 @@ a new firing SHALL start nothing and write the result `kept`.
 - **THEN** no second process starts and the last result of the schedule 5 is `kept`
 
 ### Requirement: Result of a firing
-Each firing SHALL write on its schedule the date and one result among `fired`, `kept`, `failed`
-and `skipped`, with a short detail. A target that no longer exists SHALL give `failed` with the
+Each firing SHALL write on its schedule the date and one result among `fired`, `kept` and
+`failed`, with a short detail. A target that no longer exists SHALL give `failed` with the
 reason, and the schedule SHALL stay. The end of a collector or of a job SHALL write its exit code
-in the detail at the next tick.
+in the detail at the next tick. A result `skipped` written by a former version SHALL stay readable.
 
 #### Scenario: Job that fails
 - **WHEN** the job of the schedule 5 exits with code 1
@@ -145,6 +154,10 @@ in the detail at the next tick.
 #### Scenario: Resident removed from the registry
 - **WHEN** the schedule 3 names the resident `watcher` and the registry no longer has it
 - **THEN** the firing writes `failed` with the reason, and the schedule 3 is still listed
+
+#### Scenario: Former result
+- **WHEN** the last result of the schedule 3 is a `skipped` of a former version
+- **THEN** the page and `csb schedule show 3` show it until the next firing
 
 ### Requirement: Job declared in the config
 The config key `jobs` SHALL map a name (lower case letters, digits and `-`) to an object with

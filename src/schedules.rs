@@ -25,8 +25,6 @@ const AGENT_KINDS: [&str; 2] = ["resident", "skipper"];
 pub const REASON_MAX: usize = 500;
 /// One-shot schedules that the skipper of an epic may keep pending for its epic.
 pub const SKIPPER_PENDING_MAX: i64 = 3;
-/// A missed cron run fires at the next tick when its minute is younger than this.
-pub const MISSED_MAX_MIN: i64 = 60;
 /// Cron of the schedules that the migration to v17 creates: the time of the collect timer.
 pub const MIGRATION_CRON: &str = "0 8 * * 1-5";
 /// Reason of the schedules that the migration to v17 creates.
@@ -390,7 +388,7 @@ pub struct Schedule {
     pub author: String,
     pub created_at: String,
     pub last_fired_at: Option<String>,
-    /// `fired`, `kept`, `failed` or `skipped`.
+    /// `fired`, `kept` or `failed`; `skipped` comes from a former version only.
     pub last_result: Option<String>,
     pub last_detail: String,
     /// UTC date of the last change of the rule, or of the last enabling: no cron minute before it
@@ -1040,41 +1038,25 @@ pub fn planned(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Planned>> {
 // ---------------------------------------------------------------------------------------------
 // Due rule and firing
 
-/// What the tick does with a schedule.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Due {
-    No,
-    Fire,
-    /// The last matched minute is older than `MISSED_MAX_MIN`: a missed run.
-    Skip(NaiveDateTime),
-}
-
 /// The due rule at `now`: a cron schedule is due when one of its minutes falls after its last
-/// firing (or its creation), after its `start_at`, and up to now, and fires when that minute is
-/// younger than 60 minutes; a one-shot schedule is due once its date is past, however late.
-pub fn due<Tz: TimeZone>(s: &Schedule, now: DateTime<Utc>, tz: &Tz) -> Due {
+/// firing (or its creation), after its `start_at`, and up to now; a one-shot schedule is due once
+/// its date is past. However late, and once whatever the number of missed minutes.
+pub fn due<Tz: TimeZone>(s: &Schedule, now: DateTime<Utc>, tz: &Tz) -> bool {
     if !s.enabled {
-        return Due::No;
+        return false;
     }
     if let Some(at) = &s.at {
-        return match parse_utc(at) {
-            Some(a) if a <= now => Due::Fire,
-            _ => Due::No,
-        };
+        return parse_utc(at).is_some_and(|a| a <= now);
     }
     let Some(cron) = s.cron.as_deref().and_then(|c| Cron::parse(c).ok()) else {
-        return Due::No;
+        return false;
     };
     let Some(start) = parse_utc(s.last_fired_at.as_deref().unwrap_or(&s.created_at)) else {
-        return Due::No;
+        return false;
     };
     let start = start.max(s.start_at.as_deref().and_then(parse_utc).unwrap_or(start));
-    let (a, b) = (local_of(start, tz), local_of(now, tz));
-    match cron.prev_match(a, b) {
-        None => Due::No,
-        Some(m) if b - m < Duration::minutes(MISSED_MAX_MIN) => Due::Fire,
-        Some(m) => Due::Skip(m),
-    }
+    cron.prev_match(local_of(start, tz), local_of(now, tz))
+        .is_some()
 }
 
 /// The result of a firing: one of `fired`, `kept`, `failed`, and a short detail.
@@ -1182,8 +1164,8 @@ pub fn run_now(
 }
 
 /// Step "schedules" of the tick: reads the end of the processes of former firings, then fires each
-/// due schedule once, or marks a missed run `skipped`. `dry`: prints what it would do, writes
-/// nothing. A schedule that fails does not stop the others.
+/// due schedule once. `dry`: prints what it would do, writes nothing. A schedule that fails does
+/// not stop the others.
 pub fn step<Tz: TimeZone>(
     paths: &Paths,
     cfg: &Config,
@@ -1199,40 +1181,28 @@ pub fn step<Tz: TimeZone>(
         lines.extend(reap(paths, conn)?);
     }
     for s in all(conn)? {
-        match due(&s, now, tz) {
-            Due::No => {}
-            Due::Skip(m) => {
-                let detail = format!(
-                    "missed run of {}: the tick did not run within {MISSED_MAX_MIN} minutes",
-                    m.format("%Y-%m-%d %H:%M")
-                );
-                if dry {
-                    lines.push(format!("would skip schedule {} ({})", s.id, s.label()));
-                    continue;
-                }
-                let f = fired("skipped", detail);
-                db::write(conn, |tx| record_result(tx, &s, &f, &fmt_utc(now), true))?;
-                lines.push(format!("schedule {} ({}): skipped", s.id, s.label()));
+        if !due(&s, now, tz) {
+            continue;
+        }
+        if dry {
+            lines.push(format!("would fire schedule {} ({})", s.id, s.label()));
+            continue;
+        }
+        match fire(paths, cfg, conn, &s, author, now, true) {
+            Ok(f) => {
+                failed |= f.result == "failed";
+                lines.push(format!(
+                    "schedule {} ({}): {}: {}",
+                    s.id,
+                    s.label(),
+                    f.result,
+                    f.detail
+                ));
             }
-            Due::Fire if dry => {
-                lines.push(format!("would fire schedule {} ({})", s.id, s.label()));
+            Err(e) => {
+                failed = true;
+                lines.push(format!("schedule {} ({}) failed: {e}", s.id, s.label()));
             }
-            Due::Fire => match fire(paths, cfg, conn, &s, author, now, true) {
-                Ok(f) => {
-                    failed |= f.result == "failed";
-                    lines.push(format!(
-                        "schedule {} ({}): {}: {}",
-                        s.id,
-                        s.label(),
-                        f.result,
-                        f.detail
-                    ));
-                }
-                Err(e) => {
-                    failed = true;
-                    lines.push(format!("schedule {} ({}) failed: {e}", s.id, s.label()));
-                }
-            },
         }
     }
     Ok((lines, failed))
@@ -1742,7 +1712,8 @@ mod tests {
     }
 
     /// Spec `schedules`, "Minute matched since the last tick", "Disabled schedule", "Tick stopped
-    /// for a weekend", "Short stop", "Date reached", "One-shot schedule three days late".
+    /// for a weekend", "Machine started late", "Short stop", "Date reached", "One-shot
+    /// schedule three days late".
     #[test]
     fn the_due_rule_and_the_missed_runs() {
         let s = sched(
@@ -1751,15 +1722,15 @@ mod tests {
             "2026-12-01T00:00:00Z",
             Some("2026-12-21T09:59:00Z"),
         );
-        assert_eq!(due(&s, utc("2026-12-21 09:59"), &Utc), Due::No);
-        assert_eq!(due(&s, utc("2026-12-21 10:01"), &Utc), Due::Fire);
+        assert!(!due(&s, utc("2026-12-21 09:59"), &Utc));
+        assert!(due(&s, utc("2026-12-21 10:01"), &Utc));
         let mut off = s.clone();
         off.enabled = false;
-        assert_eq!(due(&off, utc("2026-12-21 10:01"), &Utc), Due::No);
+        assert!(!due(&off, utc("2026-12-21 10:01"), &Utc));
         // Fired at 10:01: the next tick finds nothing.
         let mut after = s.clone();
         after.last_fired_at = Some("2026-12-21T10:01:00Z".into());
-        assert_eq!(due(&after, utc("2026-12-21 10:03"), &Utc), Due::No);
+        assert!(!due(&after, utc("2026-12-21 10:03"), &Utc));
 
         let weekend = sched(
             Some("0 9-17/2 * * 1-5"),
@@ -1767,20 +1738,29 @@ mod tests {
             "2026-12-01T00:00:00Z",
             Some("2026-12-24T18:00:00Z"),
         );
-        assert_eq!(
-            due(&weekend, utc("2026-12-28 08:00"), &Utc),
-            Due::Skip(t("2026-12-25 17:00"))
+        assert!(due(&weekend, utc("2026-12-28 08:30"), &Utc));
+        // One firing covers every missed minute.
+        let mut caught = weekend.clone();
+        caught.last_fired_at = Some("2026-12-28T08:30:00Z".into());
+        assert!(!due(&caught, utc("2026-12-28 08:32"), &Utc));
+        // Machine started late.
+        let morning = sched(
+            Some("0 8 * * 1-5"),
+            None,
+            "2026-12-01T00:00:00Z",
+            Some("2026-12-21T08:00:00Z"),
         );
+        assert!(due(&morning, utc("2026-12-22 09:58"), &Utc));
         let short = sched(
             Some("0 9-17/2 * * 1-5"),
             None,
             "2026-12-01T00:00:00Z",
             Some("2026-12-21T08:50:00Z"),
         );
-        assert_eq!(due(&short, utc("2026-12-21 09:20"), &Utc), Due::Fire);
+        assert!(due(&short, utc("2026-12-21 09:20"), &Utc));
         // Never fired: the window starts at the creation.
         let new = sched(Some("0 10 * * *"), None, "2026-12-21T09:30:00Z", None);
-        assert_eq!(due(&new, utc("2026-12-21 10:01"), &Utc), Due::Fire);
+        assert!(due(&new, utc("2026-12-21 10:01"), &Utc));
 
         let once = sched(
             None,
@@ -1788,15 +1768,15 @@ mod tests {
             "2026-12-01T00:00:00Z",
             None,
         );
-        assert_eq!(due(&once, utc("2026-12-22 08:59"), &Utc), Due::No);
-        assert_eq!(due(&once, utc("2026-12-22 09:01"), &Utc), Due::Fire);
+        assert!(!due(&once, utc("2026-12-22 08:59"), &Utc));
+        assert!(due(&once, utc("2026-12-22 09:01"), &Utc));
         let late = sched(
             None,
             Some("2026-12-19T09:00:00Z"),
             "2026-12-01T00:00:00Z",
             None,
         );
-        assert_eq!(due(&late, utc("2026-12-22 09:00"), &Utc), Due::Fire);
+        assert!(due(&late, utc("2026-12-22 09:00"), &Utc));
     }
 
     /// The local time of the machine: a cron at 09:00 in UTC+1 is due at 08:00 UTC.
@@ -1804,8 +1784,8 @@ mod tests {
     fn the_cron_reads_the_local_time() {
         let tz = chrono::FixedOffset::east_opt(3600).unwrap();
         let s = sched(Some("0 9 * * *"), None, "2026-12-21T07:00:00Z", None);
-        assert_eq!(due(&s, utc("2026-12-21 07:59"), &tz), Due::No);
-        assert_eq!(due(&s, utc("2026-12-21 08:01"), &tz), Due::Fire);
+        assert!(!due(&s, utc("2026-12-21 07:59"), &tz));
+        assert!(due(&s, utc("2026-12-21 08:01"), &tz));
         assert_eq!(
             next_run(&s, utc("2026-12-21 07:00"), &tz).as_deref(),
             Some("2026-12-21T08:00:00Z")
@@ -2037,17 +2017,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(s.last_fired_at.as_deref(), Some("2026-12-20T11:00:00Z"));
-        assert_eq!(due(&s, utc("2026-12-21 09:32"), &Utc), Due::No);
+        assert!(!due(&s, utc("2026-12-21 09:32"), &Utc));
         assert_eq!(
             next_run(&s, utc("2026-12-21 09:32"), &Utc).as_deref(),
             Some("2026-12-22T09:00:00Z")
         );
-        assert_eq!(due(&s, utc("2026-12-22 09:01"), &Utc), Due::Fire);
+        assert!(due(&s, utc("2026-12-22 09:01"), &Utc));
 
         let c = &mut one("resident", "captain");
         let s = edited(c, &values(None, None, Some("new")), "2026-12-21 11:01").unwrap();
         assert_eq!(s.start_at, None);
-        assert_eq!(due(&s, utc("2026-12-21 11:02"), &Utc), Due::Fire);
+        assert!(due(&s, utc("2026-12-21 11:02"), &Utc));
         // The firing is later than the start: once only.
         let mut s = edited(
             c,
@@ -2055,9 +2035,9 @@ mod tests {
             "2026-12-21 11:30",
         )
         .unwrap();
-        assert_eq!(due(&s, utc("2026-12-21 12:01"), &Utc), Due::Fire);
+        assert!(due(&s, utc("2026-12-21 12:01"), &Utc));
         s.last_fired_at = Some("2026-12-21T12:01:00Z".into());
-        assert_eq!(due(&s, utc("2026-12-21 12:03"), &Utc), Due::No);
+        assert!(!due(&s, utc("2026-12-21 12:03"), &Utc));
     }
 
     /// Spec `schedules`, "Schedule enabled after its time": 2026-12-22 is a Tuesday.
@@ -2074,11 +2054,11 @@ mod tests {
         assert!(!set_enabled(c, 3, true, "board", utc("2026-12-22 11:30")).unwrap());
         let s = get_known(c, 3).unwrap();
         assert_eq!(s.start_at.as_deref(), Some("2026-12-22T10:30:00Z"));
-        assert_eq!(due(&s, utc("2026-12-22 10:32"), &Utc), Due::No);
+        assert!(!due(&s, utc("2026-12-22 10:32"), &Utc));
         assert_eq!(
             next_run(&s, utc("2026-12-22 10:32"), &Utc).as_deref(),
             Some("2026-12-23T10:00:00Z")
         );
-        assert_eq!(due(&s, utc("2026-12-23 10:01"), &Utc), Due::Fire);
+        assert!(due(&s, utc("2026-12-23 10:01"), &Utc));
     }
 }

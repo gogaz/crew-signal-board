@@ -723,11 +723,15 @@ fn a_job_runs_once_at_a_time_and_ends_with_its_code() {
     );
 }
 
-/// Spec `schedules`, "Minute matched since the last tick", "Tick stopped for a weekend", "Short
-/// stop", through `csb tick --now`.
+/// Spec `schedules`, "Minute matched since the last tick", "Tick stopped for a weekend", "Next run
+/// while the wake waits", "Short stop", through `csb tick --now`.
 #[test]
-fn the_tick_fires_a_due_schedule_once() {
+fn a_missed_run_fires_once_at_the_next_tick() {
     let r = setup("sched-tick");
+    r.set_config(
+        "wake",
+        json!({ "days": ["mon", "tue", "wed", "thu", "fri"], "from": "09:00", "to": "19:00" }),
+    );
     let n = id(&r.ok_as(
         "cli",
         &[
@@ -739,31 +743,88 @@ fn the_tick_fires_a_due_schedule_once() {
             "0 9-17/2 * * 1-5",
         ],
     ));
-    // Friday 2026-12-04, then Monday 2026-12-07: a weekend without a tick.
-    age(&r, n, "2026-12-04T16:00:00Z");
-    let out = tick_at(&r, "2026-12-07T08:00:00Z");
-    assert!(
-        out.contains(&format!("schedule {n} (resident captain): skipped")),
-        "{out}"
-    );
-    let s = show(&r, n);
-    assert_eq!(s["last_result"], "skipped");
-    assert!(
-        s["last_detail"]
-            .as_str()
-            .unwrap()
-            .contains("2026-12-04 17:00"),
-        "{s}"
-    );
-    assert!(wakes_json(&r).is_empty());
-    // 09:00 matched, the tick runs again at 09:25: one firing.
-    let out = tick_at(&r, "2026-12-07T09:25:00Z");
+    // Ten runs missed from Thursday 2026-12-03 to Monday 2026-12-07 at 08:30: one wake, that waits.
+    age(&r, n, "2026-12-03T08:00:00Z");
+    let out = tick_at(&r, "2026-12-07T08:30:00Z");
     assert!(
         out.contains(&format!("schedule {n} (resident captain): fired")),
         "{out}"
     );
-    let out = tick_at(&r, "2026-12-07T09:27:00Z");
+    assert!(
+        out.contains("outside the active hours: 1 event pending"),
+        "{out}"
+    );
+    assert_eq!(wakes_json(&r).len(), 1, "one wake for ten missed runs");
+    let out = tick_at(&r, "2026-12-07T08:32:00Z");
     assert!(!out.contains(&format!("schedule {n}")), "once: {out}");
+    // 09:00 matches while the wake waits: one pass, not two.
+    let out = tick_at(&r, "2026-12-07T09:00:00Z");
+    assert!(
+        out.contains(&format!("schedule {n} (resident captain): kept")),
+        "{out}"
+    );
+    assert!(out.contains("woke captain (1 event)"), "{out}");
+    assert_eq!(show(&r, n)["last_result"], "kept");
+    assert!(wakes_json(&r).is_empty());
+    // On Tuesday, 09:00 matched and the tick runs again at 09:25: one firing.
+    age(&r, n, "2026-12-07T18:00:00Z");
+    let out = tick_at(&r, "2026-12-08T09:25:00Z");
+    assert!(
+        out.contains(&format!("schedule {n} (resident captain): fired")),
+        "{out}"
+    );
+    let out = tick_at(&r, "2026-12-08T09:27:00Z");
+    assert!(!out.contains(&format!("schedule {n}")), "once: {out}");
+}
+
+/// Spec `schedules`, "Machine started late", "Former result": the `skipped` of a former version
+/// stays readable until the late collect replaces it.
+#[test]
+fn a_late_collect_starts_and_replaces_a_former_skipped() {
+    let r = setup("sched-late");
+    declare_patterns(&r);
+    let n = id(&r.ok_as(
+        "cli",
+        &[
+            "schedule",
+            "add",
+            "--collector",
+            "patterns",
+            "--cron",
+            "0 8 * * 1-5",
+        ],
+    ));
+    db(&r)
+        .execute(
+            "UPDATE schedules SET created_at = '2026-12-01T00:00:00Z', \
+             last_fired_at = '2026-12-07T09:58:00Z', last_result = 'skipped', \
+             last_detail = 'missed run' WHERE id = ?1",
+            [n],
+        )
+        .unwrap();
+    let s = show(&r, n);
+    assert_eq!(
+        (s["last_result"].as_str(), s["last_detail"].as_str()),
+        (Some("skipped"), Some("missed run"))
+    );
+    let shown = r.ok(&["schedule", "show", &n.to_string()]);
+    assert!(
+        shown.contains("last run: 2026-12-07T09:58:00Z skipped"),
+        "{shown}"
+    );
+    let out = tick_at(&r, "2026-12-08T09:58:00Z");
+    assert!(
+        out.contains(&format!("schedule {n} (collector patterns): fired")),
+        "{out}"
+    );
+    assert_eq!(show(&r, n)["last_result"], "fired");
+    wait_until("end of the late collect", || {
+        r.dir.join(format!("runs/schedule-{n}.end")).exists()
+    });
+    let runs: i64 = db(&r)
+        .query_row("SELECT COUNT(*) FROM collect_runs", [], |x| x.get(0))
+        .unwrap();
+    assert_eq!(runs, 1);
 }
 
 /// Declares `models` on the test harness: one argument list per name.

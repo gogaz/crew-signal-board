@@ -1012,13 +1012,12 @@ scheduled run takes the model of its schedule, then the one of the agent, then `
 The operator changes the rule, the model or the reason of a schedule in the page; no command does it.
 A skipper removes its schedule and adds another.
 
-The tick fires a due schedule once (a cron minute missed by 60 minutes or more is `skipped`; a date
-always fires). A cron counts from the last change of its rule or its last enabling: a minute that
+The tick fires a due schedule once, however late: one firing covers every missed run. A cron counts from the last change of its rule or its last enabling: a minute that
 passed before fires nothing. A resident or a skipper gets one wake of kind `scheduled`, delivered under the rules
 of every wake; while it waits, a new firing writes `kept`. A `scheduled` event asks the full pass of
 the routine. The reason of a schedule is never in a prompt: a skipper woken by its schedule reads
 why in its epic (status, follow-up) and in `csb schedule list --target skipper:<id> --all`. Each
-firing writes its date and its result (`fired`, `kept`, `failed`, `skipped`) on the schedule.
+firing writes its date and its result (`fired`, `kept`, `failed`) on the schedule.
 
 ## Assembled skills
 

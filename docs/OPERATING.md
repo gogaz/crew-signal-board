@@ -131,9 +131,9 @@ skipper of an epic, one collect of a source, or a job of your config. The rule i
 fields in the local time of the machine (`*`, `5`, `1-5`, `1,3`, `*/15`, `9-17/2`; no names, no
 seconds), or one date. The tick fires it at its first run after that time: a resident or a skipper
 gets a `scheduled` event, delivered under the rules of every event (active hours, interval, lock);
-a collect or a job starts in its own unit and the tick does not wait for it. A schedule missed by
-more than 60 minutes (the machine was off) is marked `skipped` instead of firing late; a one-shot
-date always fires.
+a collect or a job starts in its own unit and the tick does not wait for it. A run
+missed while the machine was off fires at the first tick after it, however late, and once for all
+the missed times.
 
 ```bash
 csb schedule add --resident captain --cron "0 9-17/2 * * 1-5" --reason "the rhythm of the captain"

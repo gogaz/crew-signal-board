@@ -1712,6 +1712,9 @@ async function scheduleChecks(b, url) {
   tomorrow.setHours(9, 0, 0, 0);
   const pad = (n) => String(n).padStart(2, '0');
   const local = `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T09:00`;
+  // "Former result": a `skipped` of a former version.
+  db.prepare(`UPDATE schedules SET last_fired_at = ?, last_result = 'skipped', last_detail = 'missed run' WHERE id = ?`)
+    .run(new Date().toISOString().slice(0, 19) + 'Z', three);
   const seven = Number(cliAs(`skipper-${epic}`, ['schedule', 'add', '--skipper', epic, '--at', local, '--reason', 'measure of the collect']).trim());
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
@@ -1735,6 +1738,8 @@ async function scheduleChecks(b, url) {
     detail: x.querySelector('[data-schedule-detail]').textContent, reason: x.querySelector('[data-schedule-reason]').textContent,
     target: x.querySelector('[data-schedule-target]').textContent }; })()`);
   assert.deepEqual([r5.result, r5.detail], ['failed', 'exit code 1']);
+  assert.deepEqual(await b.eval(`[...${row(three)}.querySelectorAll('[data-result], [data-schedule-detail]')].map((x) => x.textContent)`),
+    ['skipped', 'missed run']);
   assert.equal(r5.reason, '<img src=x onerror="window.__pwned=50">');
   assert.ok(r5.target.includes('job sweep'), r5.target);
   assert.equal(await b.eval(`window.__pwned === undefined && document.querySelectorAll('#schedules-panel img').length === 0`), true);

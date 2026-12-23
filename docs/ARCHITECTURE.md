@@ -454,7 +454,8 @@ binary is refused.
   `start_at` (the date of the last change of the rule or of the last enabling, `NULL` before the first
   one: no cron minute before it is due; internal, no read gives it), `model` (a name of `models` of the
   harness for the runs of a resident or a skipper, `NULL`: the model of the agent),
-  `last_result` (`fired`, `kept`, `failed`, `skipped`) and `last_detail` (240 characters at most).
+  `last_result` (`fired`, `kept`, `failed`; `skipped` comes from a former version, and nothing writes
+  it now) and `last_detail` (240 characters at most).
   No `next_run` column: the next run is computed at the read. The backup keeps the table: a
   schedule is a decision of the operator.
 - `pawn_reports`: one row per launch of a pawn whose report is (or will be) read. `task_id`,
@@ -1238,7 +1239,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   its icon (the resident, ⛵ and the emoji of the epic, the role `collector`, ⚙️ for a job)
   (`data-schedule-target`) and the model that it names (`data-schedule-model`), the rule as cron or date and in words (`data-schedule-rule`,
   `data-schedule-words`), the next run (`data-schedule-next`, `disabled` for a disabled one), the
-  last run with its result (`data-result`: `fired`, `kept`, `failed`, `skipped`) and its detail
+  last run with its result (`data-result`: `fired`, `kept`, `failed`, or a former `skipped`) and its detail
   (`data-schedule-detail`), the reason (`data-schedule-reason`). Actions: a switch
   (`data-act="schedule-toggle"`, enable or disable), "Run now" (`data-act="schedule-run"`), and
   "Remove" (`data-act="schedule-remove"`) in two clicks: the first arms it for 3 seconds
@@ -2226,7 +2227,7 @@ per repo, far under the GraphQL limit of 5,000 points per hour.
    pending `review-asked` wakes, then the due review pawns, launched under `review.max_running`
    (see Review pawn).
 4c. In and outside the active hours: the step "schedules" (`schedules::step`, see Schedules): the
-   end of the processes of former firings, then each due schedule fired once, or marked `skipped`.
+   end of the processes of former firings, then each due schedule fired once.
    A `scheduled` wake that it records is delivered by step 6 of the same tick.
 5. Drops: the pending wakes delivered twice to sessions that the engine ended `failed`
    (`delivered twice to failed sessions`), those older than 3 days, and those older than the start
@@ -2315,10 +2316,9 @@ rule. The tick fires it; the page and `csb schedule` show it.
 - Due rule (`schedules::due`, step 4c of the tick): a cron schedule is due when one of its minutes
   falls after its last firing (or its creation), after its `start_at`, and up to now. `start_at` is
   the date of the last change of the rule or of the last enabling: a time that passed before fires
-  nothing. It fires once per tick, whatever the
-  number of matched minutes. When the last matched minute is 60 minutes old or more (the tick was
-  stopped), it writes `skipped` and fires nothing: missed runs never pile up. A one-shot schedule
-  fires however late. A disabled schedule never fires.
+  nothing. It fires once per tick, however late and whatever the number of matched minutes: after a
+  stop of the tick, one firing covers every missed run. A one-shot schedule fires however late too. A
+  disabled schedule never fires.
 - A resident or a skipper: one pending wake of kind `scheduled` for the agent (the epic as its task
   for a skipper), recorded with `schedule_id`, and nothing launched by the step: the wakes step
   delivers it under the common rules (active hours, interval, lock, one session per agent and per

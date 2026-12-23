@@ -211,7 +211,7 @@ same during the session of the browser tab. The header and the outages show in e
 - **Schedules** (tab of "Agents"): when each agent and each script runs (see Schedules). One row per
   schedule, the enabled ones first, the next run first: the target with its icon and the model that it names, the rule as cron
   and in words ("Monday to Friday, at 09:55, 11:55, …"), the next run, the last run with its result
-  (`fired`, `kept`, `failed`, `skipped`) and its detail, the reason. A switch enables or disables
+  (`fired`, `kept`, `failed`; `skipped` on a run of a former version) and its detail, the reason. A switch enables or disables
   it, "Run now" fires it at once without changing its rule, "Remove" needs two clicks. A click on the
   row, or Enter on its target, opens a modal: change the cron, the date, the model or the reason, then "Save".
   The target is fixed: another target is another schedule. A new rule counts from the save, and a
