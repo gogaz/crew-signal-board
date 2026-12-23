@@ -215,8 +215,13 @@ impl Harness {
     pub fn model_of(&self, who: &str, s: &Settings) -> Result<&[String]> {
         match &s.model {
             None => Ok(self.models.get(DEFAULT).map_or(&[], Vec::as_slice)),
-            Some(name) => named(&self.models, "models", name, &format!("{who}.model")),
+            Some(name) => self.model_named(name, &format!("{who}.model of residents.json")),
         }
+    }
+
+    /// Model arguments of the list `name`; `key` says in a refusal who names it.
+    pub fn model_named(&self, name: &str, key: &str) -> Result<&[String]> {
+        named(&self.models, "models", name, key)
     }
 
     /// Permission arguments of the agent `who`: the list that it names, else
@@ -226,7 +231,7 @@ impl Harness {
             return Err(AppError::usage(NO_REVIEW_PERMISSIONS));
         }
         let name = s.permissions.as_deref().unwrap_or(DEFAULT);
-        let key = format!("{who}.permissions");
+        let key = format!("{who}.permissions of residents.json");
         named(&self.permissions, "permissions", name, &key)
     }
 
@@ -244,12 +249,12 @@ pub const NO_REVIEW_PERMISSIONS: &str =
     "roles.review.permissions of residents.json is missing: name a read-only list of permissions \
      of local/harness.json. A review pawn never takes the default permissions in its place";
 
-/// The list `name` of `lists`, or code 2 that cites `key` of the registry and the declared names.
+/// The list `name` of `lists`, or code 2 that cites `key` and the declared names.
 fn named<'a>(lists: &'a Lists, field: &str, name: &str, key: &str) -> Result<&'a [String]> {
     lists.get(name).map(Vec::as_slice).ok_or_else(|| {
         let known: Vec<&str> = lists.keys().map(String::as_str).collect();
         AppError::usage(format!(
-            "{key} of residents.json: '{name}' is not declared in {field} of {FILE} (declared: {})",
+            "{key}: '{name}' is not declared in {field} of {FILE} (declared: {})",
             if known.is_empty() {
                 "none".to_string()
             } else {

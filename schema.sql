@@ -310,7 +310,9 @@ CREATE TABLE IF NOT EXISTS wakes (
   -- 1: the operator lifted the interval of the agent until its next session.
   skip_interval INTEGER NOT NULL DEFAULT 0,
   -- 1: the operator lifted the wait of this wake for the checks of its PR.
-  skip_checks  INTEGER NOT NULL DEFAULT 0
+  skip_checks  INTEGER NOT NULL DEFAULT 0,
+  -- Model that the schedule of a `scheduled` wake names. NULL otherwise.
+  model        TEXT
 );
 
 CREATE INDEX IF NOT EXISTS wakes_pending ON wakes (agent) WHERE state = 'pending';
@@ -348,7 +350,8 @@ CREATE TABLE IF NOT EXISTS reviews (
 -- Schedules: a target fired by the tick at a time rule. Exactly one of `cron` (5 fields, local
 -- time) and `at` (one date, UTC; the schedule is deleted after it fires). `last_fired_at`: date
 -- of the last firing, also the start of the window of the next check. `reason`: data of the
--- operator or of a skipper, 500 characters at most; never in a prompt.
+-- operator or of a skipper, 500 characters at most; never in a prompt. `model`: a name of `models`
+-- of the harness for the runs of a resident or a skipper; NULL: the model of the agent.
 CREATE TABLE IF NOT EXISTS schedules (
   id            INTEGER PRIMARY KEY,
   target_kind   TEXT NOT NULL CHECK (target_kind IN ('resident', 'skipper', 'collector', 'job')),
@@ -363,7 +366,8 @@ CREATE TABLE IF NOT EXISTS schedules (
   last_result   TEXT CHECK (last_result IN ('fired', 'kept', 'failed', 'skipped')),
   last_detail   TEXT NOT NULL DEFAULT '',
   start_at      TEXT,
+  model         TEXT,
   CHECK ((cron IS NULL) <> (at IS NULL))
 );
 
-PRAGMA user_version = 20;
+PRAGMA user_version = 21;

@@ -96,6 +96,9 @@ pub struct Wake {
     /// The operator lifted its wait for the checks of its PR (`skip_checks`).
     #[serde(skip)]
     pub skip_checks: bool,
+    /// Model that the schedule of a `scheduled` wake named when it fired.
+    #[serde(skip)]
+    pub model: Option<String>,
 }
 
 impl Wake {
@@ -114,6 +117,7 @@ impl Wake {
             reason: r.get(10)?,
             skip_interval: r.get(11)?,
             skip_checks: r.get(12)?,
+            model: r.get(13)?,
         })
     }
 
@@ -132,7 +136,7 @@ impl Wake {
 
 const WAKE_SELECT: &str =
     "SELECT id, agent, kind, task_id, ref_url, at, state, session, attempts, \
-     tick_at, reason, skip_interval, skip_checks FROM wakes";
+     tick_at, reason, skip_interval, skip_checks, model FROM wakes";
 
 /// True when `author` is the agent `agent`: the same name, the routine of the resident, or its id.
 fn is_author(reg: &Residents, agent: &str, author: &str) -> bool {
@@ -289,17 +293,20 @@ pub fn record_to(
 
 /// Records the `scheduled` wake of the schedule `schedule` for `agent` (a resident id or
 /// `skipper-<id>`, with the epic as its task), in an open transaction. The routing and the mode
-/// of the epic do not apply: a schedule is an ask. Returns the id of the wake.
+/// of the epic do not apply: a schedule is an ask. `model`: the name that the schedule carries, kept
+/// here because a one-shot schedule leaves when it fires. Returns the id of the wake.
 pub fn record_scheduled(
     tx: &Connection,
     agent: &str,
     task: Option<i64>,
     schedule: i64,
+    model: Option<&str>,
     at: &str,
 ) -> Result<i64> {
     tx.execute(
-        "INSERT INTO wakes (agent, kind, task_id, at, schedule_id) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![agent, SCHEDULED, task, at, schedule],
+        "INSERT INTO wakes (agent, kind, task_id, at, schedule_id, model) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![agent, SCHEDULED, task, at, schedule, model],
     )?;
     Ok(tx.last_insert_rowid())
 }
@@ -644,7 +651,8 @@ fn lifted(ready: &[Wake]) -> bool {
 }
 
 /// Launches the session of a woken agent: a resident with `launch_events`, a skipper with
-/// `launch_skipper` and the list of the kinds as its reason.
+/// `launch_skipper` and the list of the kinds as its reason. `wakes` has the oldest first: the most
+/// recent one that names a model gives it to the session.
 fn launch(
     paths: &Paths,
     cfg: &Config,
@@ -659,9 +667,10 @@ fn launch(
             kinds.push(&w.kind);
         }
     }
+    let model = wakes.iter().rev().find_map(|w| w.model.as_deref());
     if let Some(epic) = db::skipper_epic(agent) {
         let reason = format!("events: {}", kinds.join(", "));
-        return agents::launch_skipper(paths, cfg, conn, epic, &reason, author);
+        return agents::launch_skipper(paths, cfg, conn, epic, &reason, model, author);
     }
     let resident = residents::get()
         .resident(agent)
@@ -674,6 +683,7 @@ fn launch(
         resident,
         &lines.join("\n"),
         wakes.len(),
+        model,
         author,
     )
 }
@@ -2123,6 +2133,7 @@ mod tests {
             reason: String::new(),
             skip_interval: false,
             skip_checks: false,
+            model: None,
         };
         let v: serde_json::Value = serde_json::from_str(&w.data_line()).unwrap();
         assert_eq!(v["task"], 40);

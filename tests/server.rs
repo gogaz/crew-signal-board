@@ -4058,6 +4058,83 @@ fn schedule_edit_route() {
     assert_eq!(post(s.port, &tok, &path, body).status, 404, "gone");
 }
 
+/// Spec `board-page`, "Name not declared in a request"; spec `schedules`, "Model of a schedule": the
+/// page sends a declared name only, an empty one gives back the model of the agent, and an edit of the
+/// model alone starts no new rule.
+#[test]
+fn schedule_model_route() {
+    let r = Root::new("schedules-model");
+    r.set_config("jobs", serde_json::json!({ "sweep": { "argv": ["true"] } }));
+    let s = start(&r);
+    let tok = token(s.port);
+    let models = || {
+        let read = req(
+            s.port,
+            "GET",
+            "/api/schedules",
+            &[("X-Board-Token", &tok)],
+            "",
+        );
+        assert_eq!(read.status, 200, "{}", read.body);
+        assert!(!read.body.contains("claude-x"), "no argument of a model");
+        serde_json::from_str::<serde_json::Value>(&read.body).unwrap()["models"].clone()
+    };
+    assert_eq!(models(), serde_json::json!([]), "no model declared");
+    let mut h = r.test_harness();
+    h["models"] = serde_json::json!({ "strong": ["-m", "claude-x"], "light": ["-m", "claude-y"] });
+    r.set_harness(h.clone());
+    assert_eq!(models(), serde_json::json!(["light", "strong"]));
+
+    let add = |kind: &str, target: &str, model: &str| {
+        let body = serde_json::json!({ "target_kind": kind, "target": target,
+                                       "cron": "0 10 * * 1", "model": model });
+        post(s.port, &tok, "/api/schedules", &body.to_string())
+    };
+    for (kind, target, model, why) in [
+        ("resident", "captain", "--dangerous-flag", "light, strong"),
+        ("resident", "captain", "claude-x", "light, strong"),
+        ("job", "sweep", "strong", "takes no model"),
+    ] {
+        let refused = add(kind, target, model);
+        assert_eq!(refused.status, 400, "{model}");
+        assert!(refused.body.contains(why), "{}", refused.body);
+    }
+    let all = r.json(&["schedule", "list", "--all", "--json"]);
+    assert_eq!(all, serde_json::json!([]), "nothing created");
+    assert_eq!(add("resident", "captain", "strong").status, 200);
+    assert_eq!(add("job", "sweep", "").status, 200);
+
+    let edit = |n: i64, body: &str| {
+        let path = format!("/api/schedules/{n}/edit");
+        post(s.port, &tok, &path, body)
+    };
+    let row = || -> (Option<String>, String, Option<String>) {
+        let db = rusqlite::Connection::open(r.dir.join("board.db")).unwrap();
+        let sql = "SELECT model, reason, start_at FROM schedules WHERE id = 1";
+        db.query_row(sql, [], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)))
+            .unwrap()
+    };
+    assert_eq!(row(), (Some("strong".into()), String::new(), None));
+    for (n, body) in [
+        (1, r#"{"model":"--dangerous-flag","reason":"x"}"#),
+        (1, r#"{"model":null}"#),
+        (2, r#"{"model":"strong"}"#),
+    ] {
+        assert_eq!(edit(n, body).status, 400, "{body}");
+    }
+    assert_eq!(row(), (Some("strong".into()), String::new(), None));
+    assert_eq!(edit(1, r#"{"model":"light"}"#).status, 200);
+    assert_eq!(row(), (Some("light".into()), String::new(), None));
+    // The name leaves the harness: the reason still changes, and the model can be cleared.
+    h["models"].as_object_mut().unwrap().remove("light");
+    r.set_harness(h);
+    assert_eq!(edit(1, r#"{"model":"light","reason":"a"}"#).status, 200);
+    assert_eq!(edit(1, r#"{"reason":"b"}"#).status, 200);
+    assert_eq!(row(), (Some("light".into()), "b".into(), None));
+    assert_eq!(edit(1, r#"{"model":""}"#).status, 200);
+    assert_eq!(row(), (None, "b".into(), None));
+}
+
 /// Change `schedules`, spec `schedules`: "Read without a token", "Command sent by the page"; spec
 /// `board-security`: each new route behind every check of a page action; the writes signed
 /// `board`.

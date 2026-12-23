@@ -956,3 +956,32 @@ fn jobs_and_schedules_are_checked() {
         "{warnings:?}"
     );
 }
+
+/// Spec `config-check`, "Unknown model of a schedule": the enabled schedule only; a model that a
+/// schedule names is used.
+#[test]
+fn models_of_the_schedules_are_checked() {
+    let r = Root::new("check-schedule-model");
+    let mut h = harness_without_sessions(&r);
+    h["models"] = json!({ "default": ["-m", "a"], "huge": ["-m", "b"] });
+    r.set_harness(h.clone());
+    let add = |cron: &str, more: &[&str]| {
+        let args = ["schedule", "add", "--resident", "listener", "--cron", cron];
+        let args = [&args[..], &["--model", "huge"], more].concat();
+        r.ok_as("cli", &args).trim().to_string()
+    };
+    let n = add("0 9 * * 1", &[]);
+    add("0 9 * * 2", &["--disabled"]);
+    let (code, v, _) = check(&r, None);
+    assert_eq!(code, Some(0), "{v}");
+    assert!(!v.to_string().contains("models.huge"), "used: {v}");
+    h["models"].as_object_mut().unwrap().remove("huge");
+    r.set_harness(h);
+    let (code, v, _) = check(&r, None);
+    assert_eq!(code, Some(2), "{v}");
+    let errors = messages(&v, "errors");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    for word in ["board.db", &format!("schedule {n} "), "'huge'"] {
+        assert!(errors[0].contains(word), "{word}: {errors:?}");
+    }
+}

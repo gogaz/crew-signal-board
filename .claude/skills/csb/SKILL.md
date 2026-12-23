@@ -1005,8 +1005,12 @@ unknown target, a reason over 500 characters, and a resident or a skipper with a
 active hours (config `wake`; the message gives them, pick a time inside). Code 1 for an unknown id. Closing an epic removes the
 schedules of its skipper.
 
-The operator changes the rule or the reason of a schedule in the page; no command does it. A skipper
-removes its schedule and adds another.
+`--model <name>` (a name of `models` of the harness) is for the operator only, on a resident or a
+skipper: code 2 for a skipper that sets it, for a collector or a job, and for an unknown name. A
+scheduled run takes the model of its schedule, then the one of the agent, then `default`.
+
+The operator changes the rule, the model or the reason of a schedule in the page; no command does it.
+A skipper removes its schedule and adds another.
 
 The tick fires a due schedule once (a cron minute missed by 60 minutes or more is `skipped`; a date
 always fires). A cron counts from the last change of its rule or its last enabling: a minute that

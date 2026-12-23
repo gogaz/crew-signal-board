@@ -139,6 +139,7 @@ date always fires.
 csb schedule add --resident captain --cron "0 9-17/2 * * 1-5" --reason "the rhythm of the captain"
 csb schedule add --collector todo-comments --cron "0 8 * * 1-5"
 csb schedule add --job cleanup --cron "0 19 * * *"   # a name of "jobs" in config.json
+csb schedule add --resident captain --cron "0 10 * * 1" --model strong   # a name of "models"
 csb schedule list [--all] [--target skipper:12] [--json]
 csb schedule show 3
 csb schedule disable 3 | enable 3 | rm 3 | run 3
@@ -149,10 +150,18 @@ the board refuses another date or cron, because no session starts then. With act
 to Friday, write `0 10 * * 1-5`, not `0 10 * * *`. A collect or a job runs at any hour. A schedule
 written before a change of the active hours stays, and its event waits for the next active hour.
 
-You write any schedule, from the page or the command line. To change the rule or the reason of one,
-click its row in the page. A schedule that you enable, or whose rule you change, starts then: a cron
+A schedule of a resident or of a skipper may name a model of `models` in `local/harness.json`, for its
+runs only: a light pass each day, a strong one each week. The order of the choice is fixed: the model
+of the schedule, then the one of the agent in `residents.json`, then `default`. When one session
+delivers several schedules, the most recent one that names a model wins, and the events of this
+session run with it too. When the name is no longer declared, no session starts: "Waiting" shows the
+reason, and `csb check` reports the schedule. A new model serves the next firing, not an event that
+already waits.
+
+You write any schedule, from the page or the command line. To change the rule, the model or the
+reason of one, click its row in the page. A schedule that you enable, or whose rule you change, starts then: a cron
 time that passed before fires nothing. The skipper of an epic asks to come
-back at a date (`--skipper <id> --at <date>`, 3 pending at most); no other agent writes one.
+back at a date (`--skipper <id> --at <date>`, 3 pending at most) and chooses no model; no other agent writes one.
 
 Move from the scheduler of the harness, after the install:
 

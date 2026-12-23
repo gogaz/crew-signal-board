@@ -1157,8 +1157,9 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
     <tbody>
       <template x-for="sc in scheduleRows" :key="sc.id">
         <tr :data-schedule="sc.id" :data-enabled="sc.enabled ? 'true' : 'false'" :class="sc.enabled ? '' : 'sched-off'"
-            title="Change the rule or the reason" @click="$event.target.closest('.c-act') || openSchedule(sc)">
-          <td data-schedule-target><button type="button" class="sched-open" data-act="schedule-open" aria-haspopup="dialog" @click.stop="openSchedule(sc)"><span x-text="scheduleIcon(sc)"></span> <span x-text="scheduleLabel(sc)"></span></button></td>
+            title="Change this schedule" @click="$event.target.closest('.c-act') || openSchedule(sc)">
+          <td data-schedule-target><button type="button" class="sched-open" data-act="schedule-open" aria-haspopup="dialog" @click.stop="openSchedule(sc)"><span x-text="scheduleIcon(sc)"></span> <span x-text="scheduleLabel(sc)"></span></button>
+            <template x-if="sc.model"><div class="muted">model <span data-schedule-model x-text="sc.model"></span></div></template></td>
           <td data-schedule-rule><code class="sig-key" x-text="sc.cron || date(sc.at)"></code>
             <div class="muted" data-schedule-words x-text="sc.words"></div></td>
           <td class="c-at" data-schedule-next :title="sc.next_run || ''" x-text="sc.enabled ? date(sc.next_run) : 'disabled'"></td>
@@ -1190,7 +1191,7 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
     <div class="feed-head"><strong>New schedule</strong>
       <span class="muted">The tick fires it at the first tick after its time, under the active hours of the wakes.</span></div>
     <div class="sched-fields">
-      <label>Target <select data-schedule-kind x-model="scheduleForm.kind" @change="scheduleForm.target = ''">
+      <label>Target <select data-schedule-kind x-model="scheduleForm.kind" @change="scheduleForm.target = ''; scheduleForm.model = ''">
         <template x-for="k in scheduleKinds" :key="k[0]"><option :value="k[0]" :selected="k[0] === scheduleForm.kind" x-text="k[1]"></option></template>
       </select></label>
       <label>Name <select data-schedule-name x-model="scheduleForm.target">
@@ -1204,6 +1205,12 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
       </template>
       <template x-if="scheduleForm.rule === 'at'">
         <input type="datetime-local" data-schedule-at x-model="scheduleForm.at" aria-label="Date">
+      </template>
+      <template x-if="scheduleModels(scheduleForm.kind).length">
+        <label>Model <select data-schedule-model-input x-model="scheduleForm.model">
+          <option value="">the one of the agent</option>
+          <template x-for="m in scheduleModels(scheduleForm.kind)" :key="m"><option :value="m" :selected="m === scheduleForm.model" x-text="m"></option></template>
+        </select></label>
       </template>
       <input type="text" data-schedule-reason-input x-model="scheduleForm.reason" maxlength="500" aria-label="Reason" placeholder="Reason (optional)">
       <button type="button" data-act="schedule-add" @click="addSchedule()" :disabled="busy || !scheduleForm.target">Add</button>
@@ -1699,6 +1706,13 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
         </template>
         <template x-if="scheduleEdit.rule === 'at'">
           <input id="schedule-edit-value" type="datetime-local" data-schedule-edit-at x-model="scheduleEdit.at">
+        </template>
+        <template x-if="scheduleModels(scheduleEdit.kind).length"><label for="schedule-edit-model">Model</label></template>
+        <template x-if="scheduleModels(scheduleEdit.kind).length">
+          <select id="schedule-edit-model" data-schedule-edit-model x-model="scheduleEdit.model">
+            <option value="">the one of the agent</option>
+            <template x-for="m in scheduleModels(scheduleEdit.kind, scheduleEdit.was.model)" :key="m"><option :value="m" :selected="m === scheduleEdit.model" x-text="m"></option></template>
+          </select>
         </template>
         <label for="schedule-edit-reason">Reason</label>
         <input id="schedule-edit-reason" type="text" data-schedule-edit-reason x-model="scheduleEdit.reason" maxlength="500" placeholder="Optional">

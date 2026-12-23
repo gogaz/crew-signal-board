@@ -320,3 +320,37 @@ unknown id SHALL give 404 and a refused value 400.
 #### Scenario: Schedule fired in the meantime
 - **WHEN** the tick fired and deleted the one-shot schedule 7, and the page then posts its edit
 - **THEN** the server answers 404
+
+### Requirement: Model of a schedule
+A schedule of a resident or of a skipper MAY name a model of the harness. Only the operator SHALL
+set it, at the creation (`--model <name>`, the form) or at an edit. An unknown name, a model on a
+collector or a job, and a model set by a skipper SHALL be refused with code 2.
+
+#### Scenario: Strong pass once a week
+- **WHEN** the operator runs `csb schedule add --resident captain --cron "0 10 * * 1" --model strong`
+- **THEN** the schedule carries `strong`, and `csb schedule list --json` gives it
+
+#### Scenario: Model on a job
+- **WHEN** the operator runs `csb schedule add --job cleanup --cron "0 8 * * *" --model strong`
+- **THEN** csb refuses with code 2 and creates nothing
+
+#### Scenario: Skipper asks a model
+- **WHEN** `skipper-12` adds a one-shot schedule of its epic with `--model strong`
+- **THEN** csb refuses with code 2 and creates nothing
+
+### Requirement: Order of the models
+The session of a scheduled wake SHALL use the model of its schedule, else the one of the resident
+or of the role `skipper`, else `default`. When one session delivers several scheduled wakes, the most
+recent wake that names a model SHALL win. An event wake alone SHALL never use the model of a schedule.
+
+#### Scenario: Schedule before resident
+- **WHEN** `captain` carries the model `light` and its schedule 3 carries `strong`
+- **THEN** the session of the schedule 3 runs with `strong`, and a session of an event alone runs with `light`
+
+#### Scenario: One-shot schedule
+- **WHEN** a one-shot schedule with the model `strong` fires, is deleted, and its wake waits for the active hours
+- **THEN** the session of this wake runs with `strong`
+
+#### Scenario: Name removed from the harness
+- **WHEN** a schedule names `strong` and the operator removed `strong` from `models`
+- **THEN** the launch fails with the name in its reason, and no session starts with another model

@@ -370,8 +370,9 @@ fn harness_unit(paths: &Paths, r: &mut Report) -> Option<Harness> {
     Some(h)
 }
 
-/// The settings of the agents that csb launches: each name exists in the harness file, each name
-/// of the file is used, and each `{word}` is a variable that the launch replaces.
+/// The settings of the agents that csb launches, and the models of the schedules: each name exists in
+/// the harness file, each name of the file is used, and each `{word}` is a variable that the launch
+/// replaces.
 fn settings_unit(paths: &Paths, h: &Harness, reg: &Residents, r: &mut Report) {
     let agents = reg.launched();
     for (who, s) in &agents {
@@ -403,18 +404,27 @@ fn settings_unit(paths: &Paths, h: &Harness, reg: &Residents, r: &mut Report) {
             r,
         );
     }
+    let board = board_schedules(paths);
+    for s in board.iter().filter(|s| s.enabled) {
+        let key = format!("schedule {}", s.id);
+        let who = format!("model of the {key} ({})", s.label());
+        if let Some(Err(e)) = s.model.as_deref().map(|m| h.model_named(m, &who)) {
+            r.error("board.db", &key, e.message);
+        }
+    }
     let unused = |field: &str, lists: &harness::Lists, used: Vec<&str>, r: &mut Report| {
         for name in lists.keys() {
             if name != harness::DEFAULT && !used.contains(&name.as_str()) {
                 r.warning(
                     harness::FILE,
                     &format!("{field}.{name}"),
-                    format!("{field}.{name}: no resident and no role of residents.json names it"),
+                    format!("{field}.{name}: no resident, no role and no schedule names it"),
                 );
             }
         }
     };
     let models = agents.iter().filter_map(|(_, s)| s.model.as_deref());
+    let models = models.chain(board.iter().filter_map(|s| s.model.as_deref()));
     unused("models", &h.models, models.collect(), r);
     let permissions = agents.iter().filter_map(|(_, s)| s.permissions.as_deref());
     unused("permissions", &h.permissions, permissions.collect(), r);

@@ -567,11 +567,11 @@ function board() {
     // `GET /api/wakes`, read while the "Activity & events" tab is open: { tick, pending, bulks }.
     wakesData: null,
     wakesError: '',
-    // `GET /api/schedules`, read while the "Schedules" tab is open: { schedules, targets }.
+    // `GET /api/schedules`, read while the "Schedules" tab is open: { schedules, targets, models }.
     schedulesData: null,
     schedulesError: '',
     // Form of a new schedule; a refusal of the engine shows in `scheduleError`.
-    scheduleForm: { kind: 'resident', target: '', rule: 'cron', cron: '', at: '', reason: '' },
+    scheduleForm: { kind: 'resident', target: '', rule: 'cron', cron: '', at: '', model: '', reason: '' },
     scheduleError: '',
     // Modal of a schedule: null (closed), or a copy of its values made at the opening, that the
     // refresh never replaces. `was`: the time rule at the opening.
@@ -2500,6 +2500,7 @@ function board() {
           if (kinds.length && !kinds.some(function (k) { return k[0] === self.scheduleForm.kind; })) {
             self.scheduleForm.kind = kinds[0][0];
             self.scheduleForm.target = '';
+            self.scheduleForm.model = '';
           }
         }, function (e) {
           self.schedulesError = 'Schedules not loaded: ' + (e && e.message ? e.message : e);
@@ -2547,14 +2548,23 @@ function board() {
       return list.map(function (n) { return { value: n, label: n }; });
     },
 
+    // Names of the models that a schedule of this kind may carry; `carried` stays in the list when
+    // the harness no longer declares it. Never an argument.
+    scheduleModels: function (kind, carried) {
+      if (kind !== 'resident' && kind !== 'skipper') return [];
+      var names = (this.schedulesData && this.schedulesData.models) || [];
+      return names.length && carried && names.indexOf(carried) < 0 ? names.concat(carried) : names;
+    },
+
     addSchedule: function () {
       var self = this;
       var f = self.scheduleForm;
       var body = { target_kind: f.kind, target: f.target, reason: f.reason };
       if (f.rule === 'at') body.at = f.at; else body.cron = f.cron;
+      if (f.model) body.model = f.model;
       return self.post('api/schedules', body, 'scheduleError').then(function (j) {
         if (!j) return j;
-        self.scheduleForm = { kind: f.kind, target: '', rule: f.rule, cron: '', at: '', reason: '' };
+        self.scheduleForm = { kind: f.kind, target: '', rule: f.rule, cron: '', at: '', model: '', reason: '' };
         self.loadSchedules();
         return j;
       });
@@ -2565,20 +2575,21 @@ function board() {
       var at = localInput(sc.at);
       this.scheduleEditError = '';
       this.scheduleEdit = {
-        id: sc.id, icon: this.scheduleIcon(sc), label: this.scheduleLabel(sc),
-        rule: rule, cron: sc.cron || '', at: at, reason: sc.reason,
-        was: { rule: rule, value: sc.cron || at },
+        id: sc.id, kind: sc.target_kind, icon: this.scheduleIcon(sc), label: this.scheduleLabel(sc),
+        rule: rule, cron: sc.cron || '', at: at, model: sc.model || '', reason: sc.reason,
+        was: { rule: rule, value: sc.cron || at, model: sc.model || '' },
       };
     },
 
-    // The rule leaves only when it changed: a date field has no seconds, and a past date would
-    // refuse a new reason.
+    // The rule and the model leave only when they changed: a date field has no seconds, and a past
+    // date would refuse a new reason. An empty model gives back the one of the agent.
     saveSchedule: function () {
       var self = this;
       var f = self.scheduleEdit;
       var value = f.rule === 'at' ? f.at : f.cron;
       var body = { reason: f.reason };
       if (f.rule !== f.was.rule || value !== f.was.value) body[f.rule] = value;
+      if (f.model !== f.was.model) body.model = f.model;
       return self.post('api/schedules/' + f.id + '/edit', body, 'scheduleEditError').then(function (j) {
         if (!j) return j;
         if (self.scheduleEdit && self.scheduleEdit.id === f.id) self.scheduleEdit = null;

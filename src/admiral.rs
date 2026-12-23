@@ -47,7 +47,7 @@ pub fn tour(paths: &Paths, cfg: &Config, conn: &mut Connection) -> Result<Tour> 
             continue;
         }
         let reason = "admiral round";
-        let line = match agents::launch_skipper(paths, cfg, conn, e.id, reason, AGENT) {
+        let line = match agents::launch_skipper(paths, cfg, conn, e.id, reason, None, AGENT) {
             Ok(out) => {
                 skippers += 1;
                 format!("skipper launched {}", out.session_id.unwrap_or_default())

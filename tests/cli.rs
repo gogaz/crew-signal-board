@@ -582,14 +582,14 @@ const TABLES: [&str; 22] = [
 ];
 
 #[test]
-fn fresh_base_has_every_table_at_version_20() {
+fn fresh_base_has_every_table_at_version_21() {
     let r = Root::new("fresh");
-    assert!(r.ok(&["init"]).contains("schema v20"));
+    assert!(r.ok(&["init"]).contains("schema v21"));
     let c = rusqlite::Connection::open(r.dir.join("board.db")).unwrap();
     let v: i64 = c
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(v, 20);
+    assert_eq!(v, 21);
     let mut stmt = c
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .unwrap();

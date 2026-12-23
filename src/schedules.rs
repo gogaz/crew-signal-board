@@ -8,7 +8,7 @@
 //! The reason of a schedule is data of the operator or of a skipper: no prompt carries it.
 
 use crate::config::{Config, Detach, Paths};
-use crate::{collect, db, residents, wakes, AppError, Result};
+use crate::{collect, db, harness, residents, wakes, AppError, Result};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,8 @@ use std::process::{Command, Stdio};
 
 /// The closed list of the targets of a schedule.
 pub const TARGET_KINDS: [&str; 4] = ["resident", "skipper", "collector", "job"];
+/// The targets that start a session of the harness.
+const AGENT_KINDS: [&str; 2] = ["resident", "skipper"];
 /// Length of the reason of a schedule (characters).
 pub const REASON_MAX: usize = 500;
 /// One-shot schedules that the skipper of an epic may keep pending for its epic.
@@ -395,10 +397,13 @@ pub struct Schedule {
     /// is due. Internal to the due rule: no read shows it.
     #[serde(skip)]
     pub start_at: Option<String>,
+    /// Name of a model of the harness for the runs of this schedule; `None`: the one of the agent.
+    pub model: Option<String>,
 }
 
 const SELECT: &str = "SELECT id, target_kind, target, cron, at, enabled, reason, author, \
-     created_at, last_fired_at, last_result, last_detail, start_at FROM schedules";
+     created_at, last_fired_at, last_result, last_detail, start_at, \
+     model FROM schedules";
 
 impl Schedule {
     fn from_row(r: &rusqlite::Row) -> rusqlite::Result<Schedule> {
@@ -416,6 +421,7 @@ impl Schedule {
             last_result: r.get(10)?,
             last_detail: r.get(11)?,
             start_at: r.get(12)?,
+            model: r.get(13)?,
         })
     }
 
@@ -575,14 +581,16 @@ pub fn text(list: &[View]) -> String {
     for v in list {
         let s = &v.schedule;
         let state = if s.enabled { "" } else { " (disabled)" };
+        let model = s.model.as_ref().map(|m| format!(" (model {m})"));
         let last = match (&s.last_fired_at, &s.last_result) {
             (Some(at), Some(r)) => format!("{at} {r}"),
             _ => "-".into(),
         };
         out.push_str(&format!(
-            "{}\t{}{state}\t{}\t{}\t{last}\t{}\n",
+            "{}\t{}{}{state}\t{}\t{}\t{last}\t{}\n",
             s.id,
             s.label(),
+            model.unwrap_or_default(),
             v.rule,
             v.next_run.as_deref().unwrap_or("-"),
             s.reason.replace(['\t', '\n'], " ")
@@ -605,6 +613,9 @@ pub fn show_text(v: &View) -> String {
         s.last_fired_at.as_deref().unwrap_or("-"),
         s.last_result.as_deref().unwrap_or("-"),
     );
+    if let Some(m) = &s.model {
+        out.push_str(&format!("model: {m}\n"));
+    }
     if !s.last_detail.is_empty() {
         out.push_str(&format!("detail: {}\n", s.last_detail));
     }
@@ -624,6 +635,7 @@ pub struct New {
     pub at: Option<String>,
     pub reason: String,
     pub enabled: bool,
+    pub model: Option<String>,
 }
 
 /// `--at`: a local date and time `YYYY-MM-DDTHH:MM`, or an RFC 3339 date. Code 2 for another form.
@@ -735,6 +747,17 @@ fn check_target(paths: &Paths, cfg: &Config, conn: &Connection, kind: &str, t: &
     Ok(())
 }
 
+/// Code 2 for a model on a collector or a job, or for a name that the harness does not declare.
+fn check_model(paths: &Paths, kind: &str, model: &str) -> Result<()> {
+    if !AGENT_KINDS.contains(&kind) {
+        return Err(usage(format!(
+            "--model: a schedule of a {kind} takes no model, only one of a resident or a skipper"
+        )));
+    }
+    harness::load(paths)?.model_named(model, "--model")?;
+    Ok(())
+}
+
 /// Code 2 for a resident or a skipper with a run outside the active hours: its session would wait
 /// for the next active hour. A collector and a job start no session: any hour.
 fn check_active<Tz: TimeZone>(
@@ -746,7 +769,7 @@ fn check_active<Tz: TimeZone>(
 ) -> Result<()> {
     let inside =
         cron.is_none_or(|c| c.inside(wake)) && at.is_none_or(|a| wake.active(local_of(a, tz)));
-    if inside || !["resident", "skipper"].contains(&kind) {
+    if inside || !AGENT_KINDS.contains(&kind) {
         return Ok(());
     }
     Err(usage(format!(
@@ -783,8 +806,8 @@ fn check_values<Tz: TimeZone>(
 
 /// Writes a schedule (`csb schedule add`, `POST /api/schedules`). Code 2 for a second target or
 /// time rule, a cron that does not parse, a date in the past, an unknown target, a run of an agent
-/// outside the active hours, an author
-/// that may not write it, or a fourth pending schedule of the skipper of an epic. Returns its id.
+/// outside the active hours, an unknown model or a model that a skipper sets, an author that may not
+/// write it, or a fourth pending schedule of the skipper of an epic. Returns its id.
 #[allow(clippy::too_many_arguments)]
 pub fn add<Tz: TimeZone>(
     paths: &Paths,
@@ -803,6 +826,14 @@ pub fn add<Tz: TimeZone>(
     let rule = (new.cron.as_deref(), new.at.as_deref());
     let (cron, at) = check_values(&cfg.wake, &new.kind, rule, &new.reason, now, tz)?;
     check_target(paths, cfg, conn, &new.kind, &new.target)?;
+    if let Some(model) = &new.model {
+        if !db::is_operator(author) {
+            return Err(usage(format!(
+                "{author} chooses no model: the cost of a run is a decision of the operator"
+            )));
+        }
+        check_model(paths, &new.kind, model)?;
+    }
     db::write(conn, |tx| {
         if db::skipper_epic(author).is_some() {
             let pending: i64 = tx.query_row(
@@ -821,7 +852,7 @@ pub fn add<Tz: TimeZone>(
         }
         tx.execute(
             "INSERT INTO schedules (target_kind, target, cron, at, enabled, reason, author, \
-             created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             created_at, model) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 new.kind,
                 new.target,
@@ -830,7 +861,8 @@ pub fn add<Tz: TimeZone>(
                 new.enabled as i64,
                 new.reason,
                 author,
-                fmt_utc(now)
+                fmt_utc(now),
+                new.model
             ],
         )?;
         Ok(tx.last_insert_rowid())
@@ -843,12 +875,17 @@ pub struct Edit {
     pub cron: Option<String>,
     pub at: Option<String>,
     pub reason: Option<String>,
+    /// Empty: back to the model of the agent.
+    pub model: Option<String>,
 }
 
-/// Changes the time rule and the reason of a schedule, with the checks of `add`: the operator only.
-/// An unchanged rule is not checked again: its date may be past. A changed one starts at `now`
-/// (`start_at`). Code 1 for an unknown id: the tick may have fired and deleted it.
+/// Changes the time rule, the reason and the model of a schedule, with the checks of `add`: the
+/// operator only. An unchanged rule is not checked again: its date may be past; an unchanged model
+/// neither. A changed rule starts at `now` (`start_at`); a new model moves no start.
+/// Code 1 for an unknown id: the tick may have fired and deleted it.
+#[allow(clippy::too_many_arguments)]
 pub fn edit<Tz: TimeZone>(
+    paths: &Paths,
     wake: &crate::config::Wake,
     conn: &mut Connection,
     id: i64,
@@ -877,9 +914,19 @@ pub fn edit<Tz: TimeZone>(
             (None, None) => (s.cron.clone(), s.at.clone(), s.start_at.clone()),
             (cron, at) => (cron, at, Some(fmt_utc(now))),
         };
+        let model = match new.model.as_deref() {
+            None => s.model,
+            Some("") => None,
+            Some(m) if s.model.as_deref() == Some(m) => s.model,
+            Some(m) => {
+                check_model(paths, &s.target_kind, m)?;
+                Some(m.to_string())
+            }
+        };
         tx.execute(
-            "UPDATE schedules SET cron = ?2, at = ?3, reason = ?4, start_at = ?5 WHERE id = ?1",
-            params![id, cron, at, reason, start_at],
+            "UPDATE schedules SET cron = ?2, at = ?3, reason = ?4, start_at = ?5, model = ?6 \
+             WHERE id = ?1",
+            params![id, cron, at, reason, start_at, model],
         )?;
         Ok(())
     })
@@ -1084,7 +1131,8 @@ pub fn fire(
             let f = match wakes::pending_of_schedule(tx, s.id)? {
                 Some(w) => fired("kept", format!("wake {w} still pending")),
                 None => {
-                    let w = wakes::record_scheduled(tx, &agent, s.epic(), s.id, &at)?;
+                    let model = s.model.as_deref();
+                    let w = wakes::record_scheduled(tx, &agent, s.epic(), s.id, model, &at)?;
                     fired("fired", format!("wake {w} recorded for {agent}"))
                 }
             };
@@ -1689,6 +1737,7 @@ mod tests {
             last_result: None,
             last_detail: String::new(),
             start_at: None,
+            model: None,
         }
     }
 
@@ -1854,11 +1903,18 @@ mod tests {
             cron: cron.map(str::to_string),
             at: at.map(str::to_string),
             reason: reason.map(str::to_string),
+            model: None,
         }
+    }
+
+    /// A root without a harness: an edit without a model never reads it.
+    fn none() -> Paths {
+        Paths::new(Some("/nonexistent".into()))
     }
 
     fn edited(c: &mut Connection, new: &Edit, now: &str) -> Result<Schedule> {
         edit(
+            &none(),
             &crate::config::Wake::default(),
             c,
             3,
@@ -1935,7 +1991,7 @@ mod tests {
         .unwrap();
         let now = utc("2026-12-21 09:30");
         let c = &mut one("resident", "captain");
-        let mut run = |new: &Edit| edit(&wake, c, 3, new, "board", now, &Utc);
+        let mut run = |new: &Edit| edit(&none(), &wake, c, 3, new, "board", now, &Utc);
         for new in [
             values(Some("0 20 * * 1-5"), None, None),
             values(None, Some("2026-12-26T10:00"), None),
@@ -1947,11 +2003,11 @@ mod tests {
         // The cron of every day came before the active hours: the reason still changes.
         let c = &mut one("resident", "captain");
         let same = values(Some(" 0 11 * * * "), None, Some("new"));
-        edit(&wake, c, 3, &same, "board", now, &Utc).unwrap();
+        edit(&none(), &wake, c, 3, &same, "board", now, &Utc).unwrap();
         assert_eq!(get_known(c, 3).unwrap().reason, "new");
         let c = &mut one("job", "sweep");
         let night = values(Some("0 3 * * *"), None, None);
-        assert!(edit(&wake, c, 3, &night, "board", now, &Utc).is_ok());
+        assert!(edit(&none(), &wake, c, 3, &night, "board", now, &Utc).is_ok());
     }
 
     #[test]
@@ -1961,12 +2017,12 @@ mod tests {
         let new = values(None, None, Some("new"));
         let (wake, now) = (crate::config::Wake::default(), utc("2026-12-21 09:30"));
         for author in ["skipper-12", "captain"] {
-            let e = edit(&wake, c, 3, &new, author, now, &Utc).unwrap_err();
+            let e = edit(&none(), &wake, c, 3, &new, author, now, &Utc).unwrap_err();
             assert_eq!(e.code, crate::EXIT_USAGE);
             assert!(e.message.contains("only the operator"), "{}", e.message);
         }
         assert_eq!(get_known(c, 3).unwrap(), was);
-        let e = edit(&wake, c, 4, &new, "board", now, &Utc).unwrap_err();
+        let e = edit(&none(), &wake, c, 4, &new, "board", now, &Utc).unwrap_err();
         assert_eq!(e.code, crate::EXIT_NOT_FOUND);
     }
 

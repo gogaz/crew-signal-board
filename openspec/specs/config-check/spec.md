@@ -264,3 +264,10 @@ uses.
 #### Scenario: Name that nothing uses
 - **WHEN** `models` holds `light`, and no resident, role or schedule names it
 - **THEN** `csb check` reports a warning and exits with code 0
+
+### Requirement: Model of a schedule checked
+`csb check` SHALL report as an error an enabled schedule that names a model absent from `models`.
+
+#### Scenario: Unknown model of a schedule
+- **WHEN** the enabled schedule 3 names `huge` and `models` has no `huge`
+- **THEN** `csb check` reports an error that cites the schedule 3 and `huge`

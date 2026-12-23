@@ -8,7 +8,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-pub const SCHEMA_VERSION: i64 = 20;
+pub const SCHEMA_VERSION: i64 = 21;
 /// Full schema of a new database, at `SCHEMA_VERSION`.
 const SCHEMA: &str = include_str!("../schema.sql");
 /// `MIGRATIONS[n]` takes the database from version `n + 1` to `n + 2`. Each step ends in the same
@@ -211,6 +211,9 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE wakes ADD COLUMN skip_checks INTEGER NOT NULL DEFAULT 0;",
     // v19 → v20: the start of the rule of a schedule, after an edit or an enabling. NULL: none yet.
     "ALTER TABLE schedules ADD COLUMN start_at TEXT;",
+    // v20 → v21: the model that a schedule names, and its copy on the wake. NULL: the one of the agent.
+    "ALTER TABLE schedules ADD COLUMN model TEXT;
+     ALTER TABLE wakes ADD COLUMN model TEXT;",
 ];
 
 pub const STATES: [&str; 7] = [
@@ -4045,9 +4048,66 @@ mod tests {
         memory()
     }
 
+    /// A fresh database brought back to version 20.
+    fn v20() -> Connection {
+        let c = mem();
+        c.execute_batch(
+            "ALTER TABLE schedules DROP COLUMN model;
+             ALTER TABLE wakes DROP COLUMN model;
+             PRAGMA user_version = 20;",
+        )
+        .unwrap();
+        c
+    }
+
+    /// v20 → v21: every schedule and every wake stays as it was, without a model.
+    #[test]
+    fn migration_v20_adds_the_model_of_a_schedule() {
+        let mut old = v20();
+        old.execute_batch(
+            "INSERT INTO schedules (target_kind, target, cron, enabled, reason, author, created_at,
+                                    last_fired_at, last_result, last_detail, start_at)
+               VALUES ('resident', 'captain', '0 9 * * 1-5', 1, 'rhythm', 'cli', 'a', 'b', 'fired', 'd', 'e');
+             INSERT INTO schedules (target_kind, target, at, enabled, author, created_at)
+               VALUES ('skipper', '12', '2026-12-22T09:00:00Z', 0, 'skipper-12', 'c');
+             INSERT INTO wakes (agent, kind, at, schedule_id) VALUES ('captain', 'scheduled', 'a', 1);
+             INSERT INTO wakes (agent, kind, at, state, session, skip_checks)
+               VALUES ('captain', 'note', 'b', 'delivered', 's', 1);",
+        )
+        .unwrap();
+        let rows = |c: &Connection| -> Vec<String> {
+            c.prepare(
+                "SELECT json_array(id, target_kind, target, cron, at, enabled, reason, author,
+                                   created_at, last_fired_at, last_result, last_detail, start_at)
+                   FROM schedules
+                 UNION ALL
+                 SELECT json_array(id, agent, kind, at, state, session, schedule_id, skip_checks)
+                   FROM wakes",
+            )
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|x| x.unwrap())
+            .collect()
+        };
+        let before = rows(&old);
+        migrate(&mut old, Path::new(":memory:")).unwrap();
+        assert_eq!(user_version(&old).unwrap(), SCHEMA_VERSION);
+        assert_eq!(shape(&old), shape(&mem()), "migrated v20 = fresh schema");
+        assert_eq!((before.len(), rows(&old)), (4, before));
+        let named: i64 = old
+            .query_row(
+                "SELECT (SELECT COUNT(model) FROM schedules) + (SELECT COUNT(model) FROM wakes)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(named, 0);
+    }
+
     /// A fresh database brought back to version 19.
     fn v19() -> Connection {
-        let c = mem();
+        let c = v20();
         c.execute_batch(
             "ALTER TABLE schedules DROP COLUMN start_at;
              PRAGMA user_version = 19;",

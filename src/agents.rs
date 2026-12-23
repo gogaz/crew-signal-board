@@ -343,10 +343,14 @@ struct Template {
     prompt: Option<String>,
 }
 
-/// Local launch of the agent `who` (a resident id, or `roles.<role>`). Code 2 for a name that the
-/// harness does not declare.
-fn local_template(h: &Harness, who: &str, s: &Settings) -> Result<Template> {
-    let mut agent_args = h.model_of(who, s)?.to_vec();
+/// Local launch of the agent `who` (a resident id, or `roles.<role>`). `model`: the name that a
+/// schedule chose, before the one of the agent. Code 2 for a name that the harness does not declare.
+fn local_template(h: &Harness, who: &str, s: &Settings, model: Option<&str>) -> Result<Template> {
+    let mut agent_args = match model {
+        Some(name) => h.model_named(name, "model of the schedule")?,
+        None => h.model_of(who, s)?,
+    }
+    .to_vec();
     agent_args.extend_from_slice(h.permissions_of(who, s)?);
     agent_args.extend_from_slice(&s.args);
     Ok(Template {
@@ -366,7 +370,12 @@ fn local_template(h: &Harness, who: &str, s: &Settings) -> Result<Template> {
 
 /// Local launch of an engine role.
 fn role_template(h: &Harness, reg: &Residents, role: &str) -> Result<Template> {
-    local_template(h, &residents::role_key(role), &reg.role_settings(role))
+    local_template(
+        h,
+        &residents::role_key(role),
+        &reg.role_settings(role),
+        None,
+    )
 }
 
 /// Launch of a pawn. The cloud takes the model of the role `pawn` only: the options, the
@@ -923,7 +932,12 @@ pub fn launch_pass(
 ) -> Result<Launched> {
     let routine = resident.routine_name();
     let file = paths.routine_prompt(routine);
-    let tpl = local_template(&harness::load(paths)?, &resident.id, &resident.settings())?;
+    let tpl = local_template(
+        &harness::load(paths)?,
+        &resident.id,
+        &resident.settings(),
+        None,
+    )?;
     let mut values: HashMap<&str, String> = HashMap::new();
     values.insert("file", file.display().to_string());
     let p = prepare(
@@ -972,7 +986,12 @@ pub fn launch_wake(
 ) -> Result<Launched> {
     let routine = resident.routine_name();
     let file = paths.routine_prompt(routine);
-    let tpl = local_template(&harness::load(paths)?, &resident.id, &resident.settings())?;
+    let tpl = local_template(
+        &harness::load(paths)?,
+        &resident.id,
+        &resident.settings(),
+        None,
+    )?;
     let mut values: HashMap<&str, String> = HashMap::new();
     values.insert("file", file.display().to_string());
     values.insert("source", source.to_string());
@@ -1007,6 +1026,8 @@ pub fn launch_wake(
 /// `prompts/wake-events.md` (`{file}`, `{events}`, `{n}`). `events` is data (JSON lines with a
 /// kind, a date, a task id or a PR URL), put in the `<events>` block of the template. Same lock
 /// `pass:<routine>` as a launch by hand: refusal (code 3) if the routine is already running.
+/// `model`: the name that a schedule chose.
+#[allow(clippy::too_many_arguments)]
 pub fn launch_events(
     paths: &Paths,
     cfg: &Config,
@@ -1014,11 +1035,17 @@ pub fn launch_events(
     resident: &Resident,
     events: &str,
     n: usize,
+    model: Option<&str>,
     author: &str,
 ) -> Result<Launched> {
     let routine = resident.routine_name();
     let file = paths.routine_prompt(routine);
-    let tpl = local_template(&harness::load(paths)?, &resident.id, &resident.settings())?;
+    let tpl = local_template(
+        &harness::load(paths)?,
+        &resident.id,
+        &resident.settings(),
+        model,
+    )?;
     let mut values: HashMap<&str, String> = HashMap::new();
     values.insert("file", file.display().to_string());
     values.insert("events", events.to_string());
@@ -1297,12 +1324,14 @@ pub fn closing_line(epic: &db::Task) -> String {
     )
 }
 
+/// Launches a pass of the skipper of the epic `epic_id`. `model`: the name that a schedule chose.
 pub fn launch_skipper(
     paths: &Paths,
     cfg: &Config,
     conn: &mut Connection,
     epic_id: i64,
     reason: &str,
+    model: Option<&str>,
     author: &str,
 ) -> Result<Launched> {
     let epic = db::get(conn, epic_id)?
@@ -1328,10 +1357,12 @@ pub fn launch_skipper(
             source.display()
         )));
     }
-    let tpl = role_template(
+    let role = residents::SKIPPER_ROLE;
+    let tpl = local_template(
         &harness::load(paths)?,
-        residents::get(),
-        residents::SKIPPER_ROLE,
+        &residents::role_key(role),
+        &residents::get().role_settings(role),
+        model,
     )?;
     let workdir = paths.epic_dir(epic_id);
     std::fs::create_dir_all(&workdir)?;
@@ -2192,7 +2223,7 @@ mod tests {
         }));
         let of = |id: &str| {
             let r = reg.resident(id).unwrap();
-            local_template(&h, id, &r.settings()).unwrap()
+            local_template(&h, id, &r.settings(), None).unwrap()
         };
         let t = of("captain");
         assert_eq!(

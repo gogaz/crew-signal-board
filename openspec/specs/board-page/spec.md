@@ -1074,3 +1074,20 @@ The form of a new schedule SHALL offer a target kind only when it has at least o
 #### Scenario: Job declared
 - **WHEN** the config declares the job `cleanup`
 - **THEN** the list has "job", and the list of its names has `cleanup`
+
+### Requirement: Choice of the model of a schedule
+The form and the modal of a schedule SHALL offer the names of `models` for a resident or a skipper,
+and a first choice that keeps the model of the agent. Without `models`, or for a collector or a job,
+the page SHALL NOT show this choice. The row SHALL show the name that the schedule carries.
+
+#### Scenario: Model chosen in the modal
+- **WHEN** the operator picks `strong` in the modal of the schedule 3 and saves
+- **THEN** the row of the schedule 3 shows `strong`
+
+#### Scenario: Collector
+- **WHEN** the operator picks the target kind "collector"
+- **THEN** the form shows no choice of a model
+
+#### Scenario: Name not declared in a request
+- **WHEN** a request posts a schedule with the model `--dangerous-flag`
+- **THEN** the server answers 400 and creates nothing

@@ -553,8 +553,8 @@ enum ScheduleCmd {
         json: bool,
     },
     /// Adds a schedule: one target and one time rule. Prints its id. Code 2 for two targets, two
-    /// rules, a cron that does not parse, a date in the past, an unknown target or an author that
-    /// may not write it.
+    /// rules, a cron that does not parse, a date in the past, an unknown target, an unknown model
+    /// or an author that may not write it.
     Add {
         /// A resident of the registry: the full pass of its routine.
         #[arg(long)]
@@ -579,6 +579,10 @@ enum ScheduleCmd {
         /// Why (500 characters at most): data, never given to an agent.
         #[arg(long, default_value = "")]
         reason: String,
+        /// A name of `models` of the harness, for the runs of this schedule: before the model of
+        /// the resident or of the role skipper, then `default`. The operator only.
+        #[arg(long)]
+        model: Option<String>,
         /// Created disabled: the tick fires nothing for it.
         #[arg(long)]
         disabled: bool,
@@ -1908,6 +1912,7 @@ fn schedule(paths: &config::Paths, cmd: ScheduleCmd, author: &str) -> Result<u8>
             cron,
             at,
             reason,
+            model,
             disabled,
         } => {
             let targets: Vec<(&str, String)> = [
@@ -1933,6 +1938,7 @@ fn schedule(paths: &config::Paths, cmd: ScheduleCmd, author: &str) -> Result<u8>
                 at,
                 reason: read_text(&reason)?,
                 enabled: !disabled,
+                model,
             };
             let id = schedules::add(paths, &cfg, &mut conn, &new, author, now, &tz)?;
             println!("{id}");
@@ -2173,6 +2179,7 @@ fn epic(paths: &config::Paths, cmd: EpicCmd, author: &str) -> Result<u8> {
                 &mut conn,
                 id,
                 "manual launch from the command line",
+                None,
                 author,
             )?;
             println!("{}", serde_json::to_string(&out)?);

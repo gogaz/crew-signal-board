@@ -328,6 +328,7 @@ fn handle(st: &mut State, mut req: Request) {
             &mut st.conn,
             n,
             "manual launch from the board",
+            None,
             "board",
         )
         .and_then(|out| Ok(serde_json::to_value(out)?)),
@@ -435,7 +436,8 @@ fn wakes_read(st: &State, req: Request) {
 }
 
 /// `GET /api/schedules`, the "Schedules" tab: every schedule with its next run, and the names
-/// that the form offers (residents, open epics, sources, jobs). Never a command of a job.
+/// that the form offers (residents, open epics, sources, jobs, models). Never a command of a job
+/// nor an argument of a model.
 fn schedules_read(st: &State, req: Request) {
     let built = (|| -> Result<Value> {
         let now = chrono::Utc::now();
@@ -449,7 +451,12 @@ fn schedules_read(st: &State, req: Request) {
             .iter()
             .map(|r| r.id.clone())
             .collect();
+        // A harness file that does not load offers no model: the tab still shows the schedules.
+        let models: Vec<String> = harness::load(&st.paths)
+            .map(|h| h.models.into_keys().collect())
+            .unwrap_or_default();
         Ok(json!({
+            "models": models,
             "schedules": schedules::list(&st.conn, None, true, now, &chrono::Local)?,
             "targets": {
                 "resident": residents,
@@ -483,6 +490,7 @@ fn schedule_act(
             at: opt("at"),
             reason: text_of(body, "reason"),
             enabled: true,
+            model: opt("model"),
         };
         let id = schedules::add(
             &st.paths,
@@ -505,14 +513,17 @@ fn schedule_act(
             Ok(json!({ "id": n, "changed": changed }))
         }
         "edit" => {
-            // An absent key keeps its value; an empty rule is refused.
+            // An absent key keeps its value; an empty rule is refused, an empty model gives back
+            // the one of the agent.
             let opt = |k: &str| body.contains_key(k).then(|| text_of(body, k));
             let new = schedules::Edit {
                 cron: opt("cron"),
                 at: opt("at"),
                 reason: opt("reason"),
+                model: opt("model"),
             };
             schedules::edit(
+                &st.paths,
                 &st.cfg.wake,
                 &mut st.conn,
                 n,
@@ -645,8 +656,8 @@ fn body_keys(target: &str, id: &str, action: &str) -> &'static [&'static str] {
         ("annotations", _) => &["key", "body"],
         ("memory", "set") => &["agent", "key", "body", "expires"],
         ("memory", "remove") => &["agent", "key"],
-        ("schedules", "edit") => &["cron", "at", "reason"],
-        ("schedules", "create") => &["target_kind", "target", "cron", "at", "reason"],
+        ("schedules", "edit") => &["cron", "at", "reason", "model"],
+        ("schedules", "create") => &["target_kind", "target", "cron", "at", "reason", "model"],
         _ => &[],
     }
 }
@@ -815,6 +826,7 @@ fn first_skipper_pass(st: &mut State, id: i64) -> Value {
         &mut st.conn,
         id,
         "epic created: preliminary study",
+        None,
         "board",
     );
     match launched {

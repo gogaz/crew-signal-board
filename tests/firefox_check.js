@@ -1606,6 +1606,95 @@ async function scheduleEditChecks(b, { list, row, three, seven }) {
   assert.equal(of(seven).cron, null);
 }
 
+// Change `model-choice`: the model of a schedule in the form, in the modal and in the row.
+async function scheduleModelChecks(b, { list, row, three, five }) {
+  const modal = `document.querySelector('[data-schedule-modal]')`;
+  const field = `${modal}.querySelector('[data-schedule-edit-model]')`;
+  const form = `document.querySelector('[data-form="schedule"]')`;
+  const input = `${form}.querySelector('[data-schedule-model-input]')`;
+  const names = (sel) => b.eval(`[...${sel}.options].map((o) => o.value)`);
+  const pick = (sel, v) => b.eval(`(() => { const x = ${sel}; x.value = ${JSON.stringify(v)}; x.dispatchEvent(new Event('change')); })()`);
+  const of = (n) => list().find((x) => x.id === n);
+  const openRow = async (n) => {
+    await b.eval(`${row(n)}.querySelector('[data-schedule-reason]').click()`);
+    await waitFor(b, `${modal} && ${modal}.dataset.scheduleModal === '${n}'`, 'modal of the schedule');
+  };
+  const save = async () => {
+    await b.eval(`${modal}.querySelector('[data-act="schedule-save"]').click()`);
+    await waitFor(b, `!${modal}`, 'saved', 15000);
+  };
+  const shown = `${row(three)}.querySelector('[data-schedule-model]')`;
+
+  // Without `models`: no choice.
+  assert.equal(await b.eval(`!!${input}`), false, 'no model declared: no choice in the form');
+  setHarness({ ...HARNESS, models: { default: ['--model', 'm-1'], strong: ['--model', 'm-2'] } });
+  await b.eval(`${D}.loadSchedules()`);
+  await waitFor(b, input, 'choice in the form', 15000);
+  assert.deepEqual(await names(input), ['', 'default', 'strong']);
+
+  // "Model chosen in the modal", the choice of the agent first; the rule does not leave.
+  await openRow(three);
+  assert.deepEqual([await names(field), await b.eval(`${field}.value`)], [['', 'default', 'strong'], '']);
+  await pick(field, 'strong');
+  await b.screenshot(path.join(OUT, 'schedule-model-modal.png'));
+  const cron = of(three).cron;
+  await save();
+  await waitFor(b, `${shown} && ${shown}.textContent === 'strong'`, 'model in the row', 15000);
+  assert.deepEqual([of(three).model, of(three).cron], ['strong', cron]);
+
+  // A name that left the harness stays chosen, and the first choice clears it.
+  setHarness({ ...HARNESS, models: { default: ['--model', 'm-1'] } });
+  await b.eval(`${D}.loadSchedules()`);
+  await waitFor(b, `${input}.options.length === 2`, 'one name left', 15000);
+  await openRow(three);
+  assert.deepEqual([await names(field), await b.eval(`${field}.value`)], [['', 'default', 'strong'], 'strong']);
+  await pick(field, '');
+  await save();
+  await waitFor(b, `!${shown}`, 'no model in the row', 15000);
+  assert.equal(of(three).model, null);
+
+  // A job has no choice, in the modal and in the form.
+  await openRow(five);
+  assert.equal(await b.eval(`!!${field}`), false, 'no model for a job');
+  await b.eval(`${modal}.querySelector('.close').click()`);
+  await waitFor(b, `!${modal}`, 'closed');
+  await pick(`${form}.querySelector('[data-schedule-kind]')`, 'job');
+  await waitFor(b, `!${input}`, 'no choice for a job in the form');
+  // "Collector": its kind enters the form when a source is declared.
+  const collectors = path.join(APP, 'collectors');
+  const had = fs.existsSync(collectors);
+  const source = path.join(collectors, 'zz-model.json');
+  fs.mkdirSync(collectors, { recursive: true });
+  fs.writeFileSync(source, JSON.stringify({ argv: ['true'], author: 'sentinel' }));
+  await b.eval(`${D}.loadSchedules()`);
+  await waitFor(b, `${KINDS}.includes('collector')`, 'kind collector', 15000);
+  await pick(`${form}.querySelector('[data-schedule-kind]')`, 'collector');
+  await waitFor(b, `${D}.scheduleForm.kind === 'collector'`, 'collector chosen');
+  await b.eval('window.__quiet()');
+  assert.equal(await b.eval(`!!${input}`), false, 'no choice for a collector');
+  if (had) fs.unlinkSync(source); else fs.rmSync(collectors, { recursive: true });
+
+  // The form creates a schedule with a model.
+  await b.eval(`${D}.loadSchedules()`);
+  await waitFor(b, `!${KINDS}.includes('collector')`, 'no source left', 15000);
+  await pick(`${form}.querySelector('[data-schedule-kind]')`, 'resident');
+  await waitFor(b, `${input} && [...${form}.querySelector('[data-schedule-name]').options].some((o) => o.value === 'captain')`, 'residents');
+  await pick(`${form}.querySelector('[data-schedule-name]')`, 'captain');
+  await pick(input, 'default');
+  await b.eval(`(() => { const x = ${form}.querySelector('[data-schedule-cron]'); x.value = '15 6 * * *'; x.dispatchEvent(new Event('input')); })()`);
+  await b.eval(`${form}.scrollIntoView()`);
+  await b.screenshot(path.join(OUT, 'schedule-model-form.png'));
+  await b.eval(`${form}.querySelector('[data-act="schedule-add"]').click()`);
+  await waitFor(b, `[...document.querySelectorAll('#schedules-panel [data-schedule-model]')].some((x) => x.textContent === 'default')`, 'created with its model', 15000);
+  const made = list().find((x) => x.cron === '15 6 * * *');
+  assert.equal(made.model, 'default');
+  assert.equal(await b.eval(`${input}.value`), '', 'the form forgets the model');
+  cliAs('cli', ['schedule', 'rm', String(made.id)]);
+  setHarness(HARNESS);
+  await b.eval(`${D}.loadSchedules()`);
+  await waitFor(b, `!${input} && !${row(made.id)}`, 'harness without a model', 15000);
+}
+
 // Change `schedules`: the "Schedules" tab (rows, words of a cron, last result, switch, "Run now",
 // "Remove" in two clicks, the form and its refusal, text as data), and the planned wakes of the
 // "Activity & events" tab.
@@ -1663,6 +1752,7 @@ async function scheduleChecks(b, url) {
   await waitFor(b, `${row(three)} && ${row(three)}.dataset.enabled === 'true'`, 'enabled', 15000);
 
   await scheduleEditChecks(b, { list, row, three, seven });
+  await scheduleModelChecks(b, { list, row, three, five });
 
   // "Run now" on the job: it starts, the rule stays.
   await b.eval(`${row(five)}.querySelector('[data-act="schedule-run"]').click()`);

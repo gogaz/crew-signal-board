@@ -765,3 +765,226 @@ fn the_tick_fires_a_due_schedule_once() {
     let out = tick_at(&r, "2026-12-07T09:27:00Z");
     assert!(!out.contains(&format!("schedule {n}")), "once: {out}");
 }
+
+/// Declares `models` on the test harness: one argument list per name.
+fn set_models(r: &Root, names: &[&str]) {
+    let mut h = r.test_harness();
+    h["models"] = names
+        .iter()
+        .map(|n| (n.to_string(), json!(["--model", format!("m-{n}")])))
+        .collect::<serde_json::Map<_, _>>()
+        .into();
+    r.set_harness(h);
+}
+
+/// The model that a session of the fake `claude` received, once this session is over.
+fn model_of(r: &Root, sid: &str) -> String {
+    let ended = "SELECT COUNT(*) FROM passes WHERE session = ?1 AND outcome IS NOT NULL";
+    wait_until("end of the session", || {
+        let n: i64 = db(r).query_row(ended, [sid], |x| x.get(0)).unwrap();
+        n == 1
+    });
+    let calls = r.fake_calls();
+    let call = calls.iter().find(|c| c["session"] == sid).unwrap();
+    let argv = call["argv"].as_array().unwrap();
+    let at = argv.iter().position(|a| a == "--model").unwrap();
+    argv[at + 1].as_str().unwrap().to_string()
+}
+
+/// The id of the session that a tick started.
+fn session_of(tick: &str) -> &str {
+    let rest = tick.split("): session ").nth(1).expect(tick);
+    rest.split_whitespace().next().unwrap()
+}
+
+/// Moves every pass back: the next tick may wake its agent at once.
+fn rest(r: &Root) {
+    db(r)
+        .execute("UPDATE passes SET at = '2026-01-01T00:00:00Z'", [])
+        .unwrap();
+}
+
+/// Spec `schedules`, "Strong pass once a week", "Model on a job", "Skipper asks a model", and an
+/// unknown name.
+#[test]
+fn a_schedule_names_a_model_of_the_harness() {
+    let r = setup("sched-model");
+    r.set_config("jobs", json!({ "cleanup": { "argv": ["true"] } }));
+    declare_patterns(&r);
+    set_models(&r, &["default", "strong"]);
+    let e = r.epic("Plan", "🧭").to_string();
+    let weekly = ["--cron", "0 10 * * 1", "--model", "strong"];
+    let add = |author: &str, target: [&str; 2], rest: &[&str]| {
+        run_as(
+            &r,
+            author,
+            &[&["schedule", "add"], &target[..], rest].concat(),
+        )
+    };
+    let me = format!("skipper-{e}");
+    let at = later(1, 9, 0);
+    for (author, target, rest, why) in [
+        (
+            "cli",
+            ["--job", "cleanup"],
+            weekly.to_vec(),
+            "takes no model",
+        ),
+        (
+            "cli",
+            ["--collector", "patterns"],
+            weekly.to_vec(),
+            "takes no model",
+        ),
+        (
+            "cli",
+            ["--resident", "captain"],
+            vec!["--cron", "0 10 * * 1", "--model", "huge"],
+            "default, strong",
+        ),
+        (
+            me.as_str(),
+            ["--skipper", e.as_str()],
+            vec!["--at", at.as_str(), "--model", "strong"],
+            "chooses no model",
+        ),
+    ] {
+        let (code, _, err) = add(author, target, &rest);
+        assert_eq!(code, Some(2), "{target:?}: {err}");
+        assert!(err.contains(why), "{target:?}: {err}");
+    }
+    assert_eq!(count(&r), 0, "nothing created");
+    let (code, out, err) = add("cli", ["--resident", "captain"], &weekly);
+    assert_eq!(code, Some(0), "{err}");
+    let n = id(&out);
+    assert_eq!(list_all(&r)[0]["model"], "strong");
+    let text = r.ok(&["schedule", "list"]);
+    assert!(text.contains("resident captain (model strong)\t"), "{text}");
+    let text = r.ok(&["schedule", "show", &n.to_string()]);
+    assert!(text.contains("\nmodel: strong\n"), "{text}");
+    let (code, out, err) = add("cli", ["--skipper", e.as_str()], &["--cron", "0 10 * * 1"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(show(&r, id(&out))["model"].is_null());
+}
+
+/// Spec `schedules`, "Order of the models": "Schedule before resident", the most recent wake of one
+/// session, the role `skipper`, `default`, and "Name removed from the harness".
+#[test]
+fn the_model_of_a_schedule_comes_first() {
+    let r = setup("sched-model-order");
+    set_models(&r, &["default", "light", "strong", "best"]);
+    let path = r.dir.join("residents.json");
+    let mut reg: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for x in reg["residents"].as_array_mut().unwrap() {
+        if x["id"] == "captain" {
+            x["model"] = "light".into();
+        }
+    }
+    std::fs::write(&path, reg.to_string()).unwrap();
+    let e = r.epic("Plan", "🧭").to_string();
+    let add = |target: [&str; 2], model: &str| {
+        let mut args = vec![
+            "schedule",
+            "add",
+            target[0],
+            target[1],
+            "--cron",
+            "0 10 * * 1",
+        ];
+        if !model.is_empty() {
+            args.extend(["--model", model]);
+        }
+        id(&r.ok_as("cli", &args)).to_string()
+    };
+    let captain = ["--resident", "captain"];
+    let (strong, best, plain) = (
+        add(captain, "strong"),
+        add(captain, "best"),
+        add(captain, ""),
+    );
+    let (epic, epic_plain) = (add(["--skipper", &e], "strong"), add(["--skipper", &e], ""));
+    let listener = add(["--resident", "listener"], "");
+    let fire = |n: &str| {
+        r.ok_as("cli", &["schedule", "run", n]);
+    };
+    let note = || {
+        db(&r)
+            .execute(
+                "INSERT INTO wakes (agent, kind, at) VALUES ('captain', 'note', '2099-01-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+    };
+    let woken = |what: &str, want: &str| {
+        rest(&r);
+        let out = r.ok_as("timer", &["tick"]);
+        assert_eq!(model_of(&r, session_of(&out)), want, "{what}: {out}");
+    };
+    fire(&strong);
+    woken("the schedule before the resident", "m-strong");
+    note();
+    woken("an event alone", "m-light");
+    fire(&plain);
+    woken("a schedule without a model", "m-light");
+    // The most recent wake that names a model wins over a more recent one that names none.
+    fire(&strong);
+    fire(&best);
+    fire(&plain);
+    note();
+    woken("several wakes, one session", "m-best");
+    fire(&epic);
+    woken("a skipper", "m-strong");
+    fire(&epic_plain);
+    woken("the role skipper names no model", "m-default");
+    fire(&listener);
+    woken("a resident without a model", "m-default");
+
+    // The name leaves the harness: no session, and the wake says why.
+    let done = r.fake_calls().len();
+    fire(&strong);
+    set_models(&r, &["default", "light", "best"]);
+    rest(&r);
+    let (code, out, _) = run_as(&r, "timer", &["tick"]);
+    assert_ne!(code, Some(0), "{out}");
+    assert!(out.contains("wake failed: captain"), "{out}");
+    let w = wakes_json(&r);
+    let why = w[0]["reason"].as_str().unwrap();
+    assert!(why.contains("'strong' is not declared"), "{why}");
+    assert_eq!(r.fake_calls().len(), done, "no session");
+}
+
+/// Spec `schedules`, "One-shot schedule": the schedule is gone, its wake keeps the model until the
+/// active hours.
+#[test]
+fn a_one_shot_schedule_leaves_its_model_on_the_wake() {
+    let r = setup("sched-model-once");
+    set_models(&r, &["default", "strong"]);
+    let at = later(1, 9, 0);
+    let n = id(&r.ok_as(
+        "cli",
+        &[
+            "schedule",
+            "add",
+            "--resident",
+            "captain",
+            "--at",
+            &at,
+            "--model",
+            "strong",
+        ],
+    ));
+    db(&r)
+        .execute(
+            "UPDATE schedules SET at = '2026-12-07T07:00:00Z' WHERE id = ?1",
+            [n],
+        )
+        .unwrap();
+    r.set_config("wake", json!({ "from": "09:00", "to": "19:00" }));
+    let out = tick_at(&r, "2026-12-07T07:01:00Z");
+    assert!(out.contains("outside the active hours"), "{out}");
+    assert_eq!(count(&r), 0, "the schedule is gone");
+    assert!(r.fake_calls().is_empty());
+    let out = tick_at(&r, "2026-12-07T09:01:00Z");
+    assert!(out.contains("woke captain (1 event)"), "{out}");
+    assert_eq!(model_of(&r, session_of(&out)), "m-strong");
+}
