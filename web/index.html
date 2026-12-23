@@ -353,11 +353,6 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
         <div><strong x-text="o.tool"></strong> outage: <span x-text="o.problem"></span></div>
         <div><strong>To do:</strong> <span class="md" x-html="fmt(o.action)"></span></div>
         <div class="outage-meta" x-text="outageMeta(o)" :title="'Since ' + date(o.first_seen) + ' · last report ' + date(o.last_seen)"></div>
-        <div class="cmd outage-cmd" x-show="outageCommand(o)">
-          <span>Explanation</span>
-          <input type="text" readonly :value="outageCommand(o)" @focus="$event.target.select()">
-          <button type="button" @click="copy(outageCommand(o), $event)" x-text="copied === outageCommand(o) ? 'Copied' : 'Copy'"></button>
-        </div>
         <div class="cmd outage-cmd" data-outage-login x-show="o.command">
           <span>Log in</span>
           <input type="text" readonly :value="o.command || ''" @focus="$event.target.select()">
@@ -365,8 +360,6 @@ header select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); 
                   title="Run this command in a terminal. The next tick checks the login and lifts the outage."></button>
         </div>
       </div>
-      <button type="button" data-act="explain-outage" @click="explainOutage(o)" :disabled="busy"
-              title="Opens an agent session that explains the outage and the fix step by step. Resume it later with the command shown.">💬 Explain</button>
       <button type="button" data-act="resolve-outage" @click="resolveOutage(o)" :disabled="busy"
               title="The outage is fixed: removes the banner. An agent that sees it again reports it again.">✓ Fixed</button>
     </div>

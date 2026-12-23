@@ -34,7 +34,7 @@ pub struct Local {
     pub bin: String,
     /// argv of a local pawn (with a worktree).
     pub pawn: Vec<String>,
-    /// argv of a session without a worktree: resident pass, outage, wake.
+    /// argv of a session without a worktree: resident pass, wake.
     pub session: Vec<String>,
     /// argv of a skipper pass (`{epic_dir}`: its work folder).
     #[serde(default)]

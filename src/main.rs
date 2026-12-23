@@ -795,7 +795,7 @@ enum OutageCmd {
     },
     /// Lists the open outages.
     List {
-        /// Includes the resolved outages.
+        /// Includes the resolved outages, and a failed PR watch before its third failure in a row.
         #[arg(long)]
         all: bool,
         #[arg(long)]

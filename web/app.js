@@ -2298,17 +2298,6 @@ function board() {
       return this.post('api/outages/' + o.id + '/resolve', {}, 'outageError');
     },
 
-    explainOutage: function (o) {
-      return this.post('api/outages/' + o.id + '/explain', {}, 'outageError');
-    },
-
-    // "claude --resume" command of the last session that explains the outage.
-    outageCommand: function (o) {
-      if (!/^[0-9a-f-]{36}$/.test(o.session_id || '')) return '';
-      var claude = this.info && this.info.claude ? quoteArg(this.info.claude) : 'claude';
-      return claude + ' --resume ' + o.session_id;
-    },
-
     outageMeta: function (o) {
       var self = this;
       var n = o.reports > 1 ? ' · ' + o.reports + ' reports, last ' + self.ago(o.last_seen) : '';

@@ -331,7 +331,7 @@ fn handle(st: &mut State, mut req: Request) {
             "board",
         )
         .and_then(|out| Ok(serde_json::to_value(out)?)),
-        ("outages", Ok(n)) => outage_act(st, n, &action, &body),
+        ("outages", Ok(n)) => outage_act(st, n, &body),
         ("questions", Ok(n)) => question_act(st, n, &action, &body),
         ("todos", Ok(n)) => todo_act(st, n, &action, &body),
         ("signals", _) => signal_act(st, &id, &action, &body),
@@ -540,7 +540,7 @@ fn token_ok(st: &State, req: &Request) -> bool {
     header(req, "X-Board-Token").is_some_and(|t| same(t, &st.token))
 }
 
-/// `/api/admiral`, `/api/epics`, `/api/epics/<id>/<launch|skipper-mode|close|keep>`, `/api/tasks`, `/api/tasks/<id>/<action>`, `/api/outages/<id>/<resolve|explain>`,
+/// `/api/admiral`, `/api/epics`, `/api/epics/<id>/<launch|skipper-mode|close|keep>`, `/api/tasks`, `/api/tasks/<id>/<action>`, `/api/outages/<id>/resolve`,
 /// `/api/questions/<id>/<answer|withdraw>`, `/api/todos/<id>/<done|drop>`, `/api/events/<id>/edit`,
 /// `/api/signals/<id|family>/<mute|unmute|task|epic>`, `/api/signals/annotate`, `/api/memory`,
 /// `/api/wakes/<id>/<cancel|skip-interval|skip-checks>`,
@@ -573,11 +573,7 @@ fn parse_action(path: &str) -> Option<(&'static str, String, String)> {
             &["state", "note", "launch", "unblock", "review", "resume"],
             id.parse::<i64>().is_ok(),
         ),
-        "outages" => (
-            "outages",
-            &["resolve", "explain"],
-            id.parse::<i64>().is_ok(),
-        ),
+        "outages" => ("outages", &["resolve"], id.parse::<i64>().is_ok()),
         "residents" => ("residents", &["launch"], db::check_agent(id).is_ok()),
         "epics" => (
             "epics",
@@ -657,16 +653,7 @@ fn check_body(target: &str, id: &str, action: &str, body: &BTreeMap<String, Valu
     Ok(())
 }
 
-fn outage_act(
-    st: &mut State,
-    id: i64,
-    action: &str,
-    body: &BTreeMap<String, Value>,
-) -> Result<Value> {
-    if action == "explain" {
-        let out = agents::explain_outage(&st.paths, &st.cfg, &mut st.conn, id, "board")?;
-        return Ok(serde_json::to_value(out)?);
-    }
+fn outage_act(st: &mut State, id: i64, body: &BTreeMap<String, Value>) -> Result<Value> {
     db::resolve_outage(
         &mut st.conn,
         &id.to_string(),
@@ -1163,10 +1150,7 @@ mod tests {
         assert_eq!(parse_action("/api/tasks/x/state"), None);
         assert_eq!(parse_action("/api/tasks/3/drop"), None);
         assert_eq!(parse_action("/api/tasks/3/investigate"), None);
-        assert_eq!(
-            parse_action("/api/outages/2/explain"),
-            Some(("outages", "2".into(), "explain".into()))
-        );
+        assert_eq!(parse_action("/api/outages/2/explain"), None);
         assert_eq!(parse_action("/api/outages/2/state"), None);
         assert_eq!(parse_action("/api/other/2/resolve"), None);
         assert_eq!(

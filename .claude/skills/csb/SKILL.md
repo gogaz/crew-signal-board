@@ -637,7 +637,7 @@ banner at the top of the page. The common contract says when to use it.
 
 ```bash
 csb outage report mcp:sentry --problem "search_issues: 401" --action "/mcp → Sentry → Authenticate"
-csb outage list                       # open: id, tool, "open", problem, action; --all, --json
+csb outage list                       # open: id, tool, "open", problem, action; --all (lifted ones too), --json
 csb outage resolve mcp:sentry --note "call ok"   # by tool or by id; code 1 if no open outage
 ```
 
@@ -646,11 +646,9 @@ csb outage resolve mcp:sentry --note "call ok"   # by tool or by id; code 1 if n
   `<id>: outage <tool> already open, report <n>`.
 - Tool: lowercase letters, digits and `: . _ -`, a letter first (`gh`, `mcp:sentry`, `db-ro`).
 - `--problem` and `--action` are required, one line each, `@file` or `@-` accepted.
+- One report is enough for the banner. Only the engine's `watch:<repo>` waits: the page and
+  `csb outage list` show it from the third failed PR watch in a row, `--all` from the first.
 - The operator clears the outage with "✓ Fixed" on the page, or an agent with `outage resolve`.
-- "💬 Explain" on the page launches a local agent session (template `prompts/outage.md`, argv
-  `session`, no worktree) that explains the outage and clears it with `outage resolve <id>`
-  when the operator confirms the repair. `outage list --json` gives `session_id`, the last
-  session launched this way (`null` otherwise).
 
 ## Lock a PR or a task
 
@@ -940,7 +938,7 @@ outcome line) change nothing. The engine asks no question and relaunches nothing
 with `csb show <id>`, then decide (relaunch with ✅ Ready or `update --state ready` by the operator,
 change the task, or reject it). `watch` and `report` are kinds of the engine: `csb event --kind`
 refuses them. A merged or closed PR wakes nobody after its `pr-merged` or `pr-closed` event: a
-comment or a check that comes later reaches no agent. The outage `watch:<repo>` says that the PR watch of a repo fails; the outage
+comment or a check that comes later reaches no agent. The outage `watch:<repo>` says that the PR watch of a repo failed three times in a row; the outage
 `pawn-report` that the reports of the cloud pawns cannot be read: until it is fixed, a pawn without
 a PR leaves no reason, so read its cloud session link before you relaunch it.
 

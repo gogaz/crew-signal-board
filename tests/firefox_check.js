@@ -530,14 +530,8 @@ async function outageChecks(b, url) {
   await b.eval(`window.scrollTo(0, 2000)`);
   assert.equal(await b.eval(`document.querySelector('.outage').getBoundingClientRect().top`), 0, 'banner stuck at the top on scroll');
   await b.eval(`window.scrollTo(0, 0)`);
-  assert.equal(await b.eval(`!!document.querySelector('.outage[data-outage="mcp:sentry"] [data-act="explain-outage"]')`), true, 'Explain button in the outage');
-  const before = calls().length;
-  await b.eval(`document.querySelector('.outage[data-outage="mcp:sentry"] [data-act="explain-outage"]').click()`);
-  await waitFor(b, `(() => { const i = document.querySelector('.outage[data-outage="mcp:sentry"] .outage-cmd input');
-    return i && i.offsetParent !== null && /--resume [0-9a-f-]{36}$/.test(i.value); })()`, 'resume command in the outage', 15000);
-  for (let i = 0; i < 50 && calls().length === before; i++) await new Promise((r) => setTimeout(r, 100));
-  assert.equal(calls().length, before + 1, 'one session launched by Explain');
-  assert.equal(await b.eval(`document.querySelectorAll('.outage img, .outage script').length`), 0, 'hostile text inert after Explain');
+  assert.equal(await b.eval(`[...document.querySelectorAll('.outage[data-outage="mcp:sentry"] > button')].map((x) => x.dataset.act).join()`),
+    'resolve-outage', 'one button, no "Explain"');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
   await b.screenshot(path.join(OUT, 'outage.png'));
   await b.eval(`document.querySelector('[data-act="resolve-outage"]').click()`);

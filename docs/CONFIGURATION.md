@@ -38,7 +38,7 @@ not name.
 | `residents.json` | Your residents, icons of the engine roles, contract. | Merges into `residents.json` by resident id; `roles` and `contract` win. | [RESIDENTS.md](RESIDENTS.md#the-registry) |
 | `skills/<skill>/` | Skills of your residents, `skipper` and `contract` included. | Each file replaces the file at the same path, or is added. | [RESIDENTS.md](RESIDENTS.md#replace-a-base-skill) |
 | `routines/<routine>.md` | A routine of your own. | Replaces the routine generated from `prompts/routine.md`. | [RESIDENTS.md](RESIDENTS.md#add-a-resident) |
-| `prompts/<name>.md` | Templates of the prompts: `pawn`, `review`, `outage`, `pass`, `wake`, `wake-events`, `collect`, `skipper`, `routine`. | Replaces `prompts/<name>.md`. | [Template variables](#template-variables) |
+| `prompts/<name>.md` | Templates of the prompts: `pawn`, `review`, `pass`, `wake`, `wake-events`, `collect`, `skipper`, `routine`. | Replaces `prompts/<name>.md`. | [Template variables](#template-variables) |
 | `collectors/` | Declarations `<source>.json`, their executables and the instruction files of collect agents. | Each file replaces the file at the same path, or is added. | [COLLECTORS.md](COLLECTORS.md#the-declaration) |
 | `tests/*.rs` | Your private tests of the repo. | Added: `make test` links them into `tests/`. | [TESTS.md](TESTS.md) |
 
@@ -249,8 +249,8 @@ JSON array, one object per PR, with exactly these fields: `url`, `title`, `state
 `UNKNOWN`), `merged_at` (text or `null`), `checks` (`NONE`, `PENDING`, `EXPECTED`, `SUCCESS` or a
 failure value), `review` (`NONE`, `APPROVED`, `CHANGES_REQUESTED`), and the counts `comments`,
 `reviews`, `threads`, `thread_comments`, `open_threads` (unresolved threads). A missing or
-unknown field, or a value of another type, rejects the whole output of the repo and opens the
-outage `watch:<repo>`.
+unknown field, or a value of another type, rejects the whole output of the repo: the watch
+failed. The third failure in a row shows the outage `watch:<repo>` on the page.
 
 ## `local/harness.json`
 
@@ -264,7 +264,7 @@ Entry `harness` (local agents):
 |---|---|---|
 | `bin` | yes | Binary: a name in the `PATH`, or a path (`~/` allowed, a relative path starts at the root). The systemd units have a fixed `PATH` ([systemd units](#systemd-units)): write a full path when the binary is not there. |
 | `pawn` | yes | Argument list of a local pawn, with a worktree. |
-| `session` | yes | Argument list of a session without a worktree: pass of a resident (by hand, by a collect, by the tick), outage. |
+| `session` | yes | Argument list of a session without a worktree: pass of a resident (by hand, by a collect, by the tick). |
 | `skipper` | no | Argument list of a skipper pass. Without it, a skipper launch exits with code 2. |
 | `skills_dir` | no | Folder where `csb skills sync` links each assembled skill, and the variable `{skills_dir}`. |
 | `memory_dir` | no | The variable `{memory_dir}`: a folder where your skills keep their memory. |
@@ -358,11 +358,10 @@ Templates of `prompts/` (replace one with `local/prompts/<name>.md`):
 | `{conventions}` | `pawn`, `review` | `conventions` of the repo. |
 | `{branch_suffix}` | `pawn` | `-t<id>`: the end of the branch name of the pawn. The PR watch links the PR to its task by it. The only place where the pawn template names the task. |
 | `{guest_note}` | `pawn` | The rules of a guest repo, empty for a home repo. |
-| `{board}` | `outage`, `skipper`, `wake`, `wake-events` | The `csb` command of the agent, as in the argument lists. |
+| `{board}` | `skipper`, `wake`, `wake-events` | The `csb` command of the agent, as in the argument lists. |
 | `{root}`, `{epic_dir}`, `{default_repo_dir}` | `skipper` | As in the argument lists. |
-| `{id}` | `outage`, `skipper` | Id of the outage or of the epic. |
-| `{skill}` | `outage`, `skipper` | Path of the skill of the CLI, `.claude/skills/csb/SKILL.md`. In `routine`: the skill of the resident. |
-| `{outage}` | `outage` | The outage, as data. |
+| `{id}` | `skipper` | Id of the epic. |
+| `{skill}` | `skipper` | Path of the skill of the CLI, `.claude/skills/csb/SKILL.md`. In `routine`: the skill of the resident. |
 | `{file}` | `pass`, `wake`, `wake-events` | The routine file of the resident. In `backup.command`: the dump. |
 | `{uploads}` | `pass`, `wake`, `wake-events`, `skipper` | Folder of the pasted images. |
 | `{pr}` | `review` | URL of the PR. |

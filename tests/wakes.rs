@@ -292,8 +292,8 @@ fn a_running_resident_keeps_its_wake_and_titles_stay_out() {
     });
 }
 
-/// "Watch fails", "gh is not logged in": the tick still delivers, exits with code 2, opens the
-/// outage, and the next complete watch lifts it.
+/// "Watch fails", "gh is not logged in": the tick still delivers, exits with code 2, reports the
+/// outage, listed from the third failure in a row, and the next complete watch lifts it.
 #[test]
 fn a_failed_watch_does_not_stop_the_tick() {
     let r = setup("wake-watch-fails");
@@ -304,6 +304,12 @@ fn a_failed_watch_does_not_stop_the_tick() {
     assert_eq!(code, Some(2), "{out}");
     assert!(out.contains("watch failed: app"), "{out}");
     assert!(out.contains("woke reviewer"), "{out}");
+    assert_eq!(r.ok(&["outage", "list"]), "", "hidden at 1 failure");
+    let all = r.ok(&["outage", "list", "--all"]);
+    assert!(all.contains("watch:app\topen"), "{all}");
+    tick(&r, &[]);
+    assert_eq!(r.ok(&["outage", "list"]), "", "hidden at 2 failures");
+    tick(&r, &[]);
     assert!(r.ok(&["outage", "list"]).contains("watch:app"));
     let db = rusqlite::Connection::open(r.dir.join("board.db")).unwrap();
     let n: i64 = db

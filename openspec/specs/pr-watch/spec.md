@@ -45,12 +45,21 @@ The watch MUST NOT write to GitHub nor to the clone of a repo.
 
 ### Requirement: Failed watch
 When the command of a repo fails, times out or prints an invalid output, the watch SHALL write
-nothing for this repo, open the outage `watch:<repo key>`, and continue with the other repos. The
-next complete watch of this repo SHALL lift the outage.
+nothing for this repo, report the outage `watch:<repo key>`, and continue with the other repos. The
+next complete watch of this repo SHALL lift the outage. The page, its notifications and
+`csb outage list` SHALL show this outage from the third failure in a row.
 
 #### Scenario: gh is not logged in
-- **WHEN** the command exits with a non-zero code on the repo `main`
+- **WHEN** the command exits with a non-zero code on the repo `main` on three ticks in a row
 - **THEN** the snapshot of `main` does not change, no event is recorded, and the page shows the outage `watch:main`
+
+#### Scenario: Laptop closed during a tick
+- **WHEN** the watch of `main` fails once, the laptop sleeps for 8 hours, and the next watch is complete
+- **THEN** the page never shows `watch:main`, and `csb outage list --all` lists it as lifted
+
+#### Scenario: Outage of an agent
+- **WHEN** one agent reports once an outage of `mcp:sentry`
+- **THEN** the page shows it at once
 
 ### Requirement: Snapshot
 The watch SHALL keep, for each PR, its PR key, its title, its branch, its head sha, its state (`open`, `merged`

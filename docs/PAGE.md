@@ -28,10 +28,10 @@ same during the session of the browser tab. The header and the outages show in e
 - **❓ N questions** and **☑️ N actions to do**, in the header after the PR slots: the open questions
   and to-dos, each hidden at zero, in every view. The header stays on screen when the page scrolls.
 - **Outage banner**, in red at the very top: a tool of the agents is down and waits for an action
-  from you (expired token, OAuth to redo). It says what to do. "💬 Explain" opens a local session
-  that explains the cause and the repair step by step; the outage then shows the command
-  `claude --resume <session>` to resume it. "✓ Fixed" removes it; an agent that sees the outage
-  again puts it back. The tab title then starts with "⚠". The outage `login` (the harness is logged
+  from you (expired token, OAuth to redo). It says what to do. "✓ Fixed" removes it; an agent that sees the outage
+  again puts it back. An outage shows at its first report, except `watch:<repo>`: a failed PR watch
+  shows at the third failure in a row, about 5 minutes. A network cut that ends alone, as when you
+  close the laptop during a tick, shows nothing. The tab title then starts with "⚠". The outage `login` (the harness is logged
   out) shows the login command with a Copy button; run it in a terminal, and the next tick lifts
   the outage and starts what waited.
 - **Decisions to make**, on top of "Tasks": the open questions of the agents (`csb ask`). A

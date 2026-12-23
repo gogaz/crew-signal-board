@@ -594,11 +594,12 @@ fn read_repo(cfg: &Config, repo: &repos::Repo) -> std::result::Result<Vec<Read>,
 
 /// Tool of the outage of a failed watch of a repo.
 pub fn outage_tool(repo_key: &str) -> String {
-    format!("watch:{repo_key}")
+    format!("{}{repo_key}", db::WATCH_OUTAGE)
 }
 
 /// Step 2 of the tick: the watch of every repo of the registry. A failed repo writes nothing,
-/// opens the outage `watch:<repo>` and does not stop the others; the next complete watch lifts it.
+/// reports the outage `watch:<repo>` and does not stop the others; the next complete watch lifts it.
+/// The outage shows from the third failure in a row (`db::outages`).
 pub fn run(
     _paths: &Paths,
     cfg: &Config,
@@ -1193,6 +1194,36 @@ mod tests {
         assert_eq!(state(&c, t), ("in-review".into(), Some(URL.into())));
         let w = events(&c, t, "watch");
         assert!(w.len() == 1 && w[0].contains("pull/124"), "{w:?}");
+    }
+
+    /// "Laptop closed during a tick", "gh is not logged in": the outage shows from the third
+    /// failure in a row. The repo of the unit tests has no folder, so each `run` fails; the lift is
+    /// the one of a complete watch (`tests/wakes.rs` runs a real one).
+    #[test]
+    fn a_failed_watch_shows_at_the_third_failure_in_a_row() {
+        let mut c = db::memory();
+        let paths = Paths::new(Some("/nonexistent".into()));
+        let cfg: Config = serde_json::from_value(serde_json::json!({
+            "default_repo_dir": "/nonexistent", "pr_watch": ["echo", "[]"],
+        }))
+        .unwrap();
+        let tool = outage_tool("app");
+        let fail = |c: &mut Connection| {
+            assert!(run(&paths, &cfg, c, "timer", false).unwrap().1, "failed");
+        };
+        let shown = |c: &Connection| db::outages(c, false).unwrap().len();
+        fail(&mut c);
+        fail(&mut c);
+        assert_eq!(shown(&c), 0, "2 failures");
+        assert_eq!(db::outages(&c, true).unwrap()[0].reports, 2, "in --all");
+        db::resolve_outage(&mut c, &tool, "timer", "next watch complete").unwrap();
+        fail(&mut c);
+        fail(&mut c);
+        assert_eq!(shown(&c), 0, "the success starts the count again");
+        fail(&mut c);
+        assert_eq!(db::outages(&c, false).unwrap()[0].tool, tool, "3 in a row");
+        db::report_outage(&mut c, "mcp:sentry", "401", "/mcp", "sentinel").unwrap();
+        assert_eq!(shown(&c), 2, "another outage shows at its first report");
     }
 
     #[test]

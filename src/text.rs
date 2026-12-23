@@ -1,6 +1,6 @@
 //! Text rendering of a task, for `csb show`, `csb list` and the prompts.
 
-use crate::db::{self, Event, Outage, Task, Todo};
+use crate::db::{self, Event, Task, Todo};
 
 /// A full task with its history, as readable text.
 pub fn task_text(t: &Task, events: &[Event]) -> String {
@@ -274,19 +274,6 @@ pub fn epic_children_text(children: &[Task]) -> String {
         out.push(format!("#{}\t{}\t{pr}\t{}", c.id, c.state, c.title));
     }
     out.join("\n")
-}
-
-/// An open outage as readable text, for the `outage.md` prompt.
-pub fn outage_text(o: &Outage) -> String {
-    [
-        format!("Outage #{}: {}", o.id, o.tool),
-        format!("Problem: {}", o.problem),
-        format!("Proposed action: {}", o.action),
-        format!("Reporters: {} ({} reports)", o.reporters, o.reports),
-        format!("First report: {}", o.first_seen),
-        format!("Last report: {}", o.last_seen),
-    ]
-    .join("\n")
 }
 
 /// A to-do as readable text, for `csb todo show`: its head, its body, then its result.

@@ -81,8 +81,8 @@
   `data-filter="agent"` on the agent filter, `data-metric` on the metric cards of the feed,
   `data-week` on the week cards, `data-week-agent` on the rows of the agents and `data-pass` on the
   passes of the "Results" tab,
-  `data-outage` (tool) on the outages of the banner, `.outage-cmd` on the resume command of an
-  explained outage, `data-question` (id) on a question, `data-option` (number) on its answer
+  `data-outage` (tool) on the outages of the banner, `data-outage-login` on the login
+  command of the outage `login`, `data-question` (id) on a question, `data-option` (number) on its answer
   buttons, `data-act="run-skipper"` and `data-epic` (id) on the button of a skipper in the feed,
   `data-act="run-admiral"` on ⚓, `data-act="pawn"`, `"unblock"` and `"review"` on ♟️, 👊 and 👅, `data-row-acts` on the buttons of a row (board, epics areas, card of the kanban),
   `data-event` (id) on an event of the history, `data-event-toggle` (`aria-expanded`) on its line
@@ -171,7 +171,7 @@
 
 ## Prompts (`prompts/`)
 
-- The content of the task goes in a `<task>…</task>` block (an outage: `<outage>…</outage>`),
+- The content of the task goes in a `<task>…</task>` block,
   preceded by the sentence that says it is data. Never put text from the database outside this
   block, except the id.
 - A new data block goes in `DATA_BLOCKS` of `src/agents.rs`, so that its value cannot close it.

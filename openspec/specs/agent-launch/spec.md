@@ -1,14 +1,14 @@
 # agent-launch Specification
 
 ## Purpose
-Launch a Claude session (pawn, resident pass, skipper pass, review pawn, outage) from the page or the
+Launch a Claude session (pawn, resident pass, skipper pass, review pawn) from the page or the
 CLI, detached from the server, with a prompt where the text of the database stays data.
 
 ## Requirements
 
 ### Requirement: Prompt with the task as data
 The prompt SHALL come from a template of `prompts/`. The content of the task SHALL be in a
-`<task>…</task>` block (`<outage>…</outage>` for an outage) preceded by the sentence that says it is
+`<task>…</task>` block preceded by the sentence that says it is
 data. No text of the database MUST leave this block, except the id.
 
 #### Scenario: Instruction in a task

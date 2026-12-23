@@ -48,7 +48,6 @@ impl Root {
         let src = Path::new(env!("CARGO_MANIFEST_DIR"));
         for f in [
             "pawn.md",
-            "outage.md",
             "pass.md",
             "wake.md",
             "wake-events.md",

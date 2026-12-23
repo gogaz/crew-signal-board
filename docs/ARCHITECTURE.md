@@ -91,7 +91,7 @@ handles the requests one by one and keeps no connection open.
 | `web/index.html`, `web/app.js` | The page (Alpine.js). Embedded with `include_str!`. |
 | `web/vendor/alpine-3.17.5.min.js` | Alpine.js, vendored, embedded. |
 | `schema.sql` | Schema of the database (version 19), embedded. |
-| `prompts/pawn.md`, `prompts/outage.md`, `prompts/pass.md`, `prompts/wake.md`, `prompts/wake-events.md`, `prompts/collect.md`, `prompts/skipper.md`, `prompts/review.md` | Prompt templates, read at run time (`local/prompts/<name>.md` first). `review.md` is the light template of a review profile; a repo may name another one. |
+| `prompts/pawn.md`, `prompts/pass.md`, `prompts/wake.md`, `prompts/wake-events.md`, `prompts/collect.md`, `prompts/skipper.md`, `prompts/review.md` | Prompt templates, read at run time (`local/prompts/<name>.md` first). `review.md` is the light template of a review profile; a repo may name another one. |
 | `prompts/routine.md` | Template of the routine of a resident, rendered by the assembly into `out/routines/<routine>.md` (see Private folder and assembly). |
 | `residents.json` | Registry of the base residents: `captain`, `unblocker`, `cartographer`, `lookout` (see Resident registry). |
 | `skills/<skill>/` | Skills of the base: one per base resident, `skipper` and `contract` (see Base team). Assembled into `out/skills/`. |
@@ -196,7 +196,7 @@ When the assembly runs:
 | Moment | Failure |
 |---|---|
 | `csb skills sync`, `make install` | Code 2. |
-| Before each launch of an agent (`agents::prepare`): `out/` only, without the links | Launch refused, code 2. Except "Explain" of an outage: the session starts anyway, to explain the outage `csb:skills`. |
+| Before each launch of an agent (`agents::prepare`): `out/` only, without the links | Launch refused, code 2. |
 | After a successful `csb lock pass:<routine>` (first command of a routine of the app): `out/` only | Outage `csb:skills` opened, lock taken anyway. The pass runs with the previous output. A successful assembly clears the outage. |
 
 Known limit: a routine of the app reads its file before its lock. A routine changed without
@@ -383,9 +383,10 @@ binary is refused.
   `tool`, `problem`, `action`, `reporters` (authors, separated by `, `), `reports` (number of
   reports), `first_seen`, `last_seen`, `resolved_at`, `resolved_by`, `resolve_note`. A partial
   unique index (`tool` where `resolved_at IS NULL`) keeps one open outage for each tool: a new
-  report updates the open outage. A cleared outage stays as history. `session_id`: the last session
-  launched by "Explain", `NULL` otherwise. The page derives the command `claude --resume
-  <session_id>` from it. `/api/board` adds `command` to the outage of `login` (the login command
+  report updates the open outage. A cleared outage stays as history. A `watch:<repo>` outage stays out
+  of `/api/board` and `csb outage list` below three reports (`db::outages`); `csb outage list --all`
+  shows it. `session_id` holds the sessions of a removed feature: no code writes it, the column
+  stays for the history. `/api/board` adds `command` to the outage of `login` (the login command
   of the harness, computed at the request, not stored); the banner shows it in a "Log in" row.
 
 - `locks`: locks against duplicate work. `key` (primary key), `author`, `at`, `expires_at`, `note`.
@@ -826,7 +827,6 @@ each launch sets:
 | Pass of a resident by hand, by a collect, by the tick, an `unblock-asked` request included (`pass.md`, `wake.md`, `wake-events.md`) | the routine of the resident | the resident id (`prompts/routine.md`: `--author {agent}`) |
 | Skipper (`prompts/skipper.md`) | `skipper-<epic id>` | `skipper-<epic id>` |
 | Collect agent (`prompts/collect.md`) | `collector` | none: it writes nowhere |
-| Outage (`prompts/outage.md`) | `outage-<id>` | none: `--author` left out |
 
 The `--author` flag is a declared name, not an authentication: a process without the variable signs
 what it wants. See Security.
@@ -1403,7 +1403,6 @@ All the routes first check `Host` (∈ `127.0.0.1:<port>`, `localhost:<port>`).
 | POST | `/api/memory` | `{ "agent", "key", "body", "expires"? }` | Writes a version of the memory entry, author `board`. `expires`: ISO date or `<n>d`, empty or absent: none. Response: `{ "changed" }`. 400: unknown agent, invalid key, key of a task or a signal, empty or long text, invalid expiry, or another key. |
 | POST | `/api/memory/remove` | `{ "agent", "key" }` | Removes the entry (empty version, author `board`). 404: no entry. 400: unknown agent or another key. |
 | POST | `/api/outages/<id>/resolve` | `{ "note"? }` | Clears an open outage (author `board`). 404 if it is already cleared. |
-| POST | `/api/outages/<id>/explain` | `{}` | Launches a local session that explains the outage (see Launch of an agent) and notes `session_id` on the outage. Response: `{ "session_id", "log", "unit" }`. 404 if the outage is cleared. |
 
 The `/api/*` routes require the header `X-Board-Token`. The POST requests also require `Origin`
 equal to `http://<Host>` and `Content-Type: application/json`, with a body of 64 KiB at most. Only
@@ -1524,7 +1523,7 @@ uses.
 | The agents read text that others wrote. | PR descriptions, comments and diffs, task texts, signal titles and collected sources reach the prompts. The data blocks and the sentence that marks them as data lower the risk, they do not remove it. | A hostile text can steer an agent, which acts with your GitHub and harness credentials. |
 | The tool lists are not a sandbox. | The `pawn`, `session` and `skipper` lists of the examples set no permission mode, so your own harness settings add to them. No list bounds the remote session of a cloud pawn. | Check your default permission mode and your allow rules before you launch agents. |
 
-A value that the templates put in a data block (`<task>`, `<outage>`, `<instructions>`,
+A value that the templates put in a data block (`<task>`, `<instructions>`,
 `<known-signals>`, `<signals>`, `<events>`) cannot close its block: `agents::render` writes a
 closing tag of the block as `<\/tag`.
 
@@ -1553,7 +1552,7 @@ Entry `harness` (local agents, detached with a log):
 |---|---|---|
 | `bin` | yes | Name in the `PATH` or path (`~/` allowed, a relative path starts at the root of the board). Not found: code 2 that cites the field `bin`. No fallback to another folder. |
 | `pawn` | yes | Argument list of a local pawn (with a worktree). |
-| `session` | yes | Argument list of a session without a worktree: pass of a resident (by hand, by a collect, by the tick), outage. |
+| `session` | yes | Argument list of a session without a worktree: pass of a resident (by hand, by a collect, by the tick). |
 | `skipper` | no | Argument list of a skipper pass. Absent: a skipper launch exits with code 2 and cites `skipper`. |
 | `skills_dir` | no | Folder of the links of `csb skills sync`, and variable `{skills_dir}`. |
 | `memory_dir` | no | Variable `{memory_dir}` of the assembled skills and of the templates. |
@@ -1591,11 +1590,11 @@ Remaining couplings to Claude Code, outside the declaration:
 | `web/app.js` | Links `claude://code/continue?session=…` and commands `claude --resume <id>` (with the path of `/api/info`, field `claude`). |
 | `agents::launch` | Text `claude --resume <sid>` of the launch event and `source_ref` `claude-session:<sid>`. |
 | `Paths::skill` | `.claude/skills/csb/SKILL.md`, development file of the board. |
-| Names of sessions and worktrees | `csb #<id> pawn`, `csb outage #<id>`, `csb epic #<id> skipper`, `csb <routine>`, `csb collect <source>`, `csb review <slug>#<n>`, worktrees `csb-<id>-<sid8>`: they follow the project name. |
+| Names of sessions and worktrees | `csb #<id> pawn`, `csb epic #<id> skipper`, `csb <routine>`, `csb collect <source>`, `csb review <slug>#<n>`, worktrees `csb-<id>-<sid8>`: they follow the project name. |
 
 ## Launch of an agent
 
-Launch types (`agents::Kind`): `pawn`, `outage`, `pass`, `skipper`, `wake`, `wake-events` and `review`. The template of a launch is `prompts/<type>.md` (with the
+Launch types (`agents::Kind`): `pawn`, `pass`, `skipper`, `wake`, `wake-events` and `review`. The template of a launch is `prompts/<type>.md` (with the
 overlay of `local/prompts/`), except a `review`: its template is the one that the review profile of
 the repo of the PR names (see Review pawn). The file of `runs/` carries the type in its name, and
 `<type>-<id>` is a valid author (`pawn-40`, `review-40`).
@@ -1662,14 +1661,6 @@ the session. Log: <path>`. `agent-end` then writes the `.end` file, launches not
 exits 0: an error goes to the journal and leaves the unit result alone.
 
 `{bin}`: field `bin` of `local/harness.json`, a name in the `PATH` or a path (see Harness).
-
-An outage is launched in a local session without a worktree (list `session` of
-`local/harness.json`), by `agents::explain_outage`: template `prompts/outage.md` (`{id}`,
-`{outage}`, `{board}`, `{skill}`), run files `runs/<date>-p<id>-outage-local-<sid8>.*`, same
-`detach`. The run file carries `outage_id` instead of `task_id`: no task event is written,
-`agent-run` notes nothing at the end. The trace of the launch is the column `session_id` of the
-outage. The link `claude://code/continue` is not used here: it targets the `local_<id>` sessions of
-the desktop app, not a session of the CLI.
 
 Pasted images: the text that an agent receives keeps the reference `![image](uploads/<name>)`. The
 template `pawn.md` receives `{images}`, an empty line if the task cites no image. Otherwise, in
@@ -2128,8 +2119,11 @@ changes is enough), and five counts `comments`, `reviews`, `threads`, `thread_co
 unknown field, or a value of another type, makes the output of the repo invalid as a whole. csb
 parses its own names, not those of `gh`: another forge needs only a script that prints the same
 array. A script that gives a failure value while a check runs is still accepted: its
-`pr-checks-failed` then comes before the end of the checks. A failed command, a timeout or an invalid output writes nothing for the repo, opens the
-outage `watch:<repo>` and does not stop the other repos; the next complete watch lifts it.
+`pr-checks-failed` then comes before the end of the checks. A failed command, a timeout or an invalid output writes nothing for the repo, reports the
+outage `watch:<repo>` and does not stop the other repos; the next complete watch lifts it. The reports
+of the open outage are the failures in a row: the page, its notifications and `csb outage list` show
+it from the third one (`db::outages`), so a network cut that ends alone, as a laptop closed during a
+tick, shows no banner. The log of the tick names each failure.
 
 Snapshot (`prs`): `checks` is `passed` for `SUCCESS`, `pending` for `PENDING` and `EXPECTED`,
 `none` for `NONE`, `failed` for any other value; `conflict` follows `mergeable`, and `UNKNOWN`

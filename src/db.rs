@@ -2416,6 +2416,7 @@ pub struct Outage {
     pub resolved_at: Option<String>,
     pub resolved_by: Option<String>,
     pub resolve_note: String,
+    /// Session of the former "Explain" of the page. No code writes it: kept for the old rows.
     pub session_id: Option<String>,
     /// Command that the operator runs to fix the outage, given by the engine (the login command
     /// for the outage of `login`). Not stored.
@@ -2446,6 +2447,13 @@ impl Outage {
 const OUTAGE_SELECT: &str = "SELECT id, tool, problem, action, reporters, reports, first_seen, \
     last_seen, resolved_at, resolved_by, resolve_note, session_id FROM outages";
 
+/// Start of the tool of the outage of a failed PR watch: `watch:<repo key>`.
+pub const WATCH_OUTAGE: &str = "watch:";
+
+/// Reports of an open `watch:` outage before it shows. The next complete watch lifts it, so its
+/// reports are the failures in a row: a network cut that ends alone never reaches the operator.
+const WATCH_REPORTS_SHOWN: i64 = 3;
+
 /// Tool name: lower case, digits and `:._-`, a letter first (`gh`, `mcp:sentry`).
 pub fn check_tool(tool: &str) -> Result<()> {
     let ok = tool.len() <= 64
@@ -2471,17 +2479,6 @@ pub fn open_outage(conn: &Connection, tool: &str) -> Result<Option<Outage>> {
 pub fn open_outage_by_id(conn: &Connection, id: i64) -> Result<Option<Outage>> {
     let sql = format!("{OUTAGE_SELECT} WHERE id = ?1 AND resolved_at IS NULL");
     Ok(conn.query_row(&sql, [id], Outage::from_row).optional()?)
-}
-
-/// Records the last session launched to explain an outage.
-pub fn set_outage_session(conn: &mut Connection, id: i64, session_id: &str) -> Result<()> {
-    write(conn, |tx| {
-        tx.execute(
-            "UPDATE outages SET session_id = ?1 WHERE id = ?2",
-            params![session_id, id],
-        )?;
-        Ok(())
-    })
 }
 
 /// Reports an outage. An open outage of the same tool is updated. Returns the outage and
@@ -2552,12 +2549,16 @@ pub fn resolve_outage(
     })
 }
 
-/// Open outages (the oldest first), or all with `all` (the most recent first).
+/// Open outages (the oldest first), or all with `all` (the most recent first). The open ones leave
+/// out a `watch:` outage with less than `WATCH_REPORTS_SHOWN` reports.
 pub fn outages(conn: &Connection, all: bool) -> Result<Vec<Outage>> {
     let sql = if all {
         format!("{OUTAGE_SELECT} ORDER BY last_seen DESC, id DESC")
     } else {
-        format!("{OUTAGE_SELECT} WHERE resolved_at IS NULL ORDER BY first_seen, id")
+        format!(
+            "{OUTAGE_SELECT} WHERE resolved_at IS NULL AND NOT (tool LIKE '{WATCH_OUTAGE}%' \
+             AND reports < {WATCH_REPORTS_SHOWN}) ORDER BY first_seen, id"
+        )
     };
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], Outage::from_row)?;

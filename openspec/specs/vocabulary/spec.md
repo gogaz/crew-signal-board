@@ -47,7 +47,7 @@ The sections of a task SHALL be `facts`, `expected`, `limits`, `out_of_scope`, `
 ### Requirement: Agents, residents and roles of the engine
 An agent SHALL be a resident of the registry or a role of the engine. The roles of the engine SHALL be
 `pawn`, `skipper`, `admiral`, `collector`, `auditor` and `review`. The reserved authors SHALL be
-`board`, `operator`, `cli` and `timer`. The launches SHALL be of type `pawn`, `outage`, `pass`,
+`board`, `operator`, `cli` and `timer`. The launches SHALL be of type `pawn`, `pass`,
 `skipper`, `wake` or `review`, with the template `prompts/<type>.md`, except a
 `review`, whose template the review profile of the repo names. csb MUST NOT read
 `prompts/pr-pass.md`.

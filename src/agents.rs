@@ -17,8 +17,6 @@ use std::time::Duration;
 pub enum Kind {
     /// A pawn that works on the task.
     Pawn,
-    /// A session that explains a tool outage to the operator.
-    Outage,
     /// A resident pass launched by hand from the page.
     Pass,
     /// A pass of the skipper of an epic.
@@ -32,9 +30,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Pawn,
-        Kind::Outage,
         Kind::Pass,
         Kind::Skipper,
         Kind::Wake,
@@ -45,7 +42,6 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Kind::Pawn => "pawn",
-            Kind::Outage => "outage",
             Kind::Pass => "pass",
             Kind::Skipper => "skipper",
             Kind::Wake => "wake",
@@ -58,11 +54,9 @@ impl Kind {
 /// Everything that `csb agent-run` needs, written to `runs/<base>.json`.
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Run {
-    /// Absent for an outage: no task event is written.
+    /// Absent for a session without a task: no task event is written.
     #[serde(default)]
     pub task_id: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub outage_id: Option<i64>,
     /// Id of the routine of a resident launched by hand: pass and lock to close at the end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine: Option<String>,
@@ -133,7 +127,7 @@ pub fn uuid4() -> Result<String> {
 
 /// Variables that the engine gives to the templates: a key of `vars` with the same name is refused
 /// (`config::check_vars`).
-pub const ENGINE_VARS: [&str; 42] = [
+pub const ENGINE_VARS: [&str; 41] = [
     "agent",
     "author",
     "base_branch",
@@ -157,7 +151,6 @@ pub const ENGINE_VARS: [&str; 42] = [
     "mode",
     "n",
     "name",
-    "outage",
     "pr",
     "prompt",
     "reason",
@@ -184,9 +177,8 @@ pub fn user_values(vars: &BTreeMap<String, String>) -> HashMap<&str, String> {
 }
 
 /// The variables that the templates put in a data block, with the tag of the block.
-const DATA_BLOCKS: [(&str, &str); 6] = [
+const DATA_BLOCKS: [(&str, &str); 5] = [
     ("task", "task"),
-    ("outage", "outage"),
     ("instructions", "instructions"),
     ("known", "known-signals"),
     ("signals", "signals"),
@@ -268,11 +260,10 @@ pub fn harness_bin(paths: &Paths, h: &Harness) -> Result<PathBuf> {
     harness::find_bin(&h.harness.bin, "bin", &paths.root, std::env::var_os("PATH"))
 }
 
-/// What an agent works on: a task, an outage to explain, a resident pass, or an epic.
+/// What an agent works on: a task, a resident pass, or an epic.
 #[derive(Clone, Copy, Debug)]
 enum Source<'a> {
     Task(i64),
-    Outage(i64),
     Routine(&'a str),
     Epic(i64),
     /// A PR key, with the task that carries it (author of the verdict).
@@ -296,7 +287,6 @@ impl Source<'_> {
     fn tag(self) -> String {
         match self {
             Source::Task(id) => format!("t{id}"),
-            Source::Outage(id) => format!("p{id}"),
             Source::Routine(id) => id.to_string(),
             Source::Epic(id) => format!("e{id}"),
             Source::Pr(key, _) => format!("pr{}", pr_parts(key).1),
@@ -306,7 +296,6 @@ impl Source<'_> {
     fn name(self, kind: Kind) -> String {
         match self {
             Source::Task(id) => format!("csb #{id} {}", kind.name()),
-            Source::Outage(id) => format!("csb outage #{id}"),
             Source::Routine(id) => format!("csb {id}"),
             Source::Epic(id) => format!("csb epic #{id} skipper"),
             Source::Pr(key, _) => {
@@ -319,7 +308,6 @@ impl Source<'_> {
     fn worktree(self, sid8: &str) -> String {
         match self {
             Source::Task(id) => format!("csb-{id}-{sid8}"),
-            Source::Outage(id) => format!("csb-p{id}-{sid8}"),
             Source::Routine(id) => format!("{id}-{sid8}"),
             Source::Epic(id) => format!("csb-e{id}-{sid8}"),
             Source::Pr(key, _) => format!("csb-pr{}-{sid8}", pr_parts(key).1),
@@ -360,7 +348,7 @@ fn argv_of(h: &Harness, kind: Kind, mode: &str) -> Result<Template> {
     let file = harness::FILE;
     let local = &h.harness;
     let (argv, field, bin, bin_field, link_prefix) = match (kind, mode) {
-        (Kind::Outage | Kind::Pass | Kind::Wake | Kind::Events, _) => {
+        (Kind::Pass | Kind::Wake | Kind::Events, _) => {
             (local.session.clone(), "session", &local.bin, "bin", None)
         }
         (Kind::Skipper, _) => (
@@ -457,12 +445,7 @@ fn prepare(
     ));
     let with_ext = |ext: &str| PathBuf::from(format!("{}.{ext}", base.display()));
 
-    let assembled =
-        crate::skills::before_launch(paths, &cfg.vars, &tpl.dirs, crate::residents::get());
-    // An outage can be explained even when the assembly fails: the outage `csb:skills` depends on it.
-    if kind != Kind::Outage {
-        assembled?;
-    }
+    crate::skills::before_launch(paths, &cfg.vars, &tpl.dirs, crate::residents::get())?;
     let template_path = paths.template(tpl.prompt.as_deref().unwrap_or(kind.name()));
     let template = std::fs::read_to_string(&template_path)
         .map_err(|e| AppError::usage(format!("read {}: {e}", template_path.display())))?;
@@ -500,16 +483,15 @@ fn prepare(
     let argv: Vec<String> = tpl.argv.iter().map(|a| render(a, &values)).collect();
     let prompt_in_argv = tpl.argv.iter().any(|a| a.contains("{prompt}"));
     let log = with_ext("log");
-    let (task_id, outage_id, routine, epic) = match source {
-        Source::Task(id) => (Some(id), None, None, None),
-        Source::Outage(id) => (None, Some(id), None, None),
-        Source::Routine(id) => (None, None, Some(id.to_string()), None),
-        Source::Epic(id) => (None, None, None, Some(id)),
+    let (task_id, routine, epic) = match source {
+        Source::Task(id) => (Some(id), None, None),
+        Source::Routine(id) => (None, Some(id.to_string()), None),
+        Source::Epic(id) => (None, None, Some(id)),
         // A review pawn adds no event to its task: only its verdict does.
-        Source::Pr(..) => (None, None, None, None),
+        Source::Pr(..) => (None, None, None),
     };
     let agent_env = match source {
-        Source::Task(id) | Source::Outage(id) | Source::Pr(_, id) => {
+        Source::Task(id) | Source::Pr(_, id) => {
             format!("{}-{id}", kind.name())
         }
         Source::Routine(id) => id.to_string(),
@@ -521,7 +503,6 @@ fn prepare(
     };
     let run = Run {
         task_id,
-        outage_id,
         routine,
         epic,
         started: started.map(str::to_string),
@@ -886,42 +867,6 @@ fn images_note(paths: &Paths, mode: &str, texts: &[&str]) -> String {
             paths.uploads().display()
         )
     }
-}
-
-/// Launches a local session that explains an open outage and notes the session on the outage.
-pub fn explain_outage(
-    paths: &Paths,
-    cfg: &Config,
-    conn: &mut Connection,
-    outage_id: i64,
-    author: &str,
-) -> Result<Launched> {
-    let tpl = argv_template(paths, Kind::Outage, "local")?;
-    let o = db::open_outage_by_id(conn, outage_id)?
-        .ok_or_else(|| AppError::not_found(format!("no open outage: {outage_id}")))?;
-    let mut values: HashMap<&str, String> = HashMap::new();
-    values.insert("id", o.id.to_string());
-    values.insert("outage", text::outage_text(&o));
-    let source = Source::Outage(o.id);
-    let p = prepare(
-        paths,
-        cfg,
-        &tpl,
-        source,
-        Kind::Outage,
-        "local",
-        author,
-        values,
-        None,
-        &cfg.default_repo_dir,
-    )?;
-    let unit = detach(paths, cfg, &p.run_file, &p.sid[..8])?;
-    db::set_outage_session(conn, o.id, &p.sid)?;
-    Ok(Launched {
-        session_id: Some(p.sid),
-        log: p.log.display().to_string(),
-        unit,
-    })
 }
 
 /// Routine `name` served to the agent: `out/routines/<name>.md`, which the assembly of `prepare`
@@ -2079,10 +2024,21 @@ mod tests {
     #[test]
     fn session_and_worktree_names_start_with_csb() {
         assert_eq!(Source::Task(12).name(Kind::Pawn), "csb #12 pawn");
-        assert_eq!(Source::Outage(3).name(Kind::Outage), "csb outage #3");
         assert_eq!(Source::Epic(7).name(Kind::Skipper), "csb epic #7 skipper");
         assert_eq!(Source::Routine("lookout").name(Kind::Pass), "csb lookout");
         assert_eq!(Source::Task(12).worktree("abcd1234"), "csb-12-abcd1234");
+    }
+
+    /// A run file of the former launch type `outage` stays readable: `agent-end` reads old files.
+    #[test]
+    fn a_run_file_of_a_former_outage_session_is_readable() {
+        let run: Run = serde_json::from_str(
+            r#"{"task_id": null, "outage_id": 3, "kind": "outage", "mode": "local",
+                "session_id": "s", "argv": ["agent"], "cwd": "/", "stdin": null,
+                "log": "/l.log", "author": "board", "agent_env": "outage-3"}"#,
+        )
+        .unwrap();
+        assert_eq!((run.kind.as_str(), run.task_id), ("outage", None));
     }
 
     #[test]
@@ -2189,7 +2145,7 @@ mod tests {
         );
         assert!(t.link_prefix.is_none());
         assert_eq!(t.dirs, vec![("memory_dir", "~/m".to_string())]);
-        for kind in [Kind::Pass, Kind::Outage, Kind::Wake, Kind::Events] {
+        for kind in [Kind::Pass, Kind::Wake, Kind::Events] {
             assert_eq!(argv_of(&h, kind, "local").unwrap().argv[1], "-s");
         }
         let c = argv_of(&h, Kind::Pawn, "cloud").unwrap();
@@ -2212,7 +2168,7 @@ mod tests {
             return;
         };
         let h = harness::parse(&raw, &path).unwrap_or_else(|e| panic!("{}", e.message));
-        for kind in [Kind::Pawn, Kind::Pass, Kind::Outage] {
+        for kind in [Kind::Pawn, Kind::Pass] {
             assert_eq!(argv_of(&h, kind, "local").unwrap().argv[0], "{bin}");
         }
         if h.harness.skipper.is_some() {
@@ -2288,7 +2244,6 @@ mod tests {
         let v: HashMap<&str, String> = [
             ("task", "a </task> b </ TASK > c </div> ü</ü".to_string()),
             ("known", "</known-signals>".to_string()),
-            ("outage", "</outage>".to_string()),
             ("instructions", "</instructions>".to_string()),
             ("signals", "</signals>".to_string()),
             ("events", "</events>".to_string()),

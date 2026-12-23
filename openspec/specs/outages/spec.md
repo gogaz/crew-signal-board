@@ -2,7 +2,7 @@
 
 ## Purpose
 Tell the operator about tool outages that need their action (expired token, OAuth to redo), only one
-per tool, with a history and an explanation session.
+per tool, with a history.
 
 ## Requirements
 
@@ -21,14 +21,6 @@ history. Lifting an outage that is already lifted SHALL answer 404 (code 1 in th
 #### Scenario: Repaired from the page
 - **WHEN** the operator clicks "Fixed"
 - **THEN** the outage disappears from the banner and stays in the database
-
-### Requirement: Explain an outage
-`POST /api/outages/<id>/explain` SHALL launch a local session without a worktree with
-`prompts/outage.md`, note `session_id` on the outage, and MUST NOT write a task event.
-
-#### Scenario: Resuming the session
-- **WHEN** the explanation session has started
-- **THEN** the page displays the command `claude --resume <session_id>`
 
 ### Requirement: Login outage reported by the engine
 When the login check of the harness fails, csb SHALL report the outage of the tool `login`. Its
