@@ -970,12 +970,13 @@ function board() {
     },
 
     // Why a PR stands where it is, then the agents expected on it: one pill each. A normal state has
-    // no pill. A queued review says more than "review to come".
+    // no pill. A queued review says more than "review to come". The board reviews no PR without a task:
+    // its row says "No linked task" instead of "no crew review".
     prPills: function (p) {
       var self = this;
       var asked = p.agents.some(function (a) { return a.agent === REVIEW_ROLE; });
       var out = p.reasons.concat(p.verdict).filter(function (r) {
-        return PR_REASONS[r] && !(r === 'review-due' && asked);
+        return PR_REASONS[r] && !(r === 'review-due' && asked) && !(r === 'none' && !p.task);
       }).filter(function (r, i, all) { return all.indexOf(r) === i; }).map(function (r) {
         var text = PR_REASONS[r][1];
         if (r === 'open-threads') text = p.open_threads + ' ' + text + (p.open_threads > 1 ? 's' : '');
@@ -1011,7 +1012,7 @@ function board() {
         var unblocker = self.prAgent('unblock');
         // The pill of the agent of 👊 replaces its button.
         var expected = !!unblocker && p.agents.some(function (a) { return a.agent === unblocker.name; });
-        return { key: p.pr, step: p.step, task: task, epic: epic, ref: number ? '#' + number[1] : p.pr,
+        return { key: p.pr, step: p.step, task: task, unlinked: !p.task, epic: epic, ref: number ? '#' + number[1] : p.pr,
           title: p.title || (task && task.title) || '', pills: self.prPills(p),
           stepWords: PR_STEPS.filter(function (s) { return s[0] === p.step; })[0][2],
           unblock: p.step === 'blocked' && task && !expected ? self.actions(task).filter(function (a) { return a.act === 'unblock'; }) : [] };

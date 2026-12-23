@@ -334,7 +334,7 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
 .pr-row { display: flex; gap: 4px 8px; align-items: center; padding: 5px 10px; border-top: 1px solid var(--line); }
 .pr-row button { white-space: nowrap; }
 .pr-epic { flex: none; width: 1.6em; text-align: center; }
-.pr-task { flex: none; min-width: 3.4em; text-align: right; }
+.pr-task { flex: none; min-width: 3.4em; text-align: right; white-space: nowrap; color: var(--muted); }
 .pr-epic button { border: 0; background: none; padding: 0; }
 /* The link gives its place first, then the reason of the reviewer, the other pills last. */
 .pr-link { flex: 1 1000 auto; min-width: 16em; color: var(--fg); font-weight: 600; text-decoration: none; }
@@ -662,6 +662,7 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
           </div>
           <span class="pr-task">
             <template x-if="r.task"><button type="button" class="todo-task" data-act="pr-task" @click="open(r.task.id)" :title="'Open the task: ' + r.task.title" x-text="'#' + r.task.id"></button></template>
+            <template x-if="r.unlinked"><span data-pr-no-task>No linked task</span></template>
           </span>
         </div>
       </template>

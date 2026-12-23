@@ -138,10 +138,11 @@ same during the session of the browser tab. The header and the outages show in e
   checks, changes requested by a person, unresolved thread, or a review with gaps) and "Waiting"
   (checks or review at work, or a review to come on the last commit). A row takes one line: the emoji of
   the epic (a click opens it), the number and the title of the PR (a link to GitHub), why the PR stands
-  there, its button, and the code of the task (a click opens it). A long title or reason ends with "…":
+  there, its button, and the code of the task (a click opens it), or "No linked task" for a PR made
+  outside the board. A long title or reason ends with "…":
   its tooltip gives it in full. On a narrow window, the reasons go under the title. A normal
   state shows nothing: no "checks passed". "no crew review" means that no review of the board covers the
-  PR. "Group by: Epic" shows every PR under its epic, with its step in words.
+  PR of a task. "Group by: Epic" shows every PR under its epic, with its step in words.
   - **Colors**: red, the PR cannot go on (conflict, checks failed, changes requested). Orange, something
     to answer (unresolved threads, gaps, review failed). Blue, a machine is at work or comes (checks,
     review, agent). Gray, no crew review.

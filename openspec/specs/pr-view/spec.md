@@ -17,7 +17,7 @@ task, in or out of an epic. A PR that is merged or closed SHALL leave the view a
 
 #### Scenario: PR without a task
 - **WHEN** an open PR has no task on the board
-- **THEN** the view shows its row, without a task code
+- **THEN** the view shows its row, with "No linked task" in place of the task code
 
 #### Scenario: Merged PR
 - **WHEN** the watch reads that a PR is merged
@@ -50,7 +50,7 @@ other PR). `/api/board` SHALL carry this step and every reason that holds the PR
 - **THEN** its next step is `waiting`
 
 #### Scenario: No review expected
-- **WHEN** a PR has no verdict and no review is due, because its repo has no review profile
+- **WHEN** a PR with a task has no verdict and no review is due, because its repo has no review profile
 - **THEN** its next step does not wait for a verdict, and its row says "no crew review"
 
 ### Requirement: Groups by next step
@@ -74,7 +74,8 @@ come first.
 
 ### Requirement: Row of a PR
 A row SHALL show on one line, in this order: the emoji of the epic, one link with the number and the
-title of the PR, the pills and the buttons, then a button with the code of the task. The link SHALL
+title of the PR, the pills and the buttons, then a button with the code of the task, or "No linked
+task" in place of this button and of the pill "no crew review". The link SHALL
 open the PR on the forge in a new tab. The emoji SHALL carry the title of the epic as its tooltip and
 open its modal; the task button SHALL open the modal of the task. A row MUST NOT show a mark for what
 is normal. The only action of the view that writes on the forge SHALL be "Ready for review".
@@ -93,7 +94,8 @@ is normal. The only action of the view that writes on the forge SHALL be "Ready 
 
 #### Scenario: PR without an epic or a task
 - **WHEN** a PR has no epic and no task
-- **THEN** the two places stay empty, and its number lines up with those of the other rows
+- **THEN** the place of the epic stays empty, the row ends with "No linked task" and has no pill
+  "no crew review", and its number lines up with those of the other rows
 
 #### Scenario: Gaps
 - **WHEN** the verdict of the head sha is `gaps` with the reason "the empty export is missing"
