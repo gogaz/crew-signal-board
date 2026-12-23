@@ -12,7 +12,7 @@
   --s-proposed: #6b5bd6; --s-ready: #1f8f4e; --s-in-progress: #c27a00; --s-in-review: #2f63d8;
   --s-merged: #5d6b7c; --s-ignored: #9aa3af; --s-paused: #8a6d3b; --on-warn: #1d2129;
   --out-bg: #fdecec; --out-fg: #6e1717; --out-line: #d94a4a;
-  --diff-del: #fbe1e1; --diff-add: #dcf3e3; --ask-bg: #fdefd6; --ask-fg: #6b4300; --ask-line: #d9a04a;
+  --diff-del: #fbe1e1; --diff-add: #dcf3e3; --ask-line: #c07a12;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,7 +21,7 @@
     --s-proposed: #a497ff; --s-ready: #4cc483; --s-in-progress: #f0a530; --s-in-review: #7fa6ff;
     --s-merged: #8b95a6; --s-ignored: #6b7480; --s-paused: #c9a66b; --on-warn: #14171c;
     --out-bg: #3a1c1e; --out-fg: #ffd0d0; --out-line: #c25151;
-    --diff-del: #47201f; --diff-add: #1c3a28; --ask-bg: #3a2a12; --ask-fg: #ffd79a; --ask-line: #a87a2c;
+    --diff-del: #47201f; --diff-add: #1c3a28; --ask-line: #d99a3a;
   }
 }
 * { box-sizing: border-box; }
@@ -329,7 +329,8 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
 .pr-group .pill:not(.fail, .ask, .run) { color: var(--s-merged); }
 .pr-group .pill.fail { border-color: var(--out-line); }
 .pr-group .pill.run { border-color: currentColor; }
-.pr-group .pill.ask { color: var(--ask-fg); background: var(--ask-bg); border-color: var(--ask-line); }
+/* The border alone is orange: the reason of a reviewer is a sentence to read. */
+.pr-group .pill.ask { color: var(--fg); background: var(--panel); border-color: var(--ask-line); font-weight: 400; }
 .pr-row { display: flex; gap: 4px 8px; align-items: center; padding: 5px 10px; border-top: 1px solid var(--line); }
 .pr-row button { white-space: nowrap; }
 .pr-epic { flex: none; width: 1.6em; text-align: center; }

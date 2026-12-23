@@ -125,7 +125,7 @@ var PR_REASONS = {
   'checks-running': ['run', 'checks running'],
   'review-running': ['run', 'review running'],
   'review-due': ['run', 'review to come'],
-  none: ['', 'not reviewed'],
+  none: ['', 'no crew review'],
   failed: ['ask', 'review failed'],
 };
 // Tone of the counts of the line "Not your turn".

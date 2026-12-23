@@ -1286,7 +1286,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   `reasons` carries every reason that holds, so a blocked PR also names its running checks.
   `review-due` follows `reviews::expected`: the rule of the review pawns without its settle delay and
   its locks, which only delay a review. A PR without a verdict and without an expected review does not
-  wait: its row says "not reviewed". `prGroups` builds the blocks (`data-pr-group`: `merge`, `read`,
+  wait: its row says "no crew review". `prGroups` builds the blocks (`data-pr-group`: `merge`, `read`,
   `fold` for "Not your turn", then `blocked` and `waiting` once unfolded; or `epic-<id>` and
   `no-epic`), `prRows` the rows (`data-pr`, `data-step`) with the agent and text filters. The label
   (`prsForMe`) counts `merge` and `read` without the filters. `sessionStorage` keeps

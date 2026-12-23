@@ -3257,7 +3257,7 @@ async function prChecks(b, url) {
   assert.deepEqual(hostile, { title: '<img src=x onerror="window.__pwned=91">', imgs: 0,
     links: [`#9101 <img src=x onerror="window.__pwned=91"> ${link(9101)} _blank noopener noreferrer`] });
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
-  assert.deepEqual(await pills(9101), [':not reviewed'], '"No review expected"');
+  assert.deepEqual(await pills(9101), [':no crew review'], '"No review expected"');
 
   // spec: pr-view / Row of a PR / PR without an epic or a task
   const places = await b.eval(`[${row(9101)}, ${row(9103)}].map((r) => ({ epic: r.querySelector('.pr-epic').textContent.trim(), task: r.querySelector('.pr-task').textContent.trim(),
@@ -3273,7 +3273,7 @@ async function prChecks(b, url) {
   await waitFor(b, `!document.querySelector('.modal')`, 'modal of the epic closed');
 
   // spec: pr-view / Agent expected on a PR / Scheduled pass of a skipper
-  assert.deepEqual(await pills(9103), [':not reviewed'], 'a scheduled pass gives no pill');
+  assert.deepEqual(await pills(9103), [':no crew review'], 'a scheduled pass gives no pill');
 
   // spec: pr-view / Row of a PR / Task code
   await b.eval(`${row(9103)}.querySelector('[data-act="pr-task"]').click()`);
@@ -3293,7 +3293,7 @@ async function prChecks(b, url) {
   // spec: pr-view / Row of a PR / Gaps
   assert.deepEqual(await pills(9104), ['fail:conflict with the base branch', 'fail:changes requested', 'ask:2 unresolved threads', 'ask:gaps: the empty export is missing', 'run:checks running']);
   // spec: pr-view / Colors of the reasons / Two reasons
-  assert.deepEqual(await pills(9107), ['fail:changes requested', 'ask:2 unresolved threads', ':not reviewed']);
+  assert.deepEqual(await pills(9107), ['fail:changes requested', 'ask:2 unresolved threads', ':no crew review']);
   // A queued review says more than "review to come".
   assert.deepEqual(await b.eval(`${D}.prPills({ reasons: ['review-due'], verdict: 'due', agents: [{ agent: 'review', state: 'queued', hold: 'reviews' }] }).map((x) => x.text + ' ' + x.title)`),
     ['👅 queued review · held: reviews running']);

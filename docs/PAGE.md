@@ -140,11 +140,11 @@ same during the session of the browser tab. The header and the outages show in e
   the epic (a click opens it), the number and the title of the PR (a link to GitHub), why the PR stands
   there, its button, and the code of the task (a click opens it). A long title or reason ends with "…":
   its tooltip gives it in full. On a narrow window, the reasons go under the title. A normal
-  state shows nothing: no "checks passed". "not reviewed" means that no review of the board covers the
+  state shows nothing: no "checks passed". "no crew review" means that no review of the board covers the
   PR. "Group by: Epic" shows every PR under its epic, with its step in words.
   - **Colors**: red, the PR cannot go on (conflict, checks failed, changes requested). Orange, something
     to answer (unresolved threads, gaps, review failed). Blue, a machine is at work or comes (checks,
-    review, agent). Gray, not reviewed.
+    review, agent). Gray, no crew review.
   - **Agent expected**: a blue pill with the icon of the agent says "running" (its session handles an
     event of this PR or of its task, or a pawn holds the lock of the task) or "queued" (such an event
     waits). The tooltip names the agent and what holds the event, never a time. A scheduled pass gives no

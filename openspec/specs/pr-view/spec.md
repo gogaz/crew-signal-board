@@ -51,7 +51,7 @@ other PR). `/api/board` SHALL carry this step and every reason that holds the PR
 
 #### Scenario: No review expected
 - **WHEN** a PR has no verdict and no review is due, because its repo has no review profile
-- **THEN** its next step does not wait for a verdict, and its row says "not reviewed"
+- **THEN** its next step does not wait for a verdict, and its row says "no crew review"
 
 ### Requirement: Groups by next step
 The view SHALL open with the groups "Ready to merge" and "Drafts to read", in this order, each with
@@ -178,7 +178,7 @@ pills and the buttons SHALL go under the title. The view MUST NOT scroll sideway
 ### Requirement: Colors of the reasons
 Each reason SHALL be a pill with its words. Red: conflict, checks failed, changes requested. Orange:
 unresolved threads, gaps with the reason of the reviewer, review failed. Blue: checks running, review
-running, review to come, expected agent. Gray: not reviewed. The counts of "Blocked" and "Waiting"
+running, review to come, expected agent. Gray: no crew review. The counts of "Blocked" and "Waiting"
 SHALL be red and blue. The color MUST NOT be the only sign of a state.
 
 #### Scenario: Two reasons
