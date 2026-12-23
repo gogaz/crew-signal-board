@@ -423,7 +423,9 @@ async function actionChecks(b, url) {
   execFileSync(CSB, ['--root', APP, '--author', 'cli', 'launch', String(id), '--mode', 'local'],
     { encoding: 'utf8', env: { ...CLI_ENV, FAKE_CLAUDE_OUT: FAKE_OUT } });
   setHarness(HARNESS);
-  await waitFor(b, `(${history}).split('Agent launched from the board, mode local').length === 3`, 'local launch without a session id', 15000);
+  // Counts the events, not the text: an unfolded event holds its text twice.
+  await waitFor(b, `[...document.querySelectorAll('.modal .events [data-event]')].filter((x) => x.textContent.includes('Agent launched from the board, mode local')).length === 2`,
+    'local launch without a session id', 15000);
   assert.equal(await b.eval(resumes), before, 'no resume command for a session without a session id');
 
   await b.eval(`document.querySelector('.modal .close').click()`);
