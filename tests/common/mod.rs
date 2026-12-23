@@ -65,8 +65,9 @@ impl Root {
             "repos": { "app": { "path": dir, "github": "acme/app", "status": "home",
                                  "base": "main" } },
             "authors": ["test"],
-            // No test reaches the real `gh`: the default PR watch calls it.
+            // No test reaches the real `gh`: the defaults of both keys call it.
             "pr_watch": [src.join("tests/fake-pr-watch.sh"), "{github}"],
+            "pr_ready": [src.join("tests/fake-pr-ready.sh"), "{pr}"],
         });
         std::fs::write(dir.join("config.json"), cfg.to_string()).unwrap();
         let root = Root { dir, fake_out };

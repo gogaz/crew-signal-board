@@ -668,10 +668,6 @@ pr-view / Next step of a PR / No review expected
 pr-view / Open PRs in one view / Merged PR
 pr-view / Open PRs in one view / PR of a subtask
 pr-view / Open PRs in one view / PR without a task
-pr-view / Row of a PR / Gaps
-pr-view / Row of a PR / Hostile title
-pr-view / Row of a PR / Task code
-pr-view / Unblock from the row / Request on a blocked PR
 pr-watch / Date of a merge / Database from before the change
 pr-watch / Date of a merge / PR without a task
 pr-watch / Default watch command reads the running checks / Checks ended with a failure

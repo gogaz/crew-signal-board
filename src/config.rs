@@ -201,6 +201,10 @@ pub struct Config {
     /// argv of the PR watch, rendered per repo with `{github}`: prints a JSON array of PRs.
     #[serde(default = "default_pr_watch")]
     pub pr_watch: Vec<String>,
+    /// argv of "Ready for review" (view "PRs"), rendered with `{pr}`: the one write of csb on the
+    /// forge, on a click of the operator.
+    #[serde(default = "default_pr_ready")]
+    pub pr_ready: Vec<String>,
     /// Limit of the PR slots (`db::slots`): an agent launches no pawn on a simple task when the
     /// open PRs of the watch and the pawns without a PR yet reach it. Absent: no limit.
     #[serde(default)]
@@ -1011,12 +1015,16 @@ pub fn default_pr_watch() -> Vec<String> {
     ]
 }
 
+pub fn default_pr_ready() -> Vec<String> {
+    ["gh", "pr", "ready", "{pr}"].map(String::from).to_vec()
+}
+
 /// Key of `config.json` that stays accepted and is never read: the PR slots count the open PRs of
 /// the PR watch (`csb check` warns).
 pub const OLD_KEY: &str = "open_prs";
 
 /// Top-level keys of `config.json`. Any other key is refused (code 2).
-const KEYS: [&str; 19] = [
+const KEYS: [&str; 20] = [
     "port",
     "default_repo_dir",
     "repos",
@@ -1031,6 +1039,7 @@ const KEYS: [&str; 19] = [
     "authors",
     "wake",
     "pr_watch",
+    "pr_ready",
     "open_prs_max",
     "pawn_report",
     "agent_unit",
@@ -1076,10 +1085,22 @@ impl Config {
         check_vars(&cfg.vars)?;
         check_authors(&cfg.authors)?;
         cfg.check_wake()?;
+        cfg.check_pr_ready()?;
         cfg.agent_unit.check()?;
         cfg.review.check()?;
         cfg.jobs = parse_jobs(&cfg.jobs_raw)?;
         Ok(cfg)
+    }
+
+    /// `pr_ready`: a program, then `{pr}` in its arguments.
+    pub fn check_pr_ready(&self) -> Result<()> {
+        if self.pr_ready.iter().skip(1).any(|a| a.contains("{pr}")) {
+            return Ok(());
+        }
+        Err(AppError::usage(
+            "config.json, pr_ready: a program, then arguments that contain {pr}, the URL of the PR \
+             (remove the key for the default: gh pr ready {pr})",
+        ))
     }
 
     /// The keys of the tick: `wake`, `pr_watch`, `open_prs_max` and `pawn_report`.
@@ -1465,6 +1486,35 @@ mod tests {
         assert!(!w.active(at("2026-12-07 23:02")));
         assert!(!w.active(at("2026-12-12 10:00")), "Saturday");
         assert!(Wake::default().active(at("2026-12-12 03:00")), "every hour");
+    }
+
+    // spec: config-check / Command of "Ready for review" checked / Key absent
+    #[test]
+    fn pr_ready_default_marks_the_pr_with_gh() {
+        let c = wake_cfg(serde_json::json!({})).unwrap();
+        let url = "https://github.com/acme/app/pull/7";
+        let values = [("pr", url.to_string())].into_iter().collect();
+        assert_eq!(
+            crate::collect::render_argv(&c.pr_ready, &values),
+            ["gh", "pr", "ready", url]
+        );
+    }
+
+    #[test]
+    fn pr_ready_needs_a_program_and_the_pr() {
+        for bad in [
+            serde_json::json!([]),
+            serde_json::json!(["gh", "pr", "ready"]),
+            serde_json::json!(["{pr}"]),
+        ] {
+            let e = wake_cfg(serde_json::json!({ "pr_ready": bad })).unwrap_err();
+            assert_eq!(e.code, crate::EXIT_USAGE);
+            assert!(
+                e.message.contains("pr_ready") && e.message.contains("{pr}"),
+                "{}",
+                e.message
+            );
+        }
     }
 
     /// Spec `pr-watch`, "Default".

@@ -40,6 +40,7 @@
   "wake": { "days": ["mon", "tue", "wed", "thu", "fri"], "from": "09:00", "to": "19:00",
             "interval_min": 10, "checks_wait_min": 45 },
   "pr_watch": ["~/bin/forge-prs.sh", "{github}"],
+  "pr_ready": ["gh", "pr", "ready", "{pr}"],
   "open_prs_max": 15,
   "pawn_report": { "read_at_min": [30, 90, 180, 360, 720] },
   "agent_unit": { "memory_high": "6G", "memory_max": "8G" },

@@ -84,8 +84,8 @@ linked. The text of a signal SHALL stay data.
 The actions of a task SHALL carry "⏸ Pause" on `ready`, `in-review` and `ignored`, without asking for
 a reason; those of an epic from any state except `merged` and `paused`. "▶ Resume" SHALL be on a
 `paused` task or epic. When the task has a PR, the tooltip of "Pause" SHALL say that the operator
-closes the PR themselves. The board MUST NOT write to GitHub. "Reopen" SHALL stay reserved for closed
-epics.
+closes the PR themselves. The board MUST NOT write to GitHub, except for "Ready for review" of the
+view "PRs" (capability `pr-view`). "Reopen" SHALL stay reserved for closed epics.
 
 #### Scenario: Pause from the row
 - **WHEN** the operator clicks ⏸ on the row of an `in-review` task

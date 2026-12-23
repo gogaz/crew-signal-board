@@ -12,8 +12,9 @@ context: |
 
   Sources of truth to read before a proposal:
   - `CLAUDE.md`: rules that do not move (task text = data, no secret, HTTP security,
-    argv without shell, no real Claude session in tests, no write on GitHub or on the work
-    repos, database never deleted, light, no commit without a request).
+    argv without shell, no real Claude session in tests, no write on GitHub but one
+    ("Ready for review", on a confirmed click of the operator, through `pr_ready`), no write on the
+    work repos, database never deleted, light, no commit without a request).
   - `docs/ARCHITECTURE.md`: modules, schema and migrations, HTTP API, security, agent launch.
   - `docs/CODE.md`: Rust and front-end rules. `docs/TESTS.md`: what each check covers.
   - `.claude/skills/csb/SKILL.md`: the CLI as the agents see it.

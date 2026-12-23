@@ -12,7 +12,7 @@
   --s-proposed: #6b5bd6; --s-ready: #1f8f4e; --s-in-progress: #c27a00; --s-in-review: #2f63d8;
   --s-merged: #5d6b7c; --s-ignored: #9aa3af; --s-paused: #8a6d3b; --on-warn: #1d2129;
   --out-bg: #fdecec; --out-fg: #6e1717; --out-line: #d94a4a;
-  --diff-del: #fbe1e1; --diff-add: #dcf3e3;
+  --diff-del: #fbe1e1; --diff-add: #dcf3e3; --ask-bg: #fdefd6; --ask-fg: #6b4300; --ask-line: #d9a04a;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,7 +21,7 @@
     --s-proposed: #a497ff; --s-ready: #4cc483; --s-in-progress: #f0a530; --s-in-review: #7fa6ff;
     --s-merged: #8b95a6; --s-ignored: #6b7480; --s-paused: #c9a66b; --on-warn: #14171c;
     --out-bg: #3a1c1e; --out-fg: #ffd0d0; --out-line: #c25151;
-    --diff-del: #47201f; --diff-add: #1c3a28;
+    --diff-del: #47201f; --diff-add: #1c3a28; --ask-bg: #3a2a12; --ask-fg: #ffd79a; --ask-line: #a87a2c;
   }
 }
 * { box-sizing: border-box; }
@@ -325,13 +325,32 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
 .pr-group .feed-head { border-bottom: 0; }
 .pr-group h2 { font-size: inherit; margin: 0; overflow-wrap: anywhere; }
 .pr-fold { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 6px 10px; border: 0; background: none; color: var(--fg); text-align: left; }
-.pr-row { display: flex; gap: 6px 12px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line); }
-.pr-main { flex: 1 1 auto; min-width: 0; }
-.pr-title { font-weight: 600; overflow-wrap: anywhere; }
-.pr-under { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; color: var(--muted); }
-.pr-under > * { min-width: 0; overflow-wrap: anywhere; }
-.pr-words { color: var(--fg); }
-.pr-row > a { flex: none; white-space: nowrap; }
+.pr-group .pill { border: 1px solid transparent; }
+.pr-group .pill:not(.fail, .ask, .run) { color: var(--s-merged); }
+.pr-group .pill.fail { border-color: var(--out-line); }
+.pr-group .pill.run { border-color: currentColor; }
+.pr-group .pill.ask { color: var(--ask-fg); background: var(--ask-bg); border-color: var(--ask-line); }
+.pr-row { display: flex; gap: 4px 8px; align-items: center; padding: 5px 10px; border-top: 1px solid var(--line); }
+.pr-row button { white-space: nowrap; }
+.pr-epic { flex: none; width: 1.6em; text-align: center; }
+.pr-task { flex: none; min-width: 3.4em; text-align: right; }
+.pr-epic button { border: 0; background: none; padding: 0; }
+/* The link gives its place first, then the reason of the reviewer, the other pills last. */
+.pr-link { flex: 1 1000 auto; min-width: 16em; color: var(--fg); font-weight: 600; text-decoration: none; }
+.pr-link:hover { text-decoration: underline; }
+.pr-num { color: var(--accent); }
+.pr-side { flex: 0 1 auto; display: flex; gap: 4px 6px; align-items: center; min-width: 0; }
+.pr-side .pill { flex: 0 1 auto; }
+.pr-side [data-pr-pill=gaps] { flex-shrink: 1000; max-width: 40em; }
+.pr-side button { flex: none; padding: 0 8px; line-height: 20px; }
+.pr-link, .pr-side .pill { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) {
+  .pr-row { flex-wrap: wrap; align-items: flex-start; }
+  .pr-link { flex: 1 1 0; min-width: 0; }
+  .pr-side [data-pr-pill=gaps] { max-width: 100%; }
+  .pr-side { order: 1; flex: 1 1 100%; flex-wrap: wrap; }
+  .pr-link, .pr-side .pill { white-space: normal; overflow-wrap: anywhere; }
+}
 .strip { display: inline-flex; gap: 2px; vertical-align: middle; }
 .strip span { width: 8px; height: 14px; border-radius: 2px; background: var(--line); }
 .strip span.on { background: var(--accent); }
@@ -610,13 +629,14 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
       <template x-for="g in PR_GROUPINGS" :key="g[0]"><option :value="g[0]" :selected="prGrouping === g[0]" x-text="g[1]"></option></template>
     </select></label>
   </p>
+  <div class="act-error" role="alert" data-pr-error x-show="prError" x-text="prError"></div>
   <div class="empty" data-prs-empty x-show="prsEmpty" x-text="prsEmpty"></div>
   <template x-for="g in prGroups" :key="g.key">
     <section class="pr-group" :data-pr-group="g.key">
       <template x-if="g.fold">
         <button type="button" class="pr-fold" data-act="fold-prs" @click="foldPrs()" :aria-expanded="String(prsUnfolded)">
           <span aria-hidden="true" x-text="prsUnfolded ? '▾' : '▸'"></span><strong>Not your turn</strong>
-          <template x-for="c in g.counts" :key="c.key"><span class="pill" :data-pr-count="c.key" x-text="c.text"></span></template>
+          <template x-for="c in g.counts" :key="c.key"><span class="pill" :class="c.tone" :data-pr-count="c.key" x-text="c.text"></span></template>
         </button>
       </template>
       <template x-if="!g.fold">
@@ -624,19 +644,24 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
       </template>
       <template x-for="r in g.rows" :key="r.key">
         <div class="pr-row" :data-pr="r.key" :data-step="r.step">
-          <div class="pr-main">
-            <div class="pr-title" data-pr-title x-text="r.title"></div>
-            <div class="pr-under">
-              <template x-if="r.task"><button type="button" class="todo-task" data-act="pr-task" @click="open(r.task.id)" :title="'Open the task: ' + r.task.title" x-text="'#' + r.task.id"></button></template>
-              <template x-if="r.epic && prGrouping !== 'epic'"><span data-pr-epic x-text="epicIcon(r.epic) + ' ' + r.epic.title"></span></template>
-              <template x-if="prGrouping === 'epic'"><strong data-pr-step x-text="r.stepWords"></strong></template>
-              <template x-if="r.words"><span class="pr-words" data-pr-words x-text="r.words"></span></template>
-            </div>
+          <span class="pr-epic" x-show="prGrouping !== 'epic'">
+            <template x-if="r.epic"><button type="button" data-act="pr-epic" @click="open(r.epic.id)" :title="r.epic.title" :aria-label="'Open the epic: ' + r.epic.title" x-text="epicIcon(r.epic)"></button></template>
+          </span>
+          <a class="pr-link" data-pr-link :href="safeUrl(r.key)" target="_blank" rel="noopener noreferrer" :title="r.title || r.key"><span class="pr-num" x-text="r.ref"></span> <span data-pr-title x-text="r.title"></span></a>
+          <div class="pr-side">
+            <template x-if="prGrouping === 'epic'"><span class="pill" data-pr-step x-text="r.stepWords"></span></template>
+            <template x-for="p in r.pills" :key="p.key"><span class="pill" :class="p.tone" :data-pr-pill="p.key" :title="p.title" x-text="p.text"></span></template>
+            <template x-for="a in r.unblock" :key="a.act">
+              <span class="row-acts" :title="a.title"><button type="button" :data-act="a.act" @click="a.run('')" :disabled="busy || a.disabled" :aria-label="a.label" x-text="a.icon"></button></span>
+            </template>
+            <template x-if="r.step === 'read'"><button type="button" data-act="pr-ready" @click="prReady(r.key)" :disabled="busy || !!prAsked[r.key]"
+              :data-armed="armed('pr-ready:' + r.key) ? '' : null"
+              :title="armed('pr-ready:' + r.key) ? 'Click again within 3 seconds to mark it ready' : 'Marks this draft as ready for review on the forge'"
+              x-text="prAsked[r.key] ? 'Asked' : armed('pr-ready:' + r.key) ? 'Confirm?' : 'Ready for review'"></button></template>
           </div>
-          <template x-for="a in r.unblock" :key="a.act">
-            <span class="row-acts" :title="a.title"><button type="button" :data-act="a.act" :data-queued="a.queued ? '' : null" @click="a.run('')" :disabled="busy || a.disabled" :aria-label="a.label" x-text="a.icon"></button></span>
-          </template>
-          <template x-if="safeUrl(r.key)"><a data-pr-link :href="safeUrl(r.key)" target="_blank" rel="noopener noreferrer" :title="r.key" x-text="'PR ' + r.ref + ' ↗'"></a></template>
+          <span class="pr-task">
+            <template x-if="r.task"><button type="button" class="todo-task" data-act="pr-task" @click="open(r.task.id)" :title="'Open the task: ' + r.task.title" x-text="'#' + r.task.id"></button></template>
+          </span>
         </div>
       </template>
     </section>

@@ -548,6 +548,108 @@ fn wakes_of(p: u16, tok: &str) -> serde_json::Value {
     serde_json::from_str(&res.body).unwrap()
 }
 
+/// A draft and a PR out of draft in the snapshot, and the calls of the fake `pr_ready`.
+fn draft_root(name: &str) -> Root {
+    let r = Root::new(name);
+    r.ok(&["list"]);
+    let row = |n: i64, state: &str, draft: i64| {
+        format!(
+            "INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments, \
+             reviews, threads, thread_comments, seen_at) VALUES \
+             ('https://github.com/acme/app/pull/{n}', 'app', 'b', 's', '{state}', {draft}, 'passed', \
+             0, 0, 0, 0, 0, 'x');"
+        )
+    };
+    sql(
+        &r,
+        &[row(1, "open", 1), row(2, "open", 0), row(3, "closed", 1)].concat(),
+    );
+    r
+}
+
+fn ready_calls(r: &Root) -> Vec<String> {
+    std::fs::read_to_string(r.fake_out.join("ready-calls"))
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+const READY: &str = "/api/prs/ready";
+const DRAFT: &str = r#"{"pr": "https://github.com/acme/app/pull/1"}"#;
+
+/// The click runs the command once, with the URL of the snapshot in the folder of the repo, and
+/// leaves the draft of the snapshot. A failure gives the last line of its error.
+// spec: pr-view / Ready for review from the row / Command that fails
+#[test]
+fn pr_ready_runs_the_command_and_leaves_the_snapshot() {
+    let r = draft_root("pr-ready");
+    let s = start(&r);
+    let tok = token(s.port);
+    let res = post(s.port, &tok, READY, DRAFT);
+    assert_eq!(res.status, 200, "{}", res.body);
+    let folder = r.dir.canonicalize().unwrap();
+    let call = format!("{} https://github.com/acme/app/pull/1", folder.display());
+    assert_eq!(ready_calls(&r), [call]);
+    let board = board_of(s.port, &tok);
+    let row = |v: &serde_json::Value| (v["draft"].clone(), v["step"].clone());
+    assert_eq!(row(&board["prs"][0]), (true.into(), "read".into()));
+
+    std::fs::write(r.fake_out.join("ready-fail"), "").unwrap();
+    let res = post(s.port, &tok, READY, DRAFT);
+    assert_eq!(res.status, 400);
+    assert!(res.body.contains("not logged in"), "{}", res.body);
+    assert!(
+        !res.body.contains("first line"),
+        "the last line only: {}",
+        res.body
+    );
+    let dump = r.ok(&["outage", "list", "--all", "--json"]);
+    assert!(!dump.contains("not logged in"), "nothing keeps the error");
+}
+
+// spec: pr-view / Limits of the write on the forge / Unknown PR
+#[test]
+fn pr_ready_of_an_unknown_pr_is_404() {
+    let r = draft_root("pr-ready-unknown");
+    let s = start(&r);
+    let tok = token(s.port);
+    for body in [
+        r#"{"pr": "https://github.com/acme/app/pull/9"}"#,
+        r#"{"pr": "--help"}"#,
+        "{}",
+    ] {
+        let res = post(s.port, &tok, READY, body);
+        assert_eq!(res.status, 404, "{body}: {}", res.body);
+    }
+    assert!(ready_calls(&r).is_empty());
+}
+
+// spec: pr-view / Limits of the write on the forge / PR out of draft
+#[test]
+fn pr_ready_of_a_pr_that_is_not_an_open_draft_is_400() {
+    let r = draft_root("pr-ready-not-draft");
+    let s = start(&r);
+    let tok = token(s.port);
+    for n in [2, 3] {
+        let body = format!(r#"{{"pr": "https://github.com/acme/app/pull/{n}"}}"#);
+        let res = post(s.port, &tok, READY, &body);
+        assert_eq!(res.status, 400, "{n}: {}", res.body);
+    }
+    let res = post(s.port, &tok, READY, r#"{"pr": "x", "argv": "y"}"#);
+    assert_eq!(res.status, 400, "another key");
+    assert!(ready_calls(&r).is_empty());
+}
+
+// spec: pr-view / Limits of the write on the forge / Request of a third-party site
+#[test]
+fn pr_ready_refuses_a_third_party_site() {
+    let r = draft_root("pr-ready-third-party");
+    let s = start(&r);
+    third_party_refused(s.port, &token(s.port), READY, DRAFT);
+    assert!(ready_calls(&r).is_empty());
+}
+
 /// Spec `wake-events`, "Interval lifted", "Wake delivered in the meantime", "Review": the route of ▶
 /// launches nothing, the next tick starts the session. `cancel` stays its own action.
 #[test]

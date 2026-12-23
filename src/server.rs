@@ -347,6 +347,13 @@ fn handle(st: &mut State, mut req: Request) {
         ("events", Ok(n)) => db::edit_note(&mut st.conn, n, &text_of(&body, "body"), "board")
             .map(|task| json!({ "task_id": task })),
         ("tasks", Ok(n)) => act(st, n, &action, &body),
+        ("prs", _) => prs::mark_ready(
+            &st.conn,
+            crate::repos::get(),
+            &st.cfg.pr_ready,
+            &text_of(&body, "pr"),
+        )
+        .map(|()| json!({})),
         ("wakes", Ok(n)) if action == "skip-interval" => {
             wakes::skip_interval(&mut st.conn, n).map(|agent| json!({ "agent": agent }))
         }
@@ -575,7 +582,7 @@ fn token_ok(st: &State, req: &Request) -> bool {
 /// `/api/questions/<id>/<answer|withdraw>`, `/api/todos/<id>/<done|drop>`, `/api/events/<id>/edit`,
 /// `/api/signals/<id|family>/<mute|unmute|task|epic>`, `/api/signals/annotate`, `/api/memory`,
 /// `/api/wakes/<id>/<cancel|skip-interval|skip-checks>`,
-/// `/api/memory/remove` or `/api/residents/<resident id>/launch` → (target, id, action).
+/// `/api/memory/remove`, `/api/prs/ready` or `/api/residents/<resident id>/launch` → (target, id, action).
 fn parse_action(path: &str) -> Option<(&'static str, String, String)> {
     if path == "/api/epics" {
         return Some(("epics", String::new(), "create".into()));
@@ -590,6 +597,7 @@ fn parse_action(path: &str) -> Option<(&'static str, String, String)> {
         return Some(("schedules", String::new(), "create".into()));
     }
     match path {
+        "/api/prs/ready" => return Some(("prs", String::new(), "ready".into())),
         "/api/signals/annotate" => return Some(("annotations", String::new(), "annotate".into())),
         "/api/memory" => return Some(("memory", String::new(), "set".into())),
         "/api/memory/remove" => return Some(("memory", String::new(), "remove".into())),
@@ -646,6 +654,7 @@ fn body_keys(target: &str, id: &str, action: &str) -> &'static [&'static str] {
         ("tasks", "launch") => &["mode"],
         ("outages", "resolve") => &["note"],
         ("questions", "answer") => &["option", "text"],
+        ("prs", "ready") => &["pr"],
         ("todos", "done") => &["result"],
         ("todos", "drop") => &["note"],
         ("signals", _) if id == "family" => &["family"],
@@ -879,19 +888,22 @@ fn create_task(st: &mut State, req: Request, body: &BTreeMap<String, Value>) {
 }
 
 /// The version of `/api/board`: what the page shows changes only when one of these parts does. The
-/// days (UTC for the signals, local for the operator) and the state of the crew change without a
-/// write. Never the time of the last tick: it would load the board again every 2 minutes.
+/// days (UTC for the signals, local for the operator), the state of the crew and the agents expected
+/// on the PRs change without a write. Never the time of the last tick: it would load the board again
+/// every 2 minutes.
 fn version(
     nonce: &str,
     data_version: i64,
     writes: u64,
     crew: &wakes::Crew,
+    prs: &[prs::Row],
     utc: chrono::NaiveDate,
     local: chrono::NaiveDate,
 ) -> String {
     format!(
-        "{nonce}-{data_version}-{writes}-{}-{utc}-{local}",
-        crew.tag()
+        "{nonce}-{data_version}-{writes}-{}-{}-{utc}-{local}",
+        crew.tag(),
+        prs::tag(prs)
     )
 }
 
@@ -900,12 +912,18 @@ fn board(st: &State, req: Request) {
         let today = signals::today();
         let now = chrono::Utc::now();
         let local = now.with_timezone(&chrono::Local).naive_local();
-        let crew = wakes::crew(&st.paths, &st.cfg, &st.conn, now, local)?;
+        // Before every other read: a write that lands between two reads then gives one refresh too
+        // many, never an old row under a new version.
+        let data_version = db::data_version(&st.conn)?;
+        let held = wakes::holds(&st.conn, &st.cfg, now, local)?;
+        let crew = wakes::crew(&st.paths, &st.cfg, &st.conn, now, local, &held)?;
+        let prs = prs::open(&st.conn, crate::repos::get(), &held)?;
         let version = version(
             &st.nonce,
-            db::data_version(&st.conn)?,
+            data_version,
             st.writes,
             &crew,
+            &prs,
             today,
             local.date(),
         );
@@ -932,15 +950,14 @@ fn board(st: &State, req: Request) {
         let collects = collect::latest(&st.conn)?;
         let results = outcome::stats(&st.conn, &st.cfg.outcome)?;
         let slots = db::slots(&st.conn, st.cfg.open_prs_max)?;
-        let prs = prs::open(&st.conn, crate::repos::get())?;
         let merged = prs::merged(&st.conn, local.date(), &chrono::Local)?;
-        let pending = wakes::pending(&st.conn)?;
-        let asked: Vec<Value> = pending
+        let asked: Vec<Value> = held
             .iter()
+            .map(|h| &h.wake)
             .filter(|w| wakes::is_asked(&w.kind))
             .map(|w| json!({ "id": w.id, "kind": w.kind, "task_id": w.task_id }))
             .collect();
-        let wakes = json!({ "pending": pending.len(), "asked": asked });
+        let wakes = json!({ "pending": held.len(), "asked": asked });
         let residents = residents::get();
         Ok((
             version.clone(),
@@ -1146,7 +1163,7 @@ mod tests {
             holds: Vec::new(),
         };
         let (mon, tue) = (day("2026-12-21"), day("2026-12-22"));
-        let of = |c: &wakes::Crew, utc, local| version("n", 3, 1, c, utc, local);
+        let of = |c: &wakes::Crew, utc, local| version("n", 3, 1, c, &[], utc, local);
         let idle = crew("idle", "", &[]);
         let base = of(&idle, mon, mon);
         assert_eq!(base, of(&idle, mon, mon));
@@ -1159,6 +1176,47 @@ mod tests {
         let one = of(&crew("awake", "running", &[url]), mon, mon);
         assert_ne!(one, of(&crew("awake", "running", &[url, "4"]), mon, mon));
         assert!(!one.contains("github"), "no key of a lock in the ETag");
+    }
+
+    // spec: pr-view / Agent expected on a PR / Hold that changes with the clock
+    #[test]
+    fn the_version_follows_the_hold_of_an_expected_agent() {
+        let c = db::memory();
+        c.execute_batch(
+            "INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments, \
+             reviews, threads, thread_comments, seen_at) VALUES \
+             ('https://github.com/acme/app/pull/1', 'app', 'b', 's', 'open', 0, 'none', 0, 0, 0, 0, \
+             0, 'x'); \
+             INSERT INTO wakes (agent, kind, ref_url, at) VALUES ('unblocker', 'answer', \
+             'https://github.com/acme/app/pull/1', '2026-12-07T18:50:00Z')",
+        )
+        .unwrap();
+        let cfg: Config = serde_json::from_value(serde_json::json!({
+            "default_repo_dir": "/x", "wake": { "from": "09:00", "to": "19:00" },
+        }))
+        .unwrap();
+        let day = "2026-12-07".parse::<chrono::NaiveDate>().unwrap();
+        let read = |time: &str| {
+            let now = format!("2026-12-07T{time}:00Z").parse().unwrap();
+            let local = format!("2026-12-07T{time}:00").parse().unwrap();
+            let held = wakes::holds(&c, &cfg, now, local).unwrap();
+            let rows = prs::open(&c, crate::repos::get(), &held).unwrap();
+            // The same crew: the version must move by the rows alone.
+            let crew = wakes::Crew {
+                state: "asleep",
+                reason: "tick",
+                running: Vec::new(),
+                holds: Vec::new(),
+            };
+            let version = version("n", 3, 1, &crew, &rows, day, day);
+            (rows[0].agents[0].hold, version)
+        };
+        let (before, at_work) = read("18:58");
+        assert_eq!((before, read("18:59").1), ("", at_work.clone()), "no time");
+        let (after, evening) = read("19:01");
+        assert_eq!(after, "hours");
+        assert_ne!(evening, at_work, "the next poll gets the new hold");
+        assert!(!evening.contains("github"), "no key in the ETag");
     }
 
     #[test]

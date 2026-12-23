@@ -1,12 +1,20 @@
-//! View "PRs" of the page: the next step of each open PR of the snapshot, and the counts of merged
-//! PRs by local day and week. Reads the database only: no command, no forge.
+//! View "PRs" of the page: the next step of each open PR of the snapshot, the agents expected on it,
+//! and the counts of merged PRs by local day and week. The reads touch the database only.
+//! `mark_ready` runs the one command that writes on the forge.
 
+use crate::collect::run_argv;
 use crate::repos::Registry;
-use crate::{repos, reviews, Result};
+use crate::wakes::{self, Held, Wake};
+use crate::{db, repos, reviews, AppError, Result};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+
+/// Timeout of the command of `mark_ready`: the server answers nothing else meanwhile.
+const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// Name of a pawn in the agents of a row.
+const PAWN: &str = "pawn";
 
 /// What decides the next step of a PR. `verdict` is the review of its head sha: `ok`, `gaps`,
 /// `failed`, `running`, `due`, or `none` (no review, and none expected).
@@ -73,6 +81,76 @@ pub struct Row {
     pub verdict: String,
     /// Reason of the verdict of the head sha: text of an agent.
     pub verdict_reason: String,
+    /// The agents at work on the PR or about to be. They never change its step.
+    pub agents: Vec<Expected>,
+}
+
+/// An agent expected on a PR.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Expected {
+    /// Resident id, `skipper-<id>`, `review` or `pawn`.
+    pub agent: String,
+    /// `running` or `queued`.
+    pub state: &'static str,
+    /// Hold of the queued wake (`wakes::holds`), empty when the next tick takes it.
+    pub hold: &'static str,
+}
+
+/// True when the wake names the PR `pr` or its task.
+fn names(w: &Wake, pr: &str, task: Option<i64>) -> bool {
+    (task.is_some() && w.task_id == task)
+        || w.ref_url.as_deref().and_then(repos::pr_key).as_deref() == Some(pr)
+}
+
+/// The agents expected on the PR `pr` of the task `task`, one item per agent: first the ones at work
+/// (`at_work`, then a pawn by its lock), then the pending wakes. Of several wakes of one agent, the
+/// one that nothing holds wins, else the oldest.
+fn expected(
+    pr: &str,
+    task: Option<i64>,
+    held: &[Held],
+    at_work: &[Wake],
+    locks: &[db::Lock],
+) -> Vec<Expected> {
+    let mut out: Vec<Expected> = Vec::new();
+    let mut add =
+        |agent: &str, state, hold: &'static str| match out.iter_mut().find(|e| e.agent == agent) {
+            Some(e) if hold.is_empty() => e.hold = "",
+            Some(_) => {}
+            None => out.push(Expected {
+                agent: agent.to_string(),
+                state,
+                hold,
+            }),
+        };
+    for w in at_work.iter().filter(|w| names(w, pr, task)) {
+        add(&w.agent, "running", "");
+    }
+    let pawn = |l: &&db::Lock| {
+        l.note.starts_with(db::PAWN_LOCK_NOTE)
+            && (l.key == pr || task.is_some_and(|t| l.task_ids.contains(&t)))
+    };
+    if locks.iter().any(|l| pawn(&l)) {
+        add(PAWN, "running", "");
+    }
+    for h in held {
+        if h.wake.kind != wakes::SCHEDULED && names(&h.wake, pr, task) {
+            add(&h.wake.agent, "queued", h.hold);
+        }
+    }
+    out
+}
+
+/// The part of the version of the board that follows the expected agents: a hold and a lock change
+/// with the clock, without a write. Closed words and names of agents, never a time.
+pub fn tag(rows: &[Row]) -> String {
+    let mut out = String::new();
+    for (i, r) in rows.iter().enumerate() {
+        for a in &r.agents {
+            out.push_str(&format!("{i}.{}.{}.{}_", a.agent, a.state, a.hold));
+        }
+    }
+    out
 }
 
 /// The task of each PR: a task in review first, else the most recent one.
@@ -93,8 +171,11 @@ fn tasks_by_pr(conn: &Connection) -> Result<HashMap<String, i64>> {
     Ok(out)
 }
 
-/// The open PRs of the snapshot, the oldest head sha first.
-pub fn open(conn: &Connection, registry: &Registry) -> Result<Vec<Row>> {
+/// The open PRs of the snapshot, the oldest head sha first. `held`: the pending wakes with their
+/// hold (`wakes::holds`).
+pub fn open(conn: &Connection, registry: &Registry, held: &[Held]) -> Result<Vec<Row>> {
+    let at_work = wakes::at_work(conn)?;
+    let locks = db::locks(conn)?;
     let due: HashSet<String> = reviews::expected(conn, registry)?
         .into_iter()
         .map(|d| d.pr)
@@ -125,13 +206,15 @@ pub fn open(conn: &Connection, registry: &Registry) -> Result<Vec<Row>> {
             verdict: &verdict,
         };
         let (step, reasons) = step(&facts);
+        let task = tasks.get(&pr).copied();
         Ok(Row {
+            agents: expected(&pr, task, held, &at_work, &locks),
             repo: r.get(1)?,
             title: r.get(2)?,
             sha_at: r.get(3)?,
             draft: facts.draft,
             open_threads: facts.open_threads,
-            task: tasks.get(&pr).copied(),
+            task,
             step,
             reasons,
             verdict_reason: r.get(11)?,
@@ -140,6 +223,37 @@ pub fn open(conn: &Connection, registry: &Registry) -> Result<Vec<Row>> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Marks the draft `pr` as ready for review on the forge: runs the argv `command` (`pr_ready` of the
+/// config) in the folder of its repo, with the URL of the snapshot. Code 1 for a PR that is not in
+/// the snapshot, code 2 for one that is not an open draft and for a command that fails. Writes nothing in
+/// the database: the next watch reads the change and records its event.
+pub fn mark_ready(
+    conn: &Connection,
+    registry: &Registry,
+    command: &[String],
+    pr: &str,
+) -> Result<()> {
+    let found: Option<(String, String, bool)> = conn
+        .query_row(
+            "SELECT pr_key, repo, state = 'open' AND draft = 1 FROM prs WHERE pr_key = ?1",
+            [pr],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let (url, repo, open_draft) = found
+        .ok_or_else(|| AppError::not_found("this PR is not in the snapshot of the PR watch"))?;
+    if !open_draft {
+        return Err(AppError::usage("this PR is not an open draft"));
+    }
+    let repo = registry
+        .repos
+        .get(&repo)
+        .ok_or_else(|| AppError::usage(format!("no repo {repo} in the registry")))?;
+    let values = [("pr", url)].into_iter().collect();
+    run_argv(command, &values, &repo.path, READY_TIMEOUT).map_err(AppError::usage)?;
+    Ok(())
 }
 
 /// PRs merged today, this week (Monday to Sunday), yesterday and last week.
@@ -307,7 +421,7 @@ mod tests {
             params![PR, id],
         )
         .unwrap();
-        let rows = open(&c, &registry(true)).unwrap();
+        let rows = open(&c, &registry(true), &[]).unwrap();
         assert_eq!(rows.len(), 2, "a merged PR is not there");
         assert_eq!(
             (rows[0].pr.as_str(), rows[0].task, rows[0].step),
@@ -324,11 +438,166 @@ mod tests {
         db::take_lock(&mut c, &id.to_string(), 60, "pawn", "cli")
             .unwrap()
             .unwrap();
-        let rows = open(&c, &registry(true)).unwrap();
+        let rows = open(&c, &registry(true), &[]).unwrap();
         assert_eq!((rows[1].step, rows[1].verdict.as_str()), ("waiting", "due"));
         assert_eq!(rows[1].verdict_reason, "", "no reason of the former sha");
-        let rows = open(&c, &registry(false)).unwrap();
+        let rows = open(&c, &registry(false), &[]).unwrap();
         assert_eq!((rows[1].step, rows[1].verdict.as_str()), ("merge", "none"));
+    }
+
+    fn wake(c: &Connection, agent: &str, kind: &str, task: Option<i64>, pr: Option<&str>) -> i64 {
+        c.execute(
+            "INSERT INTO wakes (agent, kind, task_id, ref_url, at) \
+             VALUES (?1, ?2, ?3, ?4, '2026-12-10T10:00:00Z')",
+            params![agent, kind, task, pr],
+        )
+        .unwrap();
+        c.last_insert_rowid()
+    }
+
+    /// The agents of the row of `PR`, as `agent state hold`.
+    fn agents(c: &Connection) -> Vec<String> {
+        let cfg: crate::config::Config =
+            serde_json::from_value(serde_json::json!({ "default_repo_dir": "/x" })).unwrap();
+        let now = "2026-12-10T10:05:00Z".parse().unwrap();
+        let local = "2026-12-10T10:05:00".parse().unwrap();
+        let held = wakes::holds(c, &cfg, now, local).unwrap();
+        let rows = open(c, &registry(true), &held).unwrap();
+        let row = rows.iter().find(|r| r.pr == PR).unwrap();
+        assert_eq!(row.step, "waiting", "an agent never changes the step");
+        assert_eq!(row.reasons, ["review-due"]);
+        row.agents
+            .iter()
+            .map(|a| format!("{} {} {}", a.agent, a.state, a.hold).trim().into())
+            .collect()
+    }
+
+    /// A PR of a task in review, whose review is due.
+    fn board() -> (Connection, i64) {
+        let mut c = db::memory();
+        pr(&c, PR, "aaa1111", "2026-12-10T10:00:00Z", "open", None);
+        let id = task(&mut c, "t:40", "in-review");
+        c.execute("DELETE FROM wakes", []).unwrap();
+        (c, id)
+    }
+
+    // spec: pr-view / Agent expected on a PR / Pending event
+    // spec: pr-view / Agent expected on a PR / Agent at work
+    // spec: pr-view / Agent expected on a PR / End of the session
+    #[test]
+    fn an_event_of_the_pr_expects_its_agent_until_its_session_ends() {
+        let (mut c, id) = board();
+        assert!(agents(&c).is_empty());
+        // Another PR, and the epic of another task: not this row.
+        wake(&c, "captain", "note", None, Some(&PR.replace("40", "41")));
+        wake(&c, "captain", "note", None, None);
+        let w = wake(&c, "unblocker", "answer", None, Some(PR));
+        c.execute(
+            "INSERT INTO passes (agent, at, summary, outcome) \
+             VALUES ('routine-unblocker', '2026-12-10T10:01:00Z', 's', 'work')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(agents(&c), ["unblocker queued interval"]);
+
+        wakes::deliver(&mut c, &[w], "local_s1", "2026-12-10T10:04:00Z").unwrap();
+        db::publish_pass(
+            &mut c,
+            "routine-unblocker",
+            "started",
+            Some("local_s1"),
+            None,
+        )
+        .unwrap();
+        assert!(agents(&c).is_empty(), "a session without its lock is dead");
+        db::take_lock(&mut c, "pass:routine-unblocker", 60, "s", "timer")
+            .unwrap()
+            .unwrap();
+        assert_eq!(agents(&c), ["unblocker running"]);
+        // Two agents, and a second wake of the one at work: "running" wins.
+        wake(&c, "unblocker", "note", Some(id), None);
+        wake(&c, "captain", "comment", Some(id), None);
+        assert_eq!(agents(&c), ["unblocker running", "captain queued"]);
+        c.execute("DELETE FROM wakes WHERE state = 'pending'", [])
+            .unwrap();
+        let done = Some(db::PassOutcome::Work);
+        db::publish_pass(&mut c, "routine-unblocker", "done", Some("local_s1"), done).unwrap();
+        assert!(agents(&c).is_empty(), "its pass is published");
+    }
+
+    /// The engine ends a session that published nothing.
+    // spec: pr-view / Agent expected on a PR / End of the session
+    #[test]
+    fn a_session_ended_by_the_engine_expects_nobody() {
+        let (mut c, id) = board();
+        let w = wake(&c, "unblocker", "note", Some(id), None);
+        wakes::deliver(&mut c, &[w], "local_s1", "2026-12-10T10:04:00Z").unwrap();
+        db::publish_pass(
+            &mut c,
+            "routine-unblocker",
+            "started",
+            Some("local_s1"),
+            None,
+        )
+        .unwrap();
+        db::take_lock(&mut c, "pass:routine-unblocker", 60, "s", "timer")
+            .unwrap()
+            .unwrap();
+        assert_eq!(agents(&c), ["unblocker running"]);
+        let silent = db::PassOutcome::Silent;
+        db::finish_pass(&mut c, "local_s1", "ended", silent).unwrap();
+        assert!(agents(&c).is_empty());
+    }
+
+    /// Two wakes of one agent give one item: a free one wins, else the oldest gives the hold.
+    #[test]
+    fn two_wakes_of_one_agent_give_one_item() {
+        let (mut c, id) = board();
+        wake(&c, "unblocker", wakes::UNBLOCK_ASKED, Some(id), Some(PR));
+        // The lock of the operator holds the request, not the fact. It is not an agent.
+        db::take_lock(&mut c, PR, 60, "by hand", "cli")
+            .unwrap()
+            .unwrap();
+        assert_eq!(agents(&c), ["unblocker queued lock"]);
+        wake(&c, "unblocker", "note", Some(id), None);
+        assert_eq!(agents(&c), ["unblocker queued"]);
+    }
+
+    // spec: pr-view / Agent expected on a PR / Scheduled pass of a skipper
+    #[test]
+    fn a_scheduled_pass_expects_nobody() {
+        let (mut c, id) = board();
+        let epic = task(&mut c, "e:141", "in-progress");
+        c.execute_batch(&format!(
+            "UPDATE tasks SET agent = '{}', pr_url = NULL WHERE id = {epic}; \
+             UPDATE tasks SET parent_id = {epic} WHERE id = {id}; DELETE FROM wakes;",
+            db::SKIPPER
+        ))
+        .unwrap();
+        let skipper = format!("skipper-{epic}");
+        // The wake of a schedule carries the epic; one on the subtask gives no item either.
+        for task in [epic, id] {
+            wake(&c, &skipper, wakes::SCHEDULED, Some(task), None);
+        }
+        assert!(agents(&c).is_empty());
+        wake(&c, &skipper, "comment", Some(id), None);
+        assert_eq!(agents(&c), [format!("{skipper} queued")], "an event");
+    }
+
+    /// The lock of a pawn on the task or on the PR; not once it expired.
+    #[test]
+    fn a_pawn_is_at_work_while_it_holds_its_lock() {
+        let (mut c, id) = board();
+        let note = format!("{}s1", db::PAWN_LOCK_NOTE);
+        for key in [id.to_string(), PR.to_string()] {
+            db::take_lock(&mut c, &key, 60, &note, "board")
+                .unwrap()
+                .unwrap();
+            assert_eq!(agents(&c), ["pawn running"], "{key}");
+            c.execute("UPDATE locks SET expires_at = '2026-01-01T00:00:00Z'", [])
+                .unwrap();
+            assert!(agents(&c).is_empty(), "expired");
+        }
     }
 
     /// Spec `pr-view`, "Counts of merged PRs", one hour ahead of UTC.

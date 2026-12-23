@@ -463,6 +463,40 @@ pub(crate) fn execute(mut cmd: Command, timeout: Duration) -> Exec {
     }
 }
 
+/// An argv of the config with its variables replaced: one argument stays one argument.
+pub(crate) fn render_argv(argv: &[String], values: &HashMap<&str, String>) -> Vec<String> {
+    argv.iter().map(|a| agents::render(a, values)).collect()
+}
+
+/// Runs an argv of the config (`render_argv`) in the folder `dir`: its output, or one line that says
+/// why it failed. An exit code other than 0 gives the last line of the errors only.
+pub(crate) fn run_argv(
+    argv: &[String],
+    values: &HashMap<&str, String>,
+    dir: &str,
+    timeout: Duration,
+) -> std::result::Result<Vec<u8>, String> {
+    let argv = render_argv(argv, values);
+    let (program, args) = argv.split_first().ok_or("empty command")?;
+    let mut cmd = Command::new(expand_home(program));
+    cmd.args(args)
+        .current_dir(expand_home(dir))
+        .stdin(Stdio::null());
+    let exec = execute(cmd, timeout);
+    if let Some(e) = exec.error {
+        return Err(e);
+    }
+    if exec.code != Some(0) {
+        let err = String::from_utf8_lossy(&exec.stderr);
+        return Err(format!(
+            "exit code {}: {}",
+            exec.code.map(|c| c.to_string()).unwrap_or_default(),
+            err.trim_end().lines().last().unwrap_or("").trim()
+        ));
+    }
+    Ok(exec.stdout)
+}
+
 /// Relative argv[0] that contains `/`: path from the collectors folder, the `local/` one
 /// when the file exists there.
 fn program(dirs: &Dirs, argv0: &str) -> PathBuf {

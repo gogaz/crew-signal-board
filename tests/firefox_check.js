@@ -44,8 +44,9 @@ fs.writeFileSync(path.join(APP, 'config.json'), JSON.stringify({
     data: { path: path.join(APP, 'data'), github: 'o/data', status: 'guest', base: 'main', conventions: ['AGENTS.md'] },
   },
   authors: ['firefox-check'],
-  // No test reaches the real `gh`: the default PR watch calls it.
+  // No test reaches the real `gh`: the defaults of both keys call it.
   pr_watch: [path.join(ROOT, 'tests', 'fake-pr-watch.sh'), '{github}'],
+  pr_ready: [path.join(ROOT, 'tests', 'fake-pr-ready.sh'), '{pr}'],
   jobs: { sweep: { argv: ['true'] } },
 }));
 const desk = path.join(APP, 'desktop', 'acct', 'org');
@@ -3178,6 +3179,22 @@ async function editDiffChecks(b, url) {
   await b.eval(`document.querySelector('.modal .close').click()`);
 }
 
+// Contrast of the text of each pill of the view "PRs", in the theme of the browser: 4.5 or more.
+async function pillContrast(b) {
+  const low = await b.eval(`(() => {
+    const lum = (c) => c.match(/[\\d.]+/g).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const box = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'pr-group' }));
+    const out = ['', 'fail', 'ask', 'run'].map((tone) => {
+      const s = getComputedStyle(box.appendChild(Object.assign(document.createElement('span'), { className: 'pill ' + tone })));
+      const [x, y] = [lum(s.color), lum(s.backgroundColor)].sort((p, q) => q - p);
+      return [tone, (x + 0.05) / (y + 0.05)];
+    }).filter(([, ratio]) => !(ratio >= 4.5));
+    box.remove();
+    return out; })()`);
+  assert.deepEqual(low, [], 'contrast of the pills');
+}
+
 // Change `three-view-page`, spec `pr-view`: the next step of each open PR, the groups, the rows, 👊, the
 // filters, and the counts of merged PRs. The steps themselves are tested in `src/prs.rs`.
 async function prChecks(b, url) {
@@ -3186,7 +3203,7 @@ async function prChecks(b, url) {
   const link = (n) => `https://github.com/acme/app/pull/${n}`;
   const put = (n, title, o = {}) => db.prepare(`INSERT OR REPLACE INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict,
     comments, reviews, threads, thread_comments, seen_at, sha_at, title, review, open_threads, merged_at)
-    VALUES (?, 'app', 'b', ?, ?, ?, ?, ?, 0, 0, 0, 0, 'x', ?, ?, ?, ?, ?)`)
+    VALUES (?, 'web', 'b', ?, ?, ?, ?, ?, 0, 0, 0, 0, 'x', ?, ?, ?, ?, ?)`)
     .run(link(n), 'sha' + n, o.state || 'open', o.draft ? 1 : 0, o.checks || 'passed', o.conflict ? 1 : 0, `2026-12-01T08:${String(n % 60).padStart(2, '0')}:00Z`,
       title, o.review || 'none', o.threads || 0, o.merged || null);
   const add = (fp, n, extra) => Number(cli(['add', '--fingerprint', fp, '--title', 'fix: ' + fp, '--complexity', 'easy', '--state', 'in-review', '--pr', link(n), ...extra]).trim());
@@ -3200,6 +3217,13 @@ async function prChecks(b, url) {
   put(9104, 'fix: the export', { conflict: true, checks: 'pending', threads: 2, review: 'changes_requested' });
   put(9105, '', { checks: 'failed' });
   put(9106, 'fix: checks at work', { checks: 'pending' });
+  put(9107, 'feat: a blocked draft', { draft: true, threads: 2, review: 'changes_requested' });
+  db.exec(`DELETE FROM wakes WHERE agent = 'unblocker'; DELETE FROM passes WHERE agent IN ('unblocker', 'unblocker-watch')`);
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + 'Z';
+  const wake = (agent, kind, task, pr) => Number(db.prepare(`INSERT INTO wakes (agent, kind, task_id, ref_url, at) VALUES (?, ?, ?, ?, ?)`)
+    .run(agent, kind, task, pr, iso(Date.now())).lastInsertRowid);
+  const answer = wake('unblocker', 'answer', null, link(9105));
+  wake('skipper-' + epic, 'scheduled', epic, null);
   db.prepare(`INSERT INTO reviews (pr_key, sha, task_id, session, launched_at, ended_at, verdict, reason) VALUES (?, 'sha9104', ?, 's', 'x', 'x', 'gaps', 'the empty export is missing')`).run(link(9104), simple);
   // Merged PRs, on the local days of the machine.
   const noon = (back) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - back); return d.toISOString(); };
@@ -3207,25 +3231,49 @@ async function prChecks(b, url) {
   [0, 0, 1, weekday + 1, weekday + 7].forEach((back, i) => put(9200 + i, 'merged', { state: 'merged', merged: noon(back) }));
 
   await b.navigate(url);
-  await waitFor(b, `${D}.loadedAt && ${D}.prs.length === 6`, 'open PRs read');
+  await waitFor(b, `${D}.loadedAt && ${D}.prs.length === 7`, 'open PRs read');
   const label = `document.getElementById('view-prs').textContent`;
   assert.equal(await b.eval(label), 'PRs (3)', 'PRs to merge or to read');
   await b.eval(`document.getElementById('view-prs').click()`);
   await waitFor(b, `document.getElementById('prs-panel') && !document.getElementById('tasks-view')`, 'view "PRs"');
   const groups = `[...document.querySelectorAll('[data-pr-group]')].map((g) => g.dataset.prGroup + ':' + [...g.querySelectorAll('[data-pr]')].map((r) => r.dataset.pr.slice(-4)).join(','))`;
   const row = (n) => `document.querySelector('[data-pr="${link(n)}"]')`;
-  const words = (n) => b.eval(`(${row(n)}.querySelector('[data-pr-words]') || { textContent: '' }).textContent`);
+  // Pills of a row, as `tone:words`.
+  const pillsOf = (n) => `[...${row(n)}.querySelectorAll('[data-pr-pill]')].map((x) => x.className.replace('pill', '').trim() + ':' + x.textContent)`;
+  const pills = (n) => b.eval(pillsOf(n));
+  const agentPill = (n, agent) => `(${row(n)}.querySelector('[data-pr-pill="agent-${agent}"]') || { textContent: '', title: '' })`;
   assert.deepEqual(await b.eval(groups), ['merge:9101,9103', 'read:9102', 'fold:'], '"PRs with nothing to do" folded, oldest sha first');
-  assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-pr-count]')].map((x) => x.textContent)`), ['2 blocked', '1 waiting']);
+  // spec: pr-view / Colors of the reasons / Counts of the folded zone
+  assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-pr-count]')].map((x) => x.className + ':' + x.textContent)`), ['pill fail:3 blocked', 'pill run:1 waiting']);
+  await pillContrast(b);
 
-  // "Hostile title", "PR without a task", "PR of a subtask".
+  // spec: pr-view / Row of a PR / Hostile title
+  // spec: pr-view / Row of a PR / Link to the forge
+  // The link is read, not clicked: no test opens the forge.
   const hostile = await b.eval(`(() => { const r = ${row(9101)}; return { title: r.querySelector('[data-pr-title]').textContent, imgs: r.querySelectorAll('img').length,
-    task: !!r.querySelector('[data-act="pr-task"]'), href: r.querySelector('[data-pr-link]').href, rel: r.querySelector('[data-pr-link]').rel }; })()`);
-  assert.deepEqual(hostile, { title: '<img src=x onerror="window.__pwned=91">', imgs: 0, task: false, href: link(9101), rel: 'noopener noreferrer' });
-  assert.equal(await words(9101), 'not reviewed', '"No review expected"');
-  assert.equal(await b.eval(`${row(9103)}.querySelector('[data-pr-epic]').textContent`), '🧵 Epic of the PRs');
+    links: [...r.querySelectorAll('a')].map((a) => [a.textContent, a.href, a.target, a.rel].join(' ')) }; })()`);
+  assert.deepEqual(hostile, { title: '<img src=x onerror="window.__pwned=91">', imgs: 0,
+    links: [`#9101 <img src=x onerror="window.__pwned=91"> ${link(9101)} _blank noopener noreferrer`] });
+  assert.equal(await b.eval(`window.__pwned === undefined`), true);
+  assert.deepEqual(await pills(9101), [':not reviewed'], '"No review expected"');
 
-  // "Task code": the modal over the view.
+  // spec: pr-view / Row of a PR / PR without an epic or a task
+  const places = await b.eval(`[${row(9101)}, ${row(9103)}].map((r) => ({ epic: r.querySelector('.pr-epic').textContent.trim(), task: r.querySelector('.pr-task').textContent.trim(),
+    x: r.querySelector('.pr-num').getBoundingClientRect().left, end: r.querySelector('.pr-side').getBoundingClientRect().right }))`);
+  assert.deepEqual([places[0].epic, places[0].task, places[1].epic, places[1].task], ['', '', '🧵', '#' + sub]);
+  assert.equal(places[0].x, places[1].x, 'the numbers line up');
+
+  // spec: pr-view / Row of a PR / Emoji of the epic
+  assert.equal(await b.eval(`${row(9103)}.querySelector('[data-act="pr-epic"]').title`), 'Epic of the PRs');
+  await b.eval(`${row(9103)}.querySelector('[data-act="pr-epic"]').click()`);
+  await waitFor(b, `document.querySelector('.modal') && location.hash === '#task=${epic}'`, 'modal of the epic');
+  await b.eval(`document.querySelector('.modal .close').click()`);
+  await waitFor(b, `!document.querySelector('.modal')`, 'modal of the epic closed');
+
+  // spec: pr-view / Agent expected on a PR / Scheduled pass of a skipper
+  assert.deepEqual(await pills(9103), [':not reviewed'], 'a scheduled pass gives no pill');
+
+  // spec: pr-view / Row of a PR / Task code
   await b.eval(`${row(9103)}.querySelector('[data-act="pr-task"]').click()`);
   await waitFor(b, `document.querySelector('.modal') && location.hash === '#task=${sub}' && document.getElementById('prs-view')`, 'modal of the task');
   await b.eval(`document.querySelector('.modal .close').click()`);
@@ -3233,30 +3281,106 @@ async function prChecks(b, url) {
 
   // "Unfolded zone": it stays unfolded after a refresh and a reload.
   await b.eval(`document.querySelector('[data-act="fold-prs"]').click()`);
-  const all = ['merge:9101,9103', 'read:9102', 'fold:', 'blocked:9104,9105', 'waiting:9106'];
+  const all = ['merge:9101,9103', 'read:9102', 'fold:', 'blocked:9104,9105,9107', 'waiting:9106'];
   await waitFor(b, `document.querySelector('[data-pr-group="waiting"]')`, 'unfolded');
   await b.eval(`${D}.load(true)`);
   assert.deepEqual(await b.eval(groups), all, 'unfolded after a refresh');
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt && document.querySelector('[data-pr-group="waiting"]')`, 'view and zone kept on reload');
   assert.deepEqual(await b.eval(groups), all);
-  assert.equal(await words(9104), 'conflict with the base branch · changes requested · 2 unresolved threads · gaps: the empty export is missing · checks running');
+  // spec: pr-view / Row of a PR / Gaps
+  assert.deepEqual(await pills(9104), ['fail:conflict with the base branch', 'fail:changes requested', 'ask:2 unresolved threads', 'ask:gaps: the empty export is missing', 'run:checks running']);
+  // spec: pr-view / Colors of the reasons / Two reasons
+  assert.deepEqual(await pills(9107), ['fail:changes requested', 'ask:2 unresolved threads', ':not reviewed']);
+  // A queued review says more than "review to come".
+  assert.deepEqual(await b.eval(`${D}.prPills({ reasons: ['review-due'], verdict: 'due', agents: [{ agent: 'review', state: 'queued', hold: 'reviews' }] }).map((x) => x.text + ' ' + x.title)`),
+    ['👅 queued review · held: reviews running']);
   assert.equal(await b.eval(`${row(9105)}.querySelector('[data-pr-title]').textContent`), 'fix: prs:untitled', 'title of the task before the first watch');
 
-  // 👊 on a blocked row only: queued, no session.
-  assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-pr] .row-acts button')].map((x) => x.closest('[data-pr]').dataset.pr.slice(-4) + ':' + x.dataset.act)`), ['9104:unblock', '9105:unblock']);
+  // spec: pr-view / Unblock from the row / Agent already expected
+  // spec: pr-view / Ready for review from the row / Other steps
+  const buttons = `[...document.querySelectorAll('[data-pr] .pr-side button')].map((x) => x.closest('[data-pr]').dataset.pr.slice(-4) + ':' + x.dataset.act)`;
+  assert.deepEqual(await b.eval(buttons), ['9102:pr-ready', '9104:unblock'], 'one action per row at most');
+  assert.equal(await b.eval(`${agentPill(9105, 'unblocker')}.textContent`), '🧹 queued');
+
+  // spec: pr-view / Unblock from the row / Request on a blocked PR
   const n = calls().length;
   await b.eval(`${row(9104)}.querySelector('[data-act="unblock"]').click()`);
-  await waitFor(b, `${row(9104)}.querySelector('[data-act="unblock"][data-queued]:disabled')`, '👊 queued', 15000);
+  await waitFor(b, `${agentPill(9104, 'unblocker')}.textContent === '🧹 queued' && !${row(9104)}.querySelector('[data-act="unblock"]')`, '👊 queued', 15000);
+  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM wakes WHERE kind = 'unblock-asked' AND state = 'pending' AND task_id = ?`).get(simple).n, 1);
   assert.equal(calls().length, n, 'no session at the click');
+
+  // spec: pr-view / Agent expected on a PR / Pending event
+  const free = `${agentPill(9105, 'unblocker')}.title === 'unblocker · queued for the next tick'`;
+  await waitFor(b, free, 'nothing holds the event');
+  const INTERVAL = 600e3; // `wake.interval_min` by default.
+  db.prepare(`INSERT INTO passes (agent, at, summary, outcome) VALUES ('unblocker-watch', ?, 'A pass', 'work')`).run(iso(Date.now()));
+  const held = `${agentPill(9105, 'unblocker')}.title === 'unblocker · held: interval'`;
+  await waitFor(b, `${held} && ${agentPill(9105, 'unblocker')}.textContent === '🧹 queued'`, 'event held by the interval');
   await b.screenshot(path.join(OUT, 'prs.png'));
+
+  // spec: pr-view / Agent expected on a PR / Hold that changes with the clock
+  // The interval ends in 8 s: the hold changes without a write. The hours are in `src/server.rs`.
+  db.prepare(`UPDATE passes SET at = ? WHERE agent = 'unblocker-watch'`).run(iso(Date.now() - INTERVAL + 8e3));
+  await b.eval(`${D}.load(true)`);
+  await waitFor(b, held, 'still held after the last write');
+  await waitFor(b, free, 'the end of the interval reaches the page');
+
+  // spec: pr-view / Agent expected on a PR / Agent at work
+  db.prepare(`INSERT INTO passes (agent, at, summary, session) VALUES ('unblocker-watch', ?, 'Started', 'local_pr-1')`).run(iso(Date.now()));
+  db.prepare(`INSERT INTO locks (key, author, at, expires_at, note) VALUES ('pass:unblocker-watch', 'timer', ?, ?, 'manual launch, session local_pr-1')`)
+    .run(iso(Date.now()), iso(Date.now() + 3600e3));
+  db.prepare(`UPDATE wakes SET state = 'delivered', session = 'local_pr-1', delivered_at = at, tick_at = at WHERE id = ?`).run(answer);
+  await waitFor(b, `${agentPill(9105, 'unblocker')}.textContent === '🧹 running'`, 'agent at work');
+  assert.equal(await b.eval(`!!${row(9105)}.querySelector('[data-act="unblock"]')`), false, 'its pill replaces 👊');
+
+  // spec: pr-view / Agent expected on a PR / End of the session
+  cli(['pass', 'unblocker-watch', '--summary', 'One PR done', '--session', 'local_pr-1']);
+  await waitFor(b, `${agentPill(9105, 'unblocker')}.textContent === '' && ${row(9105)}.querySelector('[data-act="unblock"]')`, 'no agent any more');
+  db.exec(`DELETE FROM locks WHERE key = 'pass:unblocker-watch'; DELETE FROM passes WHERE agent = 'unblocker-watch'`);
+  db.prepare(`INSERT INTO locks (key, author, at, expires_at, note) VALUES (?, 'board', ?, ?, 'pawn, session s')`)
+    .run(String(sub), iso(Date.now()), iso(Date.now() + 3600e3));
+  await waitFor(b, `${agentPill(9103, 'pawn')}.textContent === '♟️ running' && ${agentPill(9103, 'pawn')}.title === 'pawn · running'`, 'pawn at work');
+  db.prepare('DELETE FROM locks WHERE key = ?').run(String(sub));
+
+  // spec: pr-view / Ready for review from the row / One click
+  const ready = `${row(9102)}.querySelector('[data-act="pr-ready"]')`;
+  const readyCalls = () => { try { return fs.readFileSync(path.join(FAKE_OUT, 'ready-calls'), 'utf8').trim().split('\n'); } catch { return []; } };
+  await b.eval(`${ready}.click()`);
+  await waitFor(b, `${ready}.textContent === 'Confirm?'`, 'first click', 2500);
+  await waitFor(b, `${ready}.textContent === 'Ready for review'`, 'button armed for 3 s');
+  assert.deepEqual(readyCalls(), [], 'one click runs nothing');
+
+  // spec: pr-view / Ready for review from the row / Command that fails
+  fs.writeFileSync(path.join(FAKE_OUT, 'ready-fail'), '');
+  await b.eval(`(${ready}.click(), ${ready}.click())`);
+  await waitFor(b, `document.querySelector('[data-pr-error]').textContent && ${ready}.textContent === 'Ready for review' && !${ready}.disabled`, 'button offered again');
+  assert.equal(await b.eval(`document.querySelector('[data-pr-error]').textContent`),
+    `Failed: exit code 1: not logged in <img src=x onerror='window.__pwned = 92'>`, 'last line of the error, as text');
+  fs.rmSync(path.join(FAKE_OUT, 'ready-fail'));
+
+  // spec: pr-view / Ready for review from the row / Confirmed click
+  const before = readyCalls().length;
+  await b.eval(`(${ready}.click(), ${ready}.click())`);
+  await waitFor(b, `${ready}.textContent === 'Asked' && ${ready}.disabled`, 'asked');
+  assert.deepEqual(readyCalls().slice(before).map((l) => l.split(' ').pop()), [link(9102)], 'one run for this PR');
+  assert.equal(await b.eval(`document.querySelector('[data-pr-error]').textContent`), '');
+  await b.eval(`${D}.load(true)`);
+  assert.equal(await b.eval(`${ready}.textContent`), 'Asked', 'after a refresh');
+
+  // spec: pr-view / Ready for review from the row / Watch after the click
+  // The event is in `src/watch.rs`.
+  put(9102, 'feat: a draft');
+  await waitFor(b, `${row(9102)}.dataset.step === 'merge' && !${ready}`, 'the watch read the change');
+  put(9102, 'feat: a draft', { draft: true });
+  await waitFor(b, `${ready} && ${ready}.textContent === 'Ready for review'`, 'back to draft: asked is forgotten');
 
   // "PRs of an epic": every row unfolded, its step in words, "No epic" last.
   const group = (v) => b.eval(`(() => { const s = document.querySelector('[data-filter="pr-grouping"]'); s.value = '${v}'; s.dispatchEvent(new Event('change')); })()`);
   await group('epic');
   await waitFor(b, `document.querySelector('[data-pr-group="no-epic"]')`, 'groups by epic');
-  assert.deepEqual(await b.eval(groups), [`epic-${epic}:9103`, 'no-epic:9101,9102,9104,9105,9106']);
-  assert.equal(await b.eval(`${row(9104)}.querySelector('[data-pr-step]').textContent`), 'Blocked');
+  assert.deepEqual(await b.eval(groups), [`epic-${epic}:9103`, 'no-epic:9101,9102,9104,9105,9106,9107']);
+  assert.equal(await b.eval(`${row(9104)}.querySelector('.pr-side > :not(template)').textContent`), 'Blocked', 'the step comes first');
   await b.screenshot(path.join(OUT, 'prs-epic.png'));
   await group('step');
 
@@ -3284,10 +3408,37 @@ async function prChecks(b, url) {
   await waitFor(b, `JSON.stringify(${groups}) === '["fold:","blocked:9104"]'`, 'text filter');
   await b.eval(`${D}.query = ''`);
 
-  // A narrow window has no horizontal scroll.
+  // The words of the pills are whole on a wide window, in both groupings: only a long text is cut.
+  const whole = `[...document.querySelectorAll('.pr-side .pill:not([data-pr-pill="gaps"])')].every((x) => x.scrollWidth <= x.clientWidth + 1)`;
+
+  // spec: pr-view / Row on a wide and on a narrow window / Long reason
+  const long = 'the export drops the last line of a file '.repeat(5).slice(0, 179) + '.';
+  db.prepare(`UPDATE reviews SET reason = ? WHERE pr_key = ?`).run(long, link(9104));
+  put(9103, 'fix: the subtask with a title that says too much '.repeat(6).trim());
+  const cut = (el) => `(() => { const e = ${el}; return e.scrollWidth > e.clientWidth && getComputedStyle(e).textOverflow === 'ellipsis' && e.title; })()`;
+  const gaps = `${row(9104)}.querySelector('[data-pr-pill="gaps"]')`;
+  await waitFor(b, `${gaps} && ${gaps}.title.length > 180 && ${row(9103)}.textContent.includes('too much')`, 'long texts');
+  assert.equal(await b.eval(cut(gaps)), 'gaps: ' + long, 'cut, with the full reason in the tooltip');
+  assert.equal(await b.eval(cut(`${row(9103)}.querySelector('[data-pr-link]')`)), 'fix: the subtask with a title that says too much '.repeat(6).trim());
+  const noScroll = `['html', 'main', '#prs-panel', '.pr-row'].every((s) => [...document.querySelectorAll(s)].every((x) => x.scrollWidth <= x.clientWidth + 1))`;
+  for (const width of [1400, 720]) {
+    await b.viewport(width, 900);
+    const tall = await b.eval(`[...document.querySelectorAll('.pr-row')].map((r) => Math.round(r.getBoundingClientRect().height))`);
+    assert.ok(tall.length === 7 && Math.max(...tall) < 40, `rows of one line at ${width} pixels: ${tall}`);
+    assert.ok(await b.eval(noScroll), `no horizontal scroll at ${width} pixels`);
+  }
+  await b.viewport(1400, 900);
+  assert.ok(await b.eval(whole), 'only the reason is cut');
+  await group('epic');
+  await waitFor(b, `document.querySelector('[data-pr-group="no-epic"]')`, 'long texts by epic');
+  assert.ok(await b.eval(whole), 'only the reason is cut, by epic');
+  await group('step');
+
+  // spec: pr-view / Row on a wide and on a narrow window / Narrow window
   await b.viewport(390, 800);
   await waitFor(b, `${row(9104)}`, 'narrow rows');
-  assert.ok(await b.eval(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.pr-row')].every((r) => r.scrollWidth <= r.clientWidth + 1)`), 'no horizontal scroll at 390 pixels');
+  assert.ok(await b.eval(noScroll), 'no horizontal scroll at 390 pixels');
+  assert.ok(await b.eval(`[...document.querySelectorAll('.pr-row')].every((r) => r.querySelector('.pr-side').getBoundingClientRect().top >= r.querySelector('.pr-link').getBoundingClientRect().bottom)`), 'pills and buttons under the title');
   await b.screenshot(path.join(OUT, 'prs-narrow.png'));
   await b.viewport(1400, 900);
 
@@ -3298,7 +3449,7 @@ async function prChecks(b, url) {
   await tabTo(b, 'activity');
   await waitFor(b, `document.querySelector('[data-metric="merged-daily"] strong').textContent === '5'`, 'merged PRs of the day');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
-  db.exec(`DELETE FROM prs; DELETE FROM wakes WHERE kind = 'unblock-asked'`);
+  db.exec(`DELETE FROM prs; DELETE FROM wakes WHERE agent = 'unblocker' OR kind = 'scheduled'`);
   db.close();
   cliAs('cli', ['update', String(epic), '--state', 'ignored']);
   for (const x of [simple, untitled]) cli(['update', String(x), '--state', 'ignored']);
@@ -3559,6 +3710,7 @@ async function crewChecks(b, url) {
   try {
     await b.navigate(url + '#task=1');
     await waitFor(b, `document.querySelector('.modal')`, 'dark dialog');
+    await pillContrast(b);
     await b.screenshot(path.join(OUT, 'modal-dark.png'));
     await b.viewport(390, 800);
     await b.navigate(url);

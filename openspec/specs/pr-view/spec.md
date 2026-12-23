@@ -73,14 +73,27 @@ come first.
 - **THEN** the view says "No PR waits for you."
 
 ### Requirement: Row of a PR
-A row SHALL show the title of the PR, then under it the code of its task, its epic (emoji and
-title) and its reasons in words, and a link to the PR on the forge. The task code SHALL open the
-modal of the task. A row MUST NOT show a mark for what is normal. The view MUST NOT offer an action
-that writes on the forge.
+A row SHALL show on one line, in this order: the emoji of the epic, one link with the number and the
+title of the PR, the pills and the buttons, then a button with the code of the task. The link SHALL
+open the PR on the forge in a new tab. The emoji SHALL carry the title of the epic as its tooltip and
+open its modal; the task button SHALL open the modal of the task. A row MUST NOT show a mark for what
+is normal. The only action of the view that writes on the forge SHALL be "Ready for review".
 
 #### Scenario: Task code
 - **WHEN** the operator clicks `#246` on the row of a PR
 - **THEN** the modal of the task 246 opens, and the view stays "PRs" when it closes
+
+#### Scenario: Link to the forge
+- **WHEN** the operator clicks the number or the title of a PR
+- **THEN** the PR opens on the forge in a new tab, and the row carries no other link to it
+
+#### Scenario: Emoji of the epic
+- **WHEN** the operator clicks the emoji on the row of a PR of the epic 141
+- **THEN** the modal of the epic 141 opens, and the tooltip of the emoji gives the title of this epic
+
+#### Scenario: PR without an epic or a task
+- **WHEN** a PR has no epic and no task
+- **THEN** the two places stay empty, and its number lines up with those of the other rows
 
 #### Scenario: Gaps
 - **WHEN** the verdict of the head sha is `gaps` with the reason "the empty export is missing"
@@ -91,12 +104,17 @@ that writes on the forge.
 - **THEN** the row shows these characters as text and no script runs
 
 ### Requirement: Unblock from the row
-The row of a `blocked` PR whose task offers 👊 SHALL carry this button, with the rules and the
-queued state it has on the row of the task. No other row of the view SHALL carry an action button.
+The row of a `blocked` PR whose task offers 👊 SHALL carry this button, with the rules it has on the
+row of the task. While the agent of 👊 is queued or running on this PR, its pill SHALL replace the
+button. Outside 👊 and "Ready for review", no row of the view SHALL carry an action button.
 
 #### Scenario: Request on a blocked PR
 - **WHEN** the operator clicks 👊 on the row of a blocked PR
-- **THEN** the request is queued, the button is disabled with `data-queued`, and no session starts
+- **THEN** the request is queued, the pill "👊 queued" replaces the button, and no session starts
+
+#### Scenario: Agent already expected
+- **WHEN** a pending answer already wakes the agent of 👊 for a blocked PR
+- **THEN** its row shows the pill "👊 queued" and no 👊 button
 
 ### Requirement: Groups by epic
 The view SHALL carry a switch "Next step" (the default) and "Epic". "Epic" SHALL show one group per
@@ -143,3 +161,101 @@ filter MUST NOT change these counts. The tooltip SHALL say what they count.
 #### Scenario: Monday
 - **WHEN** today is Monday
 - **THEN** yesterday's merges count in last week, not in this week
+
+### Requirement: Row on a wide and on a narrow window
+On a wide window a row SHALL take one line: a title or a reason of the reviewer that is too long
+SHALL end with "…", and its tooltip SHALL give it in full. On a window of 700 pixels or less, the
+pills and the buttons SHALL go under the title. The view MUST NOT scroll sideways.
+
+#### Scenario: Long reason
+- **WHEN** the reason of a verdict `gaps` has 180 characters on a window of 1400 pixels
+- **THEN** the row takes one line, and the tooltip of the pill gives the 180 characters
+
+#### Scenario: Narrow window
+- **WHEN** the window is 390 pixels wide
+- **THEN** the pills and the buttons are under the title, and the page has no horizontal scroll
+
+### Requirement: Colors of the reasons
+Each reason SHALL be a pill with its words. Red: conflict, checks failed, changes requested. Orange:
+unresolved threads, gaps with the reason of the reviewer, review failed. Blue: checks running, review
+running, review to come, expected agent. Gray: not reviewed. The counts of "Blocked" and "Waiting"
+SHALL be red and blue. The color MUST NOT be the only sign of a state.
+
+#### Scenario: Two reasons
+- **WHEN** a PR has changes requested and 2 unresolved threads
+- **THEN** its row shows the red pill "changes requested" and the orange pill "2 unresolved threads"
+
+#### Scenario: Counts of the folded zone
+- **WHEN** 3 PRs are blocked and 1 waits
+- **THEN** the line "Not your turn" shows "3 blocked" in red and "1 waiting" in blue
+
+### Requirement: Ready for review from the row
+The row of a PR with the step `read` SHALL carry the button "Ready for review". The first click SHALL
+arm it as "Confirm?" for 3 seconds; the second SHALL mark the PR as ready on the forge. The row SHALL
+then read "Asked" until the watch reads that the PR is no longer a draft. The board MUST NOT write
+the new state itself: the watch records it and its event.
+
+#### Scenario: Confirmed click
+- **WHEN** the operator clicks the button twice within 3 seconds
+- **THEN** the command runs once for this PR, and the button reads "Asked" and is disabled
+
+#### Scenario: One click
+- **WHEN** the operator clicks once and waits for 3 seconds
+- **THEN** no command runs and the button reads "Ready for review" again
+
+#### Scenario: Watch after the click
+- **WHEN** the next watch reads that the PR is no longer a draft
+- **THEN** the PR moves to its new step and the wake event `pr-ready` is recorded as for a change made on the forge
+
+#### Scenario: Command that fails
+- **WHEN** the command exits with a code other than 0
+- **THEN** the page shows the last line of its error, and the button is offered again
+
+#### Scenario: Other steps
+- **WHEN** a draft is blocked, or a PR is not a draft
+- **THEN** its row carries no "Ready for review" button
+
+### Requirement: Limits of the write on the forge
+The server SHALL run the argv of the config key `pr_ready`, `gh pr ready {pr}` by default, in the
+folder of the repo of the PR, without a shell and for 30 seconds at most. It SHALL refuse a PR that
+is not an open draft of the snapshot, and SHALL take the URL from the snapshot. No CLI command, no
+tick and no agent launch SHALL run this command.
+
+#### Scenario: Unknown PR
+- **WHEN** a request names a PR that is not in the snapshot
+- **THEN** the server answers 404 and runs nothing
+
+#### Scenario: PR out of draft
+- **WHEN** a request names an open PR that is not a draft
+- **THEN** the server answers 400 and runs nothing
+
+#### Scenario: Request of a third-party site
+- **WHEN** a request arrives without the token or with a foreign `Origin`
+- **THEN** the server answers 403 and runs nothing
+
+### Requirement: Agent expected on a PR
+A row SHALL show one pill for each agent expected on its PR, with the icon of the agent and
+"running" (its session holds an event of this PR or of its task, or a pawn holds the lock) or
+"queued" (such an event waits). "running" SHALL win over "queued" for the same agent. The tooltip
+SHALL name the agent and what holds a queued event, without a time. The scheduled pass of an agent
+SHALL give no pill. An expected agent MUST NOT change the step of the PR.
+
+#### Scenario: Pending event
+- **WHEN** an answer waits for the agent `unblocker` on a PR, held by its interval
+- **THEN** the row shows "👊 queued", and its tooltip says "held: interval"
+
+#### Scenario: Agent at work
+- **WHEN** the tick gives this event to a session of `unblocker` that has not ended
+- **THEN** the row shows "👊 running"
+
+#### Scenario: End of the session
+- **WHEN** this session publishes its pass or ends
+- **THEN** the pill leaves the row at the next refresh
+
+#### Scenario: Hold that changes with the clock
+- **WHEN** the active hours end while an event waits, without a write in the database
+- **THEN** the next refresh of the page shows the new hold in the tooltip
+
+#### Scenario: Scheduled pass of a skipper
+- **WHEN** only a scheduled pass of the skipper of the epic 141 waits
+- **THEN** the rows of the PRs of the epic 141 show no pill for this skipper

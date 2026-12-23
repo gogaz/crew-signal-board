@@ -271,3 +271,16 @@ uses.
 #### Scenario: Unknown model of a schedule
 - **WHEN** the enabled schedule 3 names `huge` and `models` has no `huge`
 - **THEN** `csb check` reports an error that cites the schedule 3 and `huge`
+
+### Requirement: Command of "Ready for review" checked
+The config readers SHALL refuse a `pr_ready` that is empty or that has no `{pr}` in its arguments,
+with code 2 and the name of the key. `csb check` SHALL report the same error. The check MUST NOT run
+the command.
+
+#### Scenario: Missing variable
+- **WHEN** the config carries `"pr_ready": ["gh", "pr", "ready"]`
+- **THEN** `csb check` reports an error that cites `pr_ready` and `{pr}`, and exits with code 2
+
+#### Scenario: Key absent
+- **WHEN** the config has no `pr_ready` key
+- **THEN** `csb check` reports nothing about it, and the button runs `gh pr ready` with the URL of the PR

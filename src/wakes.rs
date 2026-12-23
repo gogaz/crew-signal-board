@@ -1387,6 +1387,28 @@ pub fn holds(
     Ok(out)
 }
 
+/// The delivered wakes whose session still works: its pass has no outcome and its agent still holds
+/// its lock (a session killed without an end leaves its pass open). Without the scheduled passes,
+/// which name no PR, and without the reviews, whose state is in `reviews`.
+pub fn at_work(conn: &Connection) -> Result<Vec<Wake>> {
+    let list: Vec<Wake> = {
+        let mut stmt = conn.prepare(&format!(
+            "{WAKE_SELECT} WHERE state = 'delivered' AND kind <> ?1 AND agent <> ?2 \
+             AND session IN (SELECT p.session FROM passes p WHERE p.outcome IS NULL) \
+             ORDER BY at, id"
+        ))?;
+        let rows = stmt.query_map([SCHEDULED, REVIEW_ROLE], Wake::from_row)?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut out = Vec::new();
+    for w in list {
+        if agent_running(conn, &w.agent)? {
+            out.push(w);
+        }
+    }
+    Ok(out)
+}
+
 /// The state of the crew, the first that applies: `asleep`, `off`, `awake`, `held` or `idle`. No
 /// time in it: the version of `/api/board` follows it (`Crew::tag`).
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -1434,14 +1456,16 @@ fn pawn_waits(conn: &Connection) -> Result<bool> {
     )?)
 }
 
-/// The state of the crew at `now` (`local` for the active hours). Runs at each poll of the page:
-/// one file and a few small queries, no process, no write.
+/// The state of the crew at `now` (`local` for the active hours). `held`: the result of `holds` at
+/// the same time. Runs at each poll of the page: one file and a few small queries, no process, no
+/// write.
 pub fn crew(
     paths: &Paths,
     cfg: &Config,
     conn: &Connection,
     now: DateTime<Utc>,
     local: NaiveDateTime,
+    held: &[Held],
 ) -> Result<Crew> {
     let tick = tick_info(paths, cfg, now, local);
     if tick.late {
@@ -1464,7 +1488,7 @@ pub fn crew(
         return Ok(Crew::new("held", "slots"));
     }
     let mut words: Vec<&'static str> = Vec::new();
-    for h in holds(conn, cfg, now, local)? {
+    for h in held {
         if h.hold.is_empty() {
             // The next tick delivers it: nothing is held back.
             return Ok(Crew::new("idle", ""));
@@ -3145,7 +3169,8 @@ mod tests {
     }
 
     fn crew_at(paths: &Paths, cfg: &Config, c: &Connection, now: &str, day: &str) -> Crew {
-        crew(paths, cfg, c, at(now), local(day)).unwrap()
+        let held = holds(c, cfg, at(now), local(day)).unwrap();
+        crew(paths, cfg, c, at(now), local(day), &held).unwrap()
     }
 
     fn tick_file(paths: &Paths, at: &str) {

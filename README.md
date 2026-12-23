@@ -122,7 +122,7 @@ code, launches the skippers and the pawns of the epics. The
 - A Rust toolchain with `cargo`, version 1.85 or newer (the locked dependencies need it), and a C
   compiler (SQLite is built in).
 - `git` and `make`.
-- `gh`, logged in (`gh auth login`): the PR watch, the review pawns and the collector `ci-failures`.
+- `gh`, logged in (`gh auth login`): the PR watch, "Ready for review", the review pawns and the collector `ci-failures`.
 - For the agents: a command-line agent. The example harness is Claude Code (the `claude` command,
   logged in). Cloud pawns also need access to Claude Code cloud sessions and the Claude GitHub app
   on the repository.

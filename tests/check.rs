@@ -501,6 +501,36 @@ fn wake_settings_are_checked() {
     );
 }
 
+// spec: config-check / Command of "Ready for review" checked / Missing variable
+#[test]
+fn pr_ready_without_the_pr_is_refused() {
+    let r = Root::new("check-pr-ready");
+    r.set_harness(harness_without_sessions(&r));
+    for bad in [json!(["gh", "pr", "ready"]), json!([])] {
+        write_local_config(&r, |c| c["pr_ready"] = bad.clone());
+        let (code, v, _) = check(&r, None);
+        assert_eq!(code, Some(2), "{bad}: {v}");
+        let errors = messages(&v, "errors").join("\n");
+        assert!(
+            errors.contains("pr_ready") && errors.contains("{pr}"),
+            "{errors}"
+        );
+    }
+}
+
+// spec: config-check / Command of "Ready for review" checked / Key absent
+#[test]
+fn an_absent_pr_ready_is_not_reported() {
+    let r = Root::new("check-pr-ready-absent");
+    r.set_harness(harness_without_sessions(&r));
+    write_local_config(&r, |c| {
+        c.as_object_mut().unwrap().remove("pr_ready");
+    });
+    let (code, v, text) = check(&r, None);
+    assert_eq!(code, Some(0), "{v}");
+    assert!(!text.contains("pr_ready"), "{text}");
+}
+
 /// Spec `config-check`, "Flag without a subscription": one warning, code 0; none with `wake_on`.
 #[test]
 fn wait_flag_without_a_subscription_is_a_warning() {

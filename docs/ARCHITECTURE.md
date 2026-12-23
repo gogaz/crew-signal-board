@@ -69,7 +69,7 @@ handles the requests one by one and keeps no connection open.
 | `src/login.rs` | Login of the harness: the check of `login`, the outage `login` (opened by a failed check, lifted by a passing one), the gate that refuses every launch while it is open, and the pawns held by a go-ahead during the outage (`login::start_held`). See Login of the harness. |
 | `src/wakes.rs` | Wake events: closed list of kinds, routing at the write (`wakes::record`, `record_to`), the requests of the operator and of the owner of a task (`wakes::ask`, `cancel`), the holds lifted by the operator (`wakes::skip_interval`, `skip_checks`), pending wakes and their hold (`wakes::holds`), state of the crew (`wakes::crew`), past bulks (`wakes::bulks`), `csb wakes`, and `csb tick` (file lock and time of the last tick, steps, interval, active hours, dispatch). |
 | `src/schedules.rs` | Schedules: the cron parser of 5 fields and its words, the store (`csb schedule`, `/api/schedules`) with the checks of the target, of the time rule and of the writer, the due rule and the missed runs, the firing (a `scheduled` wake, or a process of `csb schedule-exec` in its own unit), the end of a process read at a later tick, the planned wakes of the "Activity & events" tab (see Schedules). |
-| `src/prs.rs` | View "PRs": next step of each open PR and its reasons (`prs` of `/api/board`), counts of merged PRs by local day and week (`merged_prs`). Reads the database only. |
+| `src/prs.rs` | View "PRs": next step of each open PR, its reasons and the agents expected on it (`prs` of `/api/board`), counts of merged PRs by local day and week (`merged_prs`). `mark_ready` runs `pr_ready`, the one write on the forge. |
 | `src/watch.rs` | PR watch: runs `pr_watch` per repo, parses the output contract, snapshot `prs`, link by the branch suffix, merge, `watch` events, wake events of the PRs. |
 | `src/reports.rs` | Pawn report: outcome line, report of a local pawn (its log) and of a cloud pawn (the `report` script at the reading times), `report` event, return to `proposed`, PR named by the report. |
 | `src/reviews.rs` | Review pawns: the reviews asked (👅, `csb wakes ask --pass review`) and the PRs due for a review (step "reviews" of the tick), launch on a PR at its head sha, verdict line, verdict written by the engine, failed attempts, `csb review` (see Review pawn). |
@@ -1274,7 +1274,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   (`src/prs.rs`) holds one object per open PR of the snapshot, the oldest head sha first: `pr`,
   `repo`, `title`, `sha_at`, `draft`, `open_threads`, `task` (a task in review first, else the most
   recent one, or `null`), `step`, `reasons`, `verdict` (review of the head sha: `ok`, `gaps`, `failed`,
-  `running`, `due`, `none`) and `verdict_reason` (text of an agent). `step` is the first that applies:
+  `running`, `due`, `none`), `verdict_reason` (text of an agent) and `agents` (see below). `step` is the first that applies:
 
   | Step | When | Reasons |
   |---|---|---|
@@ -1290,9 +1290,24 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   `fold` for "Not your turn", then `blocked` and `waiting` once unfolded; or `epic-<id>` and
   `no-epic`), `prRows` the rows (`data-pr`, `data-step`) with the agent and text filters. The label
   (`prsForMe`) counts `merge` and `read` without the filters. `sessionStorage` keeps
-  `csb-prs-grouping` and `csb-prs-unfolded`. A blocked row carries 👊 of `actions(task)`; no other
-  action, and none that writes on the forge. A title is text (`x-text`); an empty one (before the
-  first watch after v18) shows the title of the task, else the number of the PR.
+  `csb-prs-grouping` and `csb-prs-unfolded`. A title is text (`x-text`); an empty one (before the
+  first watch after v18) shows the title of the task.
+
+  `agents` lists the agents expected on the PR, one item per agent: `{ "agent", "state", "hold" }`.
+  `running`: a delivered wake that names the PR (`ref`) or its task, whose session has a pass without an
+  outcome and whose agent still holds its lock (`wakes::at_work`); or `pawn`, when a lock with the note
+  of a pawn (`db::PAWN_LOCK_NOTE`) covers the task or the PR. The lock of anyone else gives no item.
+  `queued`: a pending wake with the same match, and its hold (`wakes::holds`). `running` wins; of
+  several wakes, one that nothing holds wins, else the oldest gives the hold. The kind `scheduled`
+  gives no item: a scheduled pass names no PR. A review at work gives none: `review-running` says it.
+  An agent never changes the step.
+
+  `prPills` gives the pills of a row (`data-pr-pill`): the reasons with their tone (`PR_REASONS`:
+  `fail` red, `ask` orange, `run` blue, none gray), then the agents. A queued `review` hides "review to
+  come". A blocked row carries 👊 of `actions(task)`, unless its agent is expected. A row of the step
+  `read` carries "Ready for review" (`data-act="pr-ready"`, `confirmTwice`, `POST /api/prs/ready`). The
+  page keeps "Asked" in memory (`prAsked`) until the row is no longer a draft; a reload forgets it, and
+  a second run on a PR that is ready changes nothing.
 - **Merged PRs** (cards `merged-daily` and `merged-weekly` of the feed): `merged_prs` counts the rows `merged` of `prs` on
   the day of `merged_at`, in local time, with or without a task, whatever the agent filter; a week
   runs from Monday to Sunday. The version of `/api/board` carries the local day, so the counts turn at
@@ -1404,6 +1419,7 @@ All the routes first check `Host` (∈ `127.0.0.1:<port>`, `localhost:<port>`).
 | POST | `/api/tasks/<id>/launch` | `{ "mode": "local" \| "cloud" }` | Launches a pawn. `proposed`, `ignored` or `paused` → `ready`; a `ready` subtask of an epic then moves to `in-progress`, as in the admiral round. The page sends `cloud` only. 409: the lock `<id>` is taken (a pawn is at work; the message names `csb unlock <id>`). |
 | POST | `/api/tasks/<id>/unblock` | `{}` | Queues an `unblock-asked` wake for the `pr_pass` resident (button 👊, `wakes::ask`, see Pass on a PR asked from the page), author `board`. Launches nothing, even when the tick timer is stopped. Response: `{ "wake_id", "queued", "tick_late" }` (`queued` false: a request of the task already waits, its id). 400: epic, state other than `in-review`, or `pr_url` that is not a GitHub PR. 404: task or `pr_pass` resident absent. A lock and a running pass refuse nothing: the wake waits. |
 | POST | `/api/tasks/<id>/review` | `{}` | Queues a `review-asked` wake for the engine role `review` (button 👅): the tick step "reviews" serves it (see Review pawn). Response: `{ "wake_id", "queued", "tick_late" }`. 400: epic, state other than `in-review`, no PR of a registry repo, a repo without a review profile, a PR that the watch does not know as open. 404: task absent. A running review and a lock refuse nothing. |
+| POST | `/api/prs/ready` | `{ "pr" }` | "Ready for review" (`prs::mark_ready`): runs the argv `pr_ready` of the config in the folder of the repo, without a shell, for 30 s at most, with the PR key of the snapshot. A text of the client never reaches the process. Writes nothing in the database: the next watch reads the change and records `pr-ready`. The server answers no other request while the command runs. Response: `{}`. 404: a PR that is not in the snapshot. 400: a PR that is not an open draft, a command that fails (exit code and last line of its errors, stored nowhere), or another body key. |
 | POST | `/api/wakes/<id>/cancel` | `{}` | Deletes a pending request (`unblock-asked` or `review-asked`, `wakes::cancel`) and adds an `unblock` or `review` event to its task: `<Unblock\|Review> request cancelled from the board.` Response: `{ "task_id" }`. 404: unknown id. 400: another kind (a fact is never cancelled), a wake that is no longer pending, or a body key. |
 | POST | `/api/wakes/<id>/skip-interval` | `{}` | Lifts the interval of the agent of this wake for its next session (button ▶, `wakes::skip_interval`): sets `skip_interval` on every pending wake of the agent. Launches nothing: the next tick does. No event on a task. Response: `{ "agent" }`. 404: unknown id. 400: a wake that is no longer pending, a `review-asked` wake (no interval), or a body key. |
 | POST | `/api/wakes/<id>/skip-checks` | `{}` | Lifts the wait for the checks of the PR of this wake (button ▶, `wakes::skip_checks`): sets `skip_checks` on the pending wakes of its agent on this PR. The other PRs, and an event recorded later, still wait. Launches nothing, no event on a task. Response: `{ "agent" }`. 404: unknown id. 400: a wake that is no longer pending, a `review-asked` wake, a wake without a PR of the snapshot, or a body key. |
@@ -1446,8 +1462,9 @@ These checks run after the security checks, which do not change.
 
 The version of `/api/board` combines a nonce drawn at start, `PRAGMA data_version` (changes when
 another process writes), the counter of the writes of the server itself, the state of the crew
-(`Crew::tag`), the UTC day (the strip of the signals changes at midnight without a write) and the
-local day. It never holds the time of the last tick: a tick that changes nothing gives a 304.
+(`Crew::tag`), the agents expected on the PRs (`prs::tag`: the agent, its state and its hold, which
+change with the clock), the UTC day (the strip of the signals changes at midnight without a write) and
+the local day. It never holds the time of the last tick: a tick that changes nothing gives a 304.
 
 ### State of the crew
 
@@ -1513,6 +1530,10 @@ database.
 | argv without a shell, prompt by stdin or in a single argument | Command injection. |
 | A job is an argv of `config.json` (`jobs`); the page and the agents send its name only (`/api/schedules` refuses any other key) | A command typed in the page or written by an agent. |
 
+csb writes on the forge in one place: `POST /api/prs/ready`. The route passes every check above, takes
+the URL from the snapshot, and refuses a PR that is not an open draft. No CLI command, no tick and no
+agent launch calls it. It uses the login of `gh`, so it can do no more than you can.
+
 Browser notifications: only the page sends them, with the `Notification` API, at each load of
 `/api/board` that shows a new open question, a new open to-do or a new open outage. The keys already
 seen (`q<id>`, `t<id>`, `o<id>`) are in `localStorage` (`csb-notified`, shared between tabs). The first load without a kept
@@ -1546,6 +1567,8 @@ uses.
 | Limit | Why it holds | What it means |
 |---|---|---|
 | Any local user of the machine can read the page and its token. | `GET /` asks for no authentication: it serves the token to any client that sends the right `Host`, and a client chooses its `Origin`. Loopback TCP does not separate users. | Another user of the machine can read the board, write to it and launch agents under your account. Use csb on a single-user machine. |
+| A local process that reads the token can mark a draft as ready for review. | `POST /api/prs/ready` has the same guard as every route of the page. | GitHub notifies the reviewers of a draft that you did not read. A process that can do it can already run `gh`. |
+| A slow `pr_ready` holds the page. | The server runs the command in the request. | The page waits 30 seconds at most, then the command is killed. |
 | A local process can freeze the server. | The server handles the requests one by one, without a read timeout. An unfinished request body blocks it. | The page stops answering until the connection closes or `csb serve` restarts. The CLI still works. |
 | Only the new database is private. | csb creates a new `board.db` with mode `0600`, and keeps the mode of an existing one. `uploads/` and the backup dump are private too. The logs and prompts of `runs/`, and `local/`, follow your umask. | Another user who can open the folder of the board can read them. |
 | `Bash({board} *)`, which the example lists allow, is not a narrow right. | It covers every subcommand, the hidden `agent-run` and `schedule-exec` included: each runs the argv of a JSON file. `--root` makes csb use the config, so the commands, of another folder, and a text value `@path` reads any file of the user. | An agent with this rule can run any command and read any of your files. The guard of the epics and the tool lists do not contain a hostile agent. |

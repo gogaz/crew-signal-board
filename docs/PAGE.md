@@ -136,11 +136,25 @@ same during the session of the browser tab. The header and the outages show in e
   not. "Ready to merge" comes first, then "Drafts to read"; in a group, the PR that waits for the
   longest comes first. "Not your turn" is folded and shows its counts: "Blocked" (conflict, failed
   checks, changes requested by a person, unresolved thread, or a review with gaps) and "Waiting"
-  (checks or review at work, or a review to come on the last commit). A row shows the title, the code of
-  the task (a click opens it), the epic, why the PR stands there, and the link to GitHub. A normal
+  (checks or review at work, or a review to come on the last commit). A row takes one line: the emoji of
+  the epic (a click opens it), the number and the title of the PR (a link to GitHub), why the PR stands
+  there, its button, and the code of the task (a click opens it). A long title or reason ends with "…":
+  its tooltip gives it in full. On a narrow window, the reasons go under the title. A normal
   state shows nothing: no "checks passed". "not reviewed" means that no review of the board covers the
-  PR. A blocked PR carries 👊 when its task has it. "Group by: Epic" shows every PR under its epic, with
-  its step in words. The page never writes on GitHub: you merge there.
+  PR. "Group by: Epic" shows every PR under its epic, with its step in words.
+  - **Colors**: red, the PR cannot go on (conflict, checks failed, changes requested). Orange, something
+    to answer (unresolved threads, gaps, review failed). Blue, a machine is at work or comes (checks,
+    review, agent). Gray, not reviewed.
+  - **Agent expected**: a blue pill with the icon of the agent says "running" (its session handles an
+    event of this PR or of its task, or a pawn holds the lock of the task) or "queued" (such an event
+    waits). The tooltip names the agent and what holds the event, never a time. A scheduled pass gives no
+    pill: it names no PR.
+  - **👊**: on a blocked PR when its task has it. The pill of its agent replaces it while the agent is
+    expected.
+  - **Ready for review**: on a draft to read. The first click asks "Confirm?", the second marks the
+    draft as ready on GitHub. The row says "Asked" until the PR watch reads the change (2 minutes or so).
+    When the command fails, the view shows the last line of its error and gives the button back. This is
+    the only write of the page on GitHub: you merge there.
 - **Strongest signals** (under the table, with the filter "Active": a preview of the next tasks): the strongest due signals and
   families (a family when it is due as a family) that no open task answers: what the arbiter may
   pick next. Weak, muted and backlog signals stay out. As many rows as `open_prs_max` (10 when it

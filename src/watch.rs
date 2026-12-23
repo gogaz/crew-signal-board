@@ -6,13 +6,12 @@
 //! names: another forge needs only a command that prints the same array. It never writes to
 //! GitHub nor to a clone.
 
-use crate::collect::execute;
-use crate::config::{expand_home, Config, Paths};
-use crate::{agents, db, repos, Result};
+use crate::collect::run_argv;
+use crate::config::{Config, Paths};
+use crate::{db, repos, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// Timeout of the watch command of one repo; the process group is killed at the limit.
@@ -567,29 +566,7 @@ pub fn apply_reads(
 fn read_repo(cfg: &Config, repo: &repos::Repo) -> std::result::Result<Vec<Read>, String> {
     let github = repo.need_github().map_err(|e| e.message)?;
     let values: HashMap<&str, String> = [("github", github.to_string())].into_iter().collect();
-    let argv: Vec<String> = cfg
-        .pr_watch
-        .iter()
-        .map(|a| agents::render(a, &values))
-        .collect();
-    let (program, args) = argv.split_first().ok_or("empty pr_watch")?;
-    let mut cmd = Command::new(expand_home(program));
-    cmd.args(args)
-        .current_dir(expand_home(&repo.path))
-        .stdin(Stdio::null());
-    let exec = execute(cmd, TIMEOUT);
-    if let Some(e) = exec.error {
-        return Err(e);
-    }
-    if exec.code != Some(0) {
-        let err = String::from_utf8_lossy(&exec.stderr);
-        return Err(format!(
-            "exit code {}: {}",
-            exec.code.map(|c| c.to_string()).unwrap_or_default(),
-            err.lines().last().unwrap_or("").trim()
-        ));
-    }
-    parse(&exec.stdout)
+    parse(&run_argv(&cfg.pr_watch, &values, &repo.path, TIMEOUT)?)
 }
 
 /// Tool of the outage of a failed watch of a repo.
@@ -1105,6 +1082,60 @@ mod tests {
         r["draft"] = false.into();
         r["checks"] = "SUCCESS".into();
         assert_eq!(diff(&mut c, &r), ["pr-ready", "pr-checks-passed"]);
+    }
+
+    /// `prs::mark_ready` leaves the draft of the snapshot, so the next watch sees the change and wakes the
+    /// agent that owns the PR.
+    // spec: pr-view / Ready for review from the row / Watch after the click
+    #[test]
+    fn a_draft_marked_ready_from_the_page_is_an_event_of_the_next_watch() {
+        let mut c = db::memory();
+        seed(&mut c);
+        let epic = task(&mut c, "a:epic", "in-progress");
+        c.execute(
+            "UPDATE tasks SET agent = ?1 WHERE id = ?2",
+            params![db::SKIPPER, epic],
+        )
+        .unwrap();
+        let t = task(&mut c, "a:1", "in-review");
+        c.execute(
+            "UPDATE tasks SET parent_id = ?1, pr_url = ?2 WHERE id = ?3",
+            params![epic, URL, t],
+        )
+        .unwrap();
+        let mut r = read("fix/x");
+        r["draft"] = true.into();
+        r["checks"] = "SUCCESS".into();
+        apply_reads(&mut c, "app", &reads(&[r.clone()]), "timer", false).unwrap();
+        let registry = repos::Registry::build(
+            "/",
+            Some(
+                serde_json::from_value(serde_json::json!({
+                    "app": { "path": "/", "github": "acme/app", "status": "home", "base": "main" }
+                }))
+                .unwrap(),
+            ),
+        )
+        .unwrap();
+        let step = |c: &Connection| {
+            let rows = crate::prs::open(c, &registry, &[]).unwrap();
+            rows.iter().find(|p| p.pr == URL).unwrap().step
+        };
+        assert_eq!(step(&c), "read");
+        let command = ["true", "{pr}"].map(String::from);
+        crate::prs::mark_ready(&c, &registry, &command, URL).unwrap();
+        assert_eq!(step(&c), "read", "the click writes no state");
+        c.execute("DELETE FROM wakes", []).unwrap();
+        r["draft"] = false.into();
+        let lines = apply_reads(&mut c, "app", &reads(&[r]), "timer", false).unwrap();
+        assert_eq!(recorded(&lines), ["pr-ready"]);
+        assert_eq!(step(&c), "merge");
+        let wakes = crate::wakes::pending(&c).unwrap();
+        assert_eq!(wakes.len(), 1);
+        assert_eq!(
+            (wakes[0].kind.as_str(), wakes[0].agent.as_str()),
+            ("pr-ready", format!("skipper-{epic}").as_str())
+        );
     }
 
     /// "Review in the watch of the merge", "Comment of a bot after the merge", "PR reopened".

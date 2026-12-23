@@ -62,6 +62,9 @@ make run       # serves the page on a dev port (8738) with the real database, wi
 5. **No real Claude session during a test.** The tests replace `claude` with
    `tests/fake-claude.sh` and never use `systemd-run`.
 6. **No write on GitHub, no change to the repos that the pawns work on.**
+   One exception on GitHub: the button "Ready for review" of the view "PRs" marks a draft as ready,
+   on a confirmed click of the operator, through the config key `pr_ready`. No CLI command, no tick
+   and no agent launch runs it. The tests replace it with `tests/fake-pr-ready.sh`.
    csb writes in no git repo. The backup hands a file to the operator's command
    (`backup.command`); the tests launch a fake local command.
 7. **The database is `board.db` at the root**, ignored by git. Never delete it. The tests

@@ -113,15 +113,23 @@ var PR_STEPS = [
   ['waiting', 'Waiting', 'Waiting'],
 ];
 var PR_TURN = ['merge', 'read'];
-// Words of a reason of `/api/board` that holds a PR. `open-threads` and `gaps` carry more: see `prWords`.
+// Tone (class of the pill) and words of each reason of `/api/board` that holds a PR, then of the
+// verdicts that give a pill. `fail`: the PR cannot go on. `ask`: something to answer. `run`: a
+// machine is at work or comes. `open-threads` and `gaps` carry more: see `prPills`.
 var PR_REASONS = {
-  conflict: 'conflict with the base branch',
-  'checks-failed': 'checks failed',
-  'changes-requested': 'changes requested',
-  'checks-running': 'checks running',
-  'review-running': 'review running',
-  'review-due': 'review to come',
+  conflict: ['fail', 'conflict with the base branch'],
+  'checks-failed': ['fail', 'checks failed'],
+  'changes-requested': ['fail', 'changes requested'],
+  'open-threads': ['ask', 'unresolved thread'],
+  gaps: ['ask', 'gaps'],
+  'checks-running': ['run', 'checks running'],
+  'review-running': ['run', 'review running'],
+  'review-due': ['run', 'review to come'],
+  none: ['', 'not reviewed'],
+  failed: ['ask', 'review failed'],
 };
+// Tone of the counts of the line "Not your turn".
+var PR_COUNT_TONES = { blocked: 'fail', waiting: 'run' };
 // Groups of the view "PRs": id, label.
 var PR_GROUPINGS = [['step', 'Next step'], ['epic', 'Epic']];
 // Tabs of the view "Agents", in keyboard order. The first one is the default.
@@ -505,6 +513,10 @@ function board() {
     todoResult: '',
     todoNote: '',
     todoCopied: '',
+    // Drafts that the operator marked "Ready for review" (PR key → true), until the watch reads the
+    // change; and the error of the last try.
+    prAsked: {},
+    prError: '',
     // Key of the button armed by a first click (`confirmTwice`), and its timer.
     confirmKey: null,
     confirmTimer: null,
@@ -746,6 +758,9 @@ function board() {
           self.activity = j.activity || null;
           self.slots = j.slots || null;
           self.prs = j.prs || [];
+          Object.keys(self.prAsked).forEach(function (key) {
+            if (!self.prs.some(function (p) { return p.pr === key && p.draft; })) delete self.prAsked[key];
+          });
           self.mergedPrs = j.merged_prs || null;
           self.wakes = j.wakes || { pending: 0, asked: [] };
           self.crew = j.crew || null;
@@ -954,16 +969,35 @@ function board() {
       return this.prs.filter(function (p) { return PR_TURN.indexOf(p.step) >= 0; }).length;
     },
 
-    // Why a PR stands where it is, in words. A normal state has no word.
-    prWords: function (p) {
-      var out = p.reasons.map(function (r) {
-        if (r === 'open-threads') return p.open_threads + ' unresolved thread' + (p.open_threads > 1 ? 's' : '');
-        if (r === 'gaps') return 'gaps' + (p.verdict_reason ? ': ' + p.verdict_reason : '');
-        return PR_REASONS[r] || r;
+    // Why a PR stands where it is, then the agents expected on it: one pill each. A normal state has
+    // no pill. A queued review says more than "review to come".
+    prPills: function (p) {
+      var self = this;
+      var asked = p.agents.some(function (a) { return a.agent === REVIEW_ROLE; });
+      var out = p.reasons.concat(p.verdict).filter(function (r) {
+        return PR_REASONS[r] && !(r === 'review-due' && asked);
+      }).filter(function (r, i, all) { return all.indexOf(r) === i; }).map(function (r) {
+        var text = PR_REASONS[r][1];
+        if (r === 'open-threads') text = p.open_threads + ' ' + text + (p.open_threads > 1 ? 's' : '');
+        if (r === 'gaps' && p.verdict_reason) text += ': ' + p.verdict_reason;
+        return { key: r, tone: PR_REASONS[r][0], text: text, title: text };
       });
-      if (p.verdict === 'none') out.push('not reviewed');
-      if (p.verdict === 'failed') out.push('review failed');
-      return out.join(' · ');
+      return out.concat(p.agents.map(function (a) {
+        var m = self.wakeAgent(a.agent);
+        var why = a.state === 'running' ? 'running' : self.holdWords(a.hold) || 'queued for the next tick';
+        return { key: 'agent-' + a.agent, tone: 'run', text: m.icon + ' ' + a.state, title: m.name + ' · ' + why };
+      }));
+    },
+
+    // "Ready for review" marks the draft as ready on the forge, with two clicks. The row then says
+    // "Asked": the watch reads the change, the page does not guess it.
+    prReady: function (key) {
+      var self = this;
+      return self.confirmTwice('pr-ready:' + key, function () {
+        return self.post('api/prs/ready', { pr: key }, 'prError').then(function (j) {
+          if (j) self.prAsked[key] = true;
+        });
+      });
     },
 
     // Rows of the view "PRs", with the agent and text filters, the oldest head sha first.
@@ -974,13 +1008,16 @@ function board() {
         var task = p.task ? self.task(p.task) : null;
         var epic = self.epicOf(task) || null;
         var number = p.pr.match(/\/pull\/(\d+)$/);
-        var ref = number ? '#' + number[1] : p.pr;
-        return { key: p.pr, step: p.step, task: task, epic: epic, ref: ref, title: p.title || (task && task.title) || ref,
-          stepWords: PR_STEPS.filter(function (s) { return s[0] === p.step; })[0][2], words: self.prWords(p),
-          unblock: p.step === 'blocked' && task ? self.actions(task).filter(function (a) { return a.act === 'unblock'; }) : [] };
+        var unblocker = self.prAgent('unblock');
+        // The pill of the agent of 👊 replaces its button.
+        var expected = !!unblocker && p.agents.some(function (a) { return a.agent === unblocker.name; });
+        return { key: p.pr, step: p.step, task: task, epic: epic, ref: number ? '#' + number[1] : p.pr,
+          title: p.title || (task && task.title) || '', pills: self.prPills(p),
+          stepWords: PR_STEPS.filter(function (s) { return s[0] === p.step; })[0][2],
+          unblock: p.step === 'blocked' && task && !expected ? self.actions(task).filter(function (a) { return a.act === 'unblock'; }) : [] };
       }).filter(function (r) {
         if (self.selected && !(r.task && r.task.agent === self.selected)) return false;
-        return !q || [r.title, r.key, r.words, r.task ? r.task.title : '', r.epic ? r.epic.title : ''].join(' ').toLowerCase().indexOf(q) >= 0;
+        return !q || [r.title, r.key, r.pills.map(function (x) { return x.text; }).join(' '), r.task ? r.task.title : '', r.epic ? r.epic.title : ''].join(' ').toLowerCase().indexOf(q) >= 0;
       });
     },
 
@@ -1007,7 +1044,7 @@ function board() {
       var others = of.filter(function (g) { return PR_TURN.indexOf(g.key) < 0; });
       if (!others.length) return mine;
       var fold = { key: 'fold', fold: true, rows: [],
-        counts: others.map(function (g) { return { key: g.key, text: g.rows.length + ' ' + g.title.toLowerCase() }; }) };
+        counts: others.map(function (g) { return { key: g.key, tone: PR_COUNT_TONES[g.key], text: g.rows.length + ' ' + g.title.toLowerCase() }; }) };
       return mine.concat(fold, self.prsUnfolded ? others : []);
     },
 
@@ -2357,7 +2394,7 @@ function board() {
       var closed = CLOSED.indexOf(t.state) >= 0;
       var paused = t.state === PAUSED;
       function to(state) { return function (note) { return self.setState(t, state, note); }; }
-      // Pause: no reason asked; the board does not write to GitHub.
+      // Pause: no reason asked; the board does not close the PR.
       var pause = paused
         ? { act: 'resume', icon: '▶', label: 'Resume', run: function () { return self.api(t, 'resume', {}); },
           title: 'goes back to its state before the pause (proposed if it was rejected)' }
@@ -2697,9 +2734,11 @@ function board() {
       return parts.join(' · ');
     },
 
-    // Icon and name of the agent of a wake: the role `review` takes the fixed icon 👅.
+    // Icon and name of the agent of a wake or of a row of the view "PRs": the role `review` and a
+    // pawn take a fixed icon.
     wakeAgent: function (agent) {
       if (agent === REVIEW_ROLE) return { icon: '👅', name: REVIEW_ROLE };
+      if (agent === 'pawn') return { icon: EVENT_ICONS.pawn, name: agent };
       return this.agentMeta(agent);
     },
 
