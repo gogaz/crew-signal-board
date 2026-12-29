@@ -450,7 +450,7 @@ fn canonical_pr(t: &db::Task) -> Option<String> {
 const MAX_ATTEMPTS: i64 = 2;
 
 /// Step 5 of the tick: drops the pending wakes delivered twice to failed sessions, those older
-/// than 3 days, and those older than the start of the last pass of their agent that read the board
+/// than 3 days, those whose blocker is gone (`blocker_gone`), and those older than the start of the last pass of their agent that read the board
 /// (that pass saw the event; a pass that the engine ended `failed` does not count, nor a pass that
 /// ran while the checks of its PR kept the wake: `may_wait_for_checks`). The dates have a
 /// precision of one second: an event of the same second as the start of the pass counts as seen
@@ -473,6 +473,8 @@ fn drop_stale(conn: &mut Connection, now: DateTime<Utc>, dry: bool) -> Result<Ve
         } else if w.kind == SCHEDULED {
             // A schedule asks a pass of its own: a pass of an event does not answer it.
             None
+        } else if blocker_gone(conn, w)? {
+            Some("no longer true on the PR")
         } else if last_pass_at(conn, &w.agent, true)?.is_some_and(|p| w.at <= p)
             && !may_wait_for_checks(conn, w)?
         {
@@ -504,6 +506,26 @@ fn drop_stale(conn: &mut Connection, now: DateTime<Utc>, dry: bool) -> Result<Ve
         })?;
     }
     Ok(lines)
+}
+
+/// True for a `pr-checks-failed` or `pr-conflict` wake whose PR no longer carries the blocker in the
+/// snapshot, which the watch refreshed earlier in the same tick. Checks that fail again record a
+/// new event. False without a snapshot of the PR.
+fn blocker_gone(conn: &Connection, w: &Wake) -> Result<bool> {
+    if !["pr-checks-failed", "pr-conflict"].contains(&w.kind.as_str()) {
+        return Ok(false);
+    }
+    let Some((key, _, checks)) = snapshot_pr(conn, w)? else {
+        return Ok(false);
+    };
+    if w.kind == "pr-checks-failed" {
+        return Ok(checks != "failed");
+    }
+    Ok(conn.query_row(
+        "SELECT conflict = 0 FROM prs WHERE pr_key = ?1",
+        [&key],
+        |r| r.get(0),
+    )?)
 }
 
 /// A wake that the checks may have kept while a later pass ran: its agent waits for the checks
@@ -2116,6 +2138,45 @@ mod tests {
                 .any(|l| l == "dropped 1 event of captain: older than 3 days"),
             "{lines:?}"
         );
+    }
+
+    // spec: wake-events / Blocker gone before the delivery / Fixed by the pass that ran
+    // spec: wake-events / Blocker gone before the delivery / Checks still red
+    // spec: wake-events / Blocker gone before the delivery / Conflict solved
+    // spec: wake-events / Blocker gone before the delivery / Other facts of a green PR
+    #[test]
+    fn a_blocker_gone_before_the_delivery_is_dropped() {
+        let mut c = db::memory();
+        let t = review_task(&mut c, "a:40");
+        let now = at("2026-12-07T10:30:00Z");
+        put_pass(&mut c, "routine-unblocker", "2026-12-07T10:05:00Z");
+        let kinds = ["pr-checks-failed", "pr-conflict", "pr-reviewed", "answer"];
+        let ids = kinds.map(|k| put(&mut c, "unblocker", k, Some(t), "2026-12-07T10:06:00Z"));
+        let states = |c: &Connection| ids.map(|id| row(c, id).state);
+        // No snapshot of the PR: nothing says that the blocker is gone.
+        assert!(drop_stale(&mut c, now, false).unwrap().is_empty());
+        c.execute(
+            "INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, \
+             comments, reviews, threads, thread_comments, seen_at) \
+             VALUES (?1, 'app', 'b', 's', 'open', 0, 'failed', 1, 0, 0, 0, 0, 'x')",
+            [PR40],
+        )
+        .unwrap();
+        assert!(drop_stale(&mut c, now, false).unwrap().is_empty());
+        assert_eq!(states(&c), ["pending"; 4], "still red, still in conflict");
+
+        c.execute("UPDATE prs SET checks = 'passed'", []).unwrap();
+        let lines = drop_stale(&mut c, now, false).unwrap();
+        assert_eq!(
+            lines,
+            ["dropped 1 event of unblocker: no longer true on the PR"]
+        );
+        assert_eq!(states(&c), ["dropped", "pending", "pending", "pending"]);
+        assert_eq!(row(&c, ids[0]).reason, "no longer true on the PR");
+
+        c.execute("UPDATE prs SET conflict = 0", []).unwrap();
+        drop_stale(&mut c, now, false).unwrap();
+        assert_eq!(states(&c), ["dropped", "dropped", "pending", "pending"]);
     }
 
     #[test]

@@ -185,8 +185,8 @@ csb or your scheduler launches a pass of a resident in these ways:
   | `pr-merged`, `pr-closed` | A PR is merged, or closed without a merge. |
   | `pr-checks-failed`, `pr-checks-passed` | The checks of a PR reach this value. |
   | `pr-conflict` | A PR starts to conflict. |
-  | `pr-commented` | The conversation of a PR gets a comment (bots included). |
-  | `pr-reviewed` | A PR gets a review. |
+  | `pr-commented` | The conversation of a PR gets a comment (bots included, your own account excluded: the agents write with it). |
+  | `pr-reviewed` | A PR gets a review (your own account excluded, as above). A thread that you open still records `pr-thread-opened`. |
   | `pr-thread-opened`, `pr-thread-replied` | A review thread opens, or gets a reply. |
   | `unblock-asked`, `review-asked` | The operator asks a pass of 👊 or a review of 👅. They reach the resident of the `pr_pass` and the review pawns without `wake_on`. |
 
@@ -203,6 +203,10 @@ csb or your scheduler launches a pass of a resident in these ways:
   wakes go in one session with `pr-checks-failed`. A wake older than `wake.checks_wait_min`
   minutes, a wake of a merged or closed PR, and a wake without a PR (an answer, a note) are not
   kept.
+
+  Blocker gone. The tick drops a `pr-checks-failed` wake when the checks of the PR are no longer
+  `failed`, and a `pr-conflict` wake when the PR no longer conflicts ("no longer true on the PR").
+  Checks that fail again record a new event.
 
   ```json
   { "id": "unblocker", "icon": "👊", "pr_pass": "unblock",

@@ -959,7 +959,8 @@ fn default_port() -> u16 {
 /// counts of its check runs and of its status contexts by state.
 pub const PR_WATCH_QUERY: &str = "query($q:String!){search(query:$q,type:ISSUE,first:100){nodes{\
     ... on PullRequest{url title state isDraft headRefName headRefOid mergeable mergedAt \
-    comments{totalCount} reviews{totalCount} \
+    comments(last:100){totalCount nodes{viewerDidAuthor}} \
+    reviews(last:100){totalCount nodes{viewerDidAuthor}} \
     latestOpinionatedReviews(first:100){nodes{state author{__typename}}} \
     reviewThreads(first:100){totalCount nodes{isResolved comments{totalCount}}} \
     commits(last:1){nodes{commit{statusCheckRollup{state contexts{\
@@ -972,9 +973,12 @@ pub const PR_WATCH_QUERY: &str = "query($q:String!){search(query:$q,type:ISSUE,f
 /// status context `EXPECTED` (a required check that never started) does not count as running.
 /// A rollup that fails only for cancelled runs is `SUCCESS` when a newer run of the same workflow
 /// replaced each of them: the forge keeps the cancelled run in the rollup of the commit. `review` is
-/// the last opinion of each person; the opinion of a bot does not count.
+/// the last opinion of each person; the opinion of a bot does not count. `comments` and `reviews`
+/// leave out the ones of the account that runs `gh`: the agents write with it, and the reply of an
+/// agent in a thread counts as a review for the forge.
 /// It runs under the `jq` of `gh` (gojq) and under `jq`: no builtin that one of them lacks.
-pub const PR_WATCH_JQ: &str = "[.data.search.nodes[] | select(.url != null) | \
+pub const PR_WATCH_JQ: &str = "def others: .totalCount - ([(.nodes // [])[] | \
+    select(.viewerDidAuthor)] | length); [.data.search.nodes[] | select(.url != null) | \
     (.commits.nodes[0].commit) as $c | $c.statusCheckRollup as $r | \
     [($r.contexts.checkRunCountsByState // [])[], ($r.contexts.statusContextCountsByState // [])[] \
       | select(.count > 0) | .state] as $s | \
@@ -994,7 +998,7 @@ pub const PR_WATCH_JQ: &str = "[.data.search.nodes[] | select(.url != null) | \
         and all($off[]; . as $x | $x.w != null and any($runs[]; \
           .w == $x.w and .at > $x.at and (.off | not))) then \"SUCCESS\" \
       else ($r.state // \"NONE\") end), \
-    comments: .comments.totalCount, reviews: .reviews.totalCount, \
+    comments: (.comments | others), reviews: (.reviews | others), \
     review: (if any($o[]; . == \"CHANGES_REQUESTED\") then \"CHANGES_REQUESTED\" \
       elif any($o[]; . == \"APPROVED\") then \"APPROVED\" else \"NONE\" end), \
     threads: .reviewThreads.totalCount, \
@@ -1707,6 +1711,52 @@ mod tests {
         let r = &reads[0];
         assert_eq!((r.threads, r.thread_comments, r.open_threads), (3, 4, 2));
         assert_eq!(r.title, "fix: x");
+    }
+
+    // spec: pr-watch / Own comments and reviews / Agent answers a finding
+    // spec: pr-watch / Own comments and reviews / Review of another person
+    // spec: pr-watch / Own comments and reviews / Thread opened by the operator
+    #[test]
+    fn pr_watch_filter_leaves_out_the_own_comments_and_reviews() {
+        assert_eq!(PR_WATCH_QUERY.matches("viewerDidAuthor").count(), 2);
+        let pr = |reviews: &[bool], comments: &[bool], threads: u32| -> String {
+            let raw = recorded_pr(1, "SUCCESS", &[("SUCCESS", 1)], &[]);
+            let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            let nodes = |own: &[bool]| -> serde_json::Value {
+                let list: Vec<_> = own
+                    .iter()
+                    .map(|o| serde_json::json!({ "viewerDidAuthor": o }))
+                    .collect();
+                serde_json::json!({ "totalCount": list.len(), "nodes": list })
+            };
+            v["reviews"] = nodes(reviews);
+            v["comments"] = nodes(comments);
+            v["reviewThreads"]["totalCount"] = threads.into();
+            v.to_string()
+        };
+        let reads = filtered(&[
+            pr(&[false], &[false], 1),
+            // The reply of an agent in the thread: one more review for the forge.
+            pr(&[false, true], &[false, true], 1),
+            pr(&[false, true, false, true], &[], 1),
+            // A thread of the operator comes with a review of the operator.
+            pr(&[false, true], &[false], 2),
+        ]);
+        let counts: Vec<_> = reads
+            .iter()
+            .map(|r| (r.reviews, r.comments, r.threads))
+            .collect();
+        assert_eq!(counts, [(1, 1, 1), (1, 1, 1), (2, 0, 1), (1, 1, 2)]);
+        let mut c = crate::db::memory();
+        let mut watch = |r: &crate::watch::Read| {
+            crate::watch::apply_reads(&mut c, "app", std::slice::from_ref(r), "timer", false)
+                .unwrap()
+        };
+        watch(&reads[0]);
+        assert!(watch(&reads[1]).is_empty(), "the reply of an agent");
+        let lines = watch(&reads[3]);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("record pr-thread-opened"), "{lines:?}");
     }
 
     /// Spec `pr-watch`, "Default watch command reads the running checks": `PR_WATCH_JQ` run by `jq`

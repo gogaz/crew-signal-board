@@ -25,9 +25,11 @@ task, in or out of an epic. A PR that is merged or closed SHALL leave the view a
 
 ### Requirement: Next step of a PR
 Each open PR SHALL have one next step, the first that applies: `blocked` (a conflict, failed
-checks, changes requested, an unresolved thread, or the verdict `gaps` on its head sha), `waiting`
+checks, no check on its head commit in a repo with checks, changes requested, an unresolved thread,
+or the verdict `gaps` on its head sha), `waiting`
 (checks that run, or a review that runs or is due on its head sha), `read` (a draft), `merge` (any
-other PR). `/api/board` SHALL carry this step and every reason that holds the PR.
+other PR). `/api/board` SHALL carry this step and every reason that holds the PR. A repo has checks
+when the snapshot of at least one of its PRs carries checks other than `none`.
 
 #### Scenario: Green PR out of draft
 - **WHEN** a PR is not a draft, its checks passed and its head sha has the verdict `ok`
@@ -52,6 +54,14 @@ other PR). `/api/board` SHALL carry this step and every reason that holds the PR
 #### Scenario: No review expected
 - **WHEN** a PR with a task has no verdict and no review is due, because its repo has no review profile
 - **THEN** its next step does not wait for a verdict, and its row says "no crew review"
+
+#### Scenario: Head commit without checks
+- **WHEN** no check ran on the head commit of a PR, and another PR of its repo has passed checks
+- **THEN** its next step is `blocked`, and its row says "no checks on the last commit"
+
+#### Scenario: Repo without checks
+- **WHEN** no PR of a repo has a check
+- **THEN** the missing checks do not hold a PR of this repo: its next step can be `merge`
 
 ### Requirement: Groups by next step
 The view SHALL open with the groups "Ready to merge" and "Drafts to read", in this order, each with

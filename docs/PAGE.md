@@ -143,7 +143,7 @@ same during the session of the browser tab. The header and the outages show in e
   its tooltip gives it in full. On a narrow window, the reasons go under the title. A normal
   state shows nothing: no "checks passed". "no crew review" means that no review of the board covers the
   PR of a task. "Group by: Epic" shows every PR under its epic, with its step in words.
-  - **Colors**: red, the PR cannot go on (conflict, checks failed, changes requested). Orange, something
+  - **Colors**: red, the PR cannot go on (conflict, checks failed, no checks on the last commit, changes requested). Orange, something
     to answer (unresolved threads, gaps, review failed). Blue, a machine is at work or comes (checks,
     review, agent). Gray, no crew review.
   - **Agent expected**: a blue pill with the icon of the agent says "running" (its session handles an

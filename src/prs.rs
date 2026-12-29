@@ -17,7 +17,8 @@ const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const PAWN: &str = "pawn";
 
 /// What decides the next step of a PR. `verdict` is the review of its head sha: `ok`, `gaps`,
-/// `failed`, `running`, `due`, or `none` (no review, and none expected).
+/// `failed`, `running`, `due`, or `none` (no review, and none expected). `checks` is the one of the
+/// snapshot, or `missing`: `none` in a repo where another PR has checks.
 #[derive(Debug, Clone, Copy)]
 pub struct Facts<'a> {
     pub draft: bool,
@@ -35,6 +36,7 @@ pub fn step(f: &Facts) -> (&'static str, Vec<&'static str>) {
     for (holds, reason) in [
         (f.conflict, "conflict"),
         (f.checks == "failed", "checks-failed"),
+        (f.checks == "missing", "no-checks"),
         (f.review == "changes_requested", "changes-requested"),
         (f.open_threads > 0, "open-threads"),
         (f.verdict == "gaps", "gaps"),
@@ -182,7 +184,9 @@ pub fn open(conn: &Connection, registry: &Registry, held: &[Held]) -> Result<Vec
         .collect();
     let tasks = tasks_by_pr(conn)?;
     let mut stmt = conn.prepare(
-        "SELECT p.pr_key, p.repo, p.title, p.sha_at, p.draft, p.conflict, p.checks, p.review, \
+        "SELECT p.pr_key, p.repo, p.title, p.sha_at, p.draft, p.conflict, \
+         CASE WHEN p.checks = 'none' AND EXISTS (SELECT 1 FROM prs q WHERE q.repo = p.repo \
+         AND q.checks <> 'none') THEN 'missing' ELSE p.checks END, p.review, \
          p.open_threads, r.verdict, r.session, COALESCE(r.reason, '') \
          FROM prs p LEFT JOIN reviews r ON r.pr_key = p.pr_key AND r.sha = p.sha \
          WHERE p.state = 'open' ORDER BY p.sha_at, p.pr_key",
@@ -443,6 +447,29 @@ mod tests {
         assert_eq!(rows[1].verdict_reason, "", "no reason of the former sha");
         let rows = open(&c, &registry(false), &[]).unwrap();
         assert_eq!((rows[1].step, rows[1].verdict.as_str()), ("merge", "none"));
+    }
+
+    // spec: pr-view / Next step of a PR / Head commit without checks
+    // spec: pr-view / Next step of a PR / Repo without checks
+    #[test]
+    fn a_pr_without_checks_is_blocked_in_a_repo_with_checks() {
+        let c = db::memory();
+        pr(&c, PR, "aaa1111", "2026-12-10T10:00:00Z", "open", None);
+        c.execute("UPDATE prs SET checks = 'none'", []).unwrap();
+        let row = |c: &Connection| {
+            let rows = open(c, &registry(false), &[]).unwrap();
+            let r = rows.iter().find(|r| r.pr == PR).unwrap();
+            (r.step, r.reasons.clone())
+        };
+        assert_eq!(row(&c), ("merge", vec![]), "no PR of the repo has checks");
+        let other = "https://github.com/acme/app/pull/41";
+        pr(&c, other, "bbb", "2026-12-10T09:00:00Z", "merged", None);
+        c.execute("UPDATE prs SET repo = 'lib' WHERE pr_key = ?1", [other])
+            .unwrap();
+        assert_eq!(row(&c), ("merge", vec![]), "checks of another repo");
+        c.execute("UPDATE prs SET repo = 'app' WHERE pr_key = ?1", [other])
+            .unwrap();
+        assert_eq!(row(&c), ("blocked", vec!["no-checks"]));
     }
 
     fn wake(c: &Connection, agent: &str, kind: &str, task: Option<i64>, pr: Option<&str>) -> i64 {

@@ -119,6 +119,7 @@ var PR_TURN = ['merge', 'read'];
 var PR_REASONS = {
   conflict: ['fail', 'conflict with the base branch'],
   'checks-failed': ['fail', 'checks failed'],
+  'no-checks': ['fail', 'no checks on the last commit'],
   'changes-requested': ['fail', 'changes requested'],
   'open-threads': ['ask', 'unresolved thread'],
   gaps: ['ask', 'gaps'],

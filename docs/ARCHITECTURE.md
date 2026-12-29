@@ -1278,11 +1278,12 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
 
   | Step | When | Reasons |
   |---|---|---|
-  | `blocked` | Somebody must act on the PR | `conflict`, `checks-failed`, `changes-requested`, `open-threads`, `gaps` |
+  | `blocked` | Somebody must act on the PR | `conflict`, `checks-failed`, `no-checks`, `changes-requested`, `open-threads`, `gaps` |
   | `waiting` | The next fact comes by itself | `checks-running`, `review-running`, `review-due` |
   | `read` | A draft | |
   | `merge` | Any other PR | |
 
+  `no-checks`: no check ran on the head commit, and another PR of the repo in the snapshot has checks.
   `reasons` carries every reason that holds, so a blocked PR also names its running checks.
   `review-due` follows `reviews::expected`: the rule of the review pawns without its settle delay and
   its locks, which only delay a review. A PR without a verdict and without an expected review does not
@@ -1978,7 +1979,8 @@ request; `csb check` warns when the template in use does not name `unblock-asked
 Two rules stay proper to a request: it is never dropped as "already seen" (a pass does not read a
 request), and a lock that covers its task or its PR (`db::locks_for`) keeps it out of the session
 (the agent starts no session when all its wakes are kept so). The drop step drops a request whose
-task is no longer `in-review` or has no PR (`task no longer in review`). `POST
+task is no longer `in-review` or has no PR (`task no longer in review`). It also drops a
+`pr-checks-failed` or `pr-conflict` wake whose blocker left the snapshot (`wakes::blocker_gone`). `POST
 /api/wakes/<id>/cancel` deletes a pending request (no CLI command does).
 
 ### Launch of a skipper
@@ -2161,7 +2163,8 @@ status context `EXPECTED` (a required check that never started) does not count a
 keeps a cancelled run in the rollup, so a check that was only restarted reads `FAILURE` there. The
 filter gives `SUCCESS` when the cancelled runs are the only failure of the rollup and a newer run of
 the same workflow, not cancelled, replaced each of them; a run cancelled by hand stays a failure.
-The opinion of a bot does not count in `review`.
+The opinion of a bot does not count in `review`. `comments` and `reviews` leave out the ones that the
+account of `gh` wrote (`viewerDidAuthor`, over the last 100): the agents share this account.
 
 Output contract: a JSON array, one object per PR, with exactly the fields `url`, `title`, `state` (`OPEN`,
 `MERGED`, `CLOSED`), `draft` (boolean), `branch`, `sha`, `mergeable` (`MERGEABLE`, `CONFLICTING`,

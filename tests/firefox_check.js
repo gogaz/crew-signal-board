@@ -3290,6 +3290,15 @@ async function prChecks(b, url) {
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt && document.querySelector('[data-pr-group="waiting"]')`, 'view and zone kept on reload');
   assert.deepEqual(await b.eval(groups), all);
+  // spec: pr-view / Next step of a PR / Head commit without checks
+  const checksOf = (n, v) => db.prepare('UPDATE prs SET checks = ? WHERE pr_key = ?').run(v, link(n));
+  checksOf(9103, 'none');
+  await b.eval(`${D}.load(true)`);
+  assert.deepEqual(await b.eval(groups), ['merge:9101', 'read:9102', 'fold:', 'blocked:9103,9104,9105,9107', 'waiting:9106']);
+  assert.ok((await pills(9103)).includes('fail:no checks on the last commit'));
+  checksOf(9103, 'passed');
+  await b.eval(`${D}.load(true)`);
+  assert.deepEqual(await b.eval(groups), all);
   // spec: pr-view / Row of a PR / Gaps
   assert.deepEqual(await pills(9104), ['fail:conflict with the base branch', 'fail:changes requested', 'ask:2 unresolved threads', 'ask:gaps: the empty export is missing', 'run:checks running']);
   // spec: pr-view / Colors of the reasons / Two reasons

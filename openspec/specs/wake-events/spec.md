@@ -761,3 +761,26 @@ refusal SHALL write nothing.
 #### Scenario: Wake without a PR
 - **WHEN** the operator lifts the checks from a pending `answer` wake without a PR
 - **THEN** the answer is 400 and the database does not change
+
+### Requirement: Blocker gone before the delivery
+At each tick, after the PR watch, the tick SHALL drop a pending `pr-checks-failed` wake when the
+snapshot of its PR carries checks other than `failed`, and a pending `pr-conflict` wake when the
+snapshot of its PR carries no conflict. The reason of the drop SHALL be "no longer true on the PR".
+A wake whose PR the snapshot does not know MUST NOT be dropped by this rule, nor a wake of another
+kind. Checks that fail again SHALL record a new event.
+
+#### Scenario: Fixed by the pass that ran
+- **WHEN** a `pr-checks-failed` wake for the PR 123 is recorded during a pass of `unblocker`, this pass pushes a fix, and the checks of the PR 123 pass
+- **THEN** the next tick drops the wake with the reason "no longer true on the PR", and starts no session of `unblocker` for it
+
+#### Scenario: Checks still red
+- **WHEN** a `pr-checks-failed` wake for the PR 123 waits for the morning, and the checks of the PR 123 are still `failed`
+- **THEN** the tick keeps the wake for its delivery
+
+#### Scenario: Conflict solved
+- **WHEN** a `pr-conflict` wake for the PR 123 is pending, and the snapshot of the PR 123 carries no conflict
+- **THEN** the next tick drops the wake
+
+#### Scenario: Other facts of a green PR
+- **WHEN** `unblocker` has a pending `answer` wake and a pending `pr-reviewed` wake for the PR 123, whose checks are `passed`
+- **THEN** the tick drops neither of them by this rule

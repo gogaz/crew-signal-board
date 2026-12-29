@@ -249,7 +249,9 @@ JSON array, one object per PR, with exactly these fields: `url`, `title`, `state
 `CLOSED`), `draft` (boolean), `branch`, `sha`, `mergeable` (`MERGEABLE`, `CONFLICTING`,
 `UNKNOWN`), `merged_at` (text or `null`), `checks` (`NONE`, `PENDING`, `EXPECTED`, `SUCCESS` or a
 failure value), `review` (`NONE`, `APPROVED`, `CHANGES_REQUESTED`), and the counts `comments`,
-`reviews`, `threads`, `thread_comments`, `open_threads` (unresolved threads). A missing or
+`reviews`, `threads`, `thread_comments`, `open_threads` (unresolved threads). The default command
+leaves the comments and the reviews of its own account out of `comments` and `reviews`, so that an
+agent that answers a thread does not wake itself; a custom command should do the same. A missing or
 unknown field, or a value of another type, rejects the whole output of the repo: the watch
 failed. The third failure in a row shows the outage `watch:<repo>` on the page.
 

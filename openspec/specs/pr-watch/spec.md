@@ -269,3 +269,20 @@ the migration, the next complete watch SHALL fill the date of each merged PR in 
 #### Scenario: Database from before the change
 - **WHEN** the snapshot holds a merged PR without a date and the watch reads this PR again
 - **THEN** the snapshot carries its date, and no event is recorded
+
+### Requirement: Own comments and reviews
+The agents write on GitHub with the account of the operator. The default watch command MUST NOT
+count, in `comments` and `reviews`, a comment or a review written by the account that runs it. It
+SHALL still count every review thread in `threads`, whoever opened it.
+
+#### Scenario: Agent answers a finding
+- **WHEN** an agent replies to a review thread of the PR 123 with the account of the operator, which the forge counts as one more review
+- **THEN** the default command gives the same `reviews` as before, and no `pr-reviewed` event is recorded
+
+#### Scenario: Review of another person
+- **WHEN** the PR 123 has one review of a bot, one of a person and two of the account of the operator
+- **THEN** the default command gives 2 `reviews`
+
+#### Scenario: Thread opened by the operator
+- **WHEN** the operator opens a thread on a line of the PR 123
+- **THEN** the default command counts it in `threads`, and the watch records one `pr-thread-opened`
