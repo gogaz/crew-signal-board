@@ -223,7 +223,6 @@ board-page / Only the active tab is built / View "Tasks"
 board-page / Order of the "Signals" tab / Default order
 board-page / Order of the "Signals" tab / Oldest first
 board-page / PR slots in the header / No limit
-board-page / PR slots in the header / Slots full
 board-page / Pages of the "Signals" tab / Few rows
 board-page / Pages of the "Signals" tab / Filter on the third page
 board-page / Pages of the "Signals" tab / Second page

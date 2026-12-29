@@ -1745,6 +1745,7 @@ before the next watch. `open_prs_max` of the config minus this count, never belo
 of free slots; without `open_prs_max`, no limit (`max` and `free` are `null`). No command runs: the
 count is as fresh as the last tick. `csb slots [--json]`: one line `13 / 15 PR slots used, 2 free
 (11 open PRs, 2 pawns without a PR yet)`, or `{ "open", "starting", "used", "max", "free" }`.
+The header of the page keeps the two counts apart (`11 open PRs + 2 starting / 15`, `slotsText`).
 
 `agents::launch_asked` (`csb launch`, the pawn button of the page) refuses with code 3, before any
 lock or write, the launch of an agent on a simple task when no slot is free: the message gives

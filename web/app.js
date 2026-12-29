@@ -1103,6 +1103,14 @@ function board() {
       return pr ? 'pawn on PR #' + pr[1] : 'pawn #' + key;
     },
 
+    // PR slots in words: the pawns without a PR yet stay apart from the open PRs, so that the
+    // count of PRs is the one of the view "PRs".
+    get slotsText() {
+      var s = this.slots;
+      if (!s) return '';
+      return s.open + (s.open === 1 ? ' open PR' : ' open PRs') + (s.starting ? ' + ' + s.starting + ' starting' : '') + ' / ' + s.max;
+    },
+
     // Line of the header on the crew: its state in words, why or who runs, the age of the last
     // work. The mark never stands alone.
     get crewLine() {
@@ -1113,7 +1121,7 @@ function board() {
       if (c.reason === 'tick') text = 'the tick is late: enable csb-tick.timer or run csb tick';
       else if (c.reason === 'hours') text = 'outside the active hours';
       else if (c.reason === 'login') text = 'login outage: no session starts';
-      else if (c.reason === 'slots') text = 'no free PR slot' + (self.slots ? ' (' + self.slots.used + ' / ' + self.slots.max + ')' : '');
+      else if (c.reason === 'slots') text = 'no free PR slot' + (self.slots ? ' (' + self.slotsText + ')' : '');
       else if (c.reason === 'wakes') {
         text = 'every pending event waits: ' + c.holds.map(function (h) { return self.holdWords(h).replace(/^held: /, ''); }).join(', ');
       } else if (c.reason === 'running') {

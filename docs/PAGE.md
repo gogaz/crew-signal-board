@@ -184,8 +184,8 @@ same during the session of the browser tab. The header and the outages show in e
   that did not hold, a task sent back after a decline), it creates the follow-up task of that try.
   ⛵ creates an epic instead: a manual epic, proposed, as with "New epic", with the title of the
   signal, its key and its annotation in your notes, the signal linked to it, and the first pass of
-  its skipper. Both are greyed when an open task or epic is linked. The header of the page shows the PR slots (`13 / 15 PR slots`, ⛔ when none
-  is free) when `open_prs_max` is set. The modal of a follow-up task links its earlier try. A filter
+  its skipper. Both are greyed when an open task or epic is linked. The header of the page shows the PR slots
+  (`11 open PRs + 2 starting / 15`: "starting" counts the pawns without a PR yet, ⛔ when no slot is free) when `open_prs_max` is set. The modal of a follow-up task links its earlier try. A filter
   by state (due, weak, declined, task linked, muted, backlog, all) opens on "due"; "declined" shows
   the signals that the arbiter declined, with the date and the text of the decline ("declined 2×"
   from the second decline). A choice of

@@ -3016,11 +3016,21 @@ async function slotChecks(b, url) {
     const h = await b.eval(`(() => { const s = document.querySelector('[data-slots]');
       return { text: s.textContent.trim(), full: s.dataset.slotsFull, title: s.title }; })()`);
     // Earlier checks leave other open PRs and pawns without a PR: 15 or more slots are used.
-    const used = await b.eval(`${D}.slots.used`);
-    assert.ok(used >= 15, JSON.stringify(h));
-    assert.equal(h.text, `⛔ ${used} / 15 PR slots`, JSON.stringify(h));
+    // spec: board-page / PR slots in the header / Slots full
+    const s = await b.eval(`({ ...${D}.slots })`);
+    assert.ok(s.used >= 15, JSON.stringify(h));
+    assert.equal(h.text, `⛔ ${s.open} open PRs${s.starting ? ` + ${s.starting} starting` : ''} / 15`, JSON.stringify(h));
     assert.equal(h.full, 'full');
     assert.match(h.title, /no free slot/);
+    // spec: board-page / PR slots in the header / Pawns without a PR yet
+    // spec: board-page / PR slots in the header / No pawn on its way
+    const label = (open, starting) => b.eval(`(async () => { const d = ${D}; const old = d.slots;
+      d.slots = { open: ${open}, starting: ${starting}, used: ${open + starting}, max: 15, free: ${Math.max(0, 15 - open - starting)} };
+      await new Promise((r) => setTimeout(r, 50));
+      const t = document.querySelector('[data-slots] [data-slots-text]').textContent; d.slots = old; return t; })()`);
+    assert.equal(await label(16, 6), '16 open PRs + 6 starting / 15');
+    assert.equal(await label(13, 0), '13 open PRs / 15');
+    assert.equal(await label(1, 0), '1 open PR / 15');
     await tabTo(b, 'active');
     // "Fifteen slots": the zone of the strongest signals takes 15 rows, the strongest first.
     await waitFor(b, `document.querySelectorAll('[data-strongest] [data-strong]').length === 15`, 'zone of 15 rows');
@@ -3634,7 +3644,7 @@ async function crewChecks(b, url) {
   db.prepare(`INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments, reviews, threads, thread_comments, seen_at)
     VALUES ('https://github.com/acme/app/pull/899', 'acme/app', 'b', 's', 'open', 0, 'none', 0, 0, 0, 0, 0, 'x')`).run();
   await other({ open_prs_max: 1 }, async () => {
-    assert.match((await reach('held', 'no free PR slot')).text, /^no free PR slot \(\d+ \/ 1\)$/);
+    assert.match((await reach('held', 'no free PR slot')).text, /^no free PR slot \(\d+ open PRs?( \+ \d+ starting)? \/ 1\)$/);
   });
   db.prepare("DELETE FROM prs WHERE pr_key LIKE '%/899'").run();
   cliAs('cli', ['update', task, '--state', 'ignored']);

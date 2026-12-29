@@ -501,13 +501,22 @@ its pawn button.
 - **THEN** the pawn of the subtask 13 starts and its card moves to "In progress"
 
 ### Requirement: PR slots in the header
-When `open_prs_max` is set, the header of the page SHALL show the used PR slots and the limit
-("13 / 15 PR slots"), with a mark when no slot is free. `/api/board` SHALL carry the same fields
+When `open_prs_max` is set, the header of the page SHALL show the open PRs, the pawns without a PR
+yet and the limit ("11 open PRs + 2 starting / 15"), with a mark when no slot is free. It MUST NOT
+show their sum as a number of PRs. Without such a pawn, it SHALL show no "starting". `/api/board` SHALL carry the same fields
 as `csb slots --json`. Without `open_prs_max` the header SHALL show no slot count.
 
 #### Scenario: Slots full
-- **WHEN** 15 of 15 slots are used
-- **THEN** the header reads "15 / 15 PR slots" with the mark
+- **WHEN** 15 PRs are open, no pawn is without a PR, and the limit is 15
+- **THEN** the header reads "15 open PRs / 15" with the mark
+
+#### Scenario: Pawns without a PR yet
+- **WHEN** 16 PRs are open, 6 pawns have no PR yet, and the limit is 15
+- **THEN** the header reads "16 open PRs + 6 starting / 15"
+
+#### Scenario: No pawn on its way
+- **WHEN** 13 PRs are open, no pawn is without a PR, and the limit is 15
+- **THEN** the header reads "13 open PRs / 15"
 
 #### Scenario: No limit
 - **WHEN** the config has no `open_prs_max`

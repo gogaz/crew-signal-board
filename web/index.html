@@ -396,7 +396,7 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
   </span>
   <template x-if="slots && slots.max != null">
     <span class="slots" data-slots :data-slots-full="slots.free === 0 ? 'full' : null" :class="{ full: slots.free === 0 }"
-          :title="slots.open + ' open PRs of the PR watch and ' + slots.starting + ' pawns without a PR yet, limit open_prs_max ' + slots.max + (slots.free === 0 ? ': no free slot, the arbiter launches no pawn on a simple task' : '')"><span x-show="slots.free === 0" aria-hidden="true">⛔ </span><span x-text="slots.used + ' / ' + slots.max + ' PR slots'"></span></span>
+          :title="slots.open + ' open PRs of the PR watch and ' + slots.starting + ' pawns without a PR yet, limit open_prs_max ' + slots.max + (slots.free === 0 ? ': no free slot, the arbiter launches no pawn on a simple task' : '')"><span x-show="slots.free === 0" aria-hidden="true">⛔ </span><span data-slots-text x-text="slotsText"></span></span>
   </template>
   <span class="count" data-count-questions x-show="questions.length" x-cloak title="Open questions of the agents: they wait for your answer"
         x-text="'❓ ' + questions.length + (questions.length > 1 ? ' questions' : ' question')"></span>
