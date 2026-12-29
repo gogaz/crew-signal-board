@@ -211,17 +211,6 @@ with the name and icon of the `collector` role.
 - **WHEN** the last collect of each of three sources succeeded
 - **THEN** the feed shows no collect row, and the "Results" tab shows three
 
-### Requirement: "Results" tab
-The view "Agents" SHALL carry a "Results" tab after "Signals". It SHALL show one row per agent
-(`data-result`), in registry order, taken from `results` of `/api/board`: proposed, accepted with
-their share of the proposed, merged, median delay, confirmed, persistent, no proof, pending,
-refusals with their share and their reasons. The agent filter SHALL apply. This table SHALL come
-after the activity blocks of the tab.
-
-#### Scenario: Summary of an agent
-- **WHEN** an agent has three tasks: two merged (one `confirmed`, the other `persistent`) and one rejected `too-big`
-- **THEN** its row shows 3 proposed, "2 (67 %)" accepted, 2 merged, 1 confirmed, 1 persistent and "1 (33 %)" refusals with "Too big 1"
-
 ### Requirement: Name of the engine roles
 The page SHALL display the passes, questions and events of the `collector` and `auditor` agents
 with the name (their id) and the icon of their role, read from `roles` of `/api/board`, outside the
@@ -340,33 +329,6 @@ sideways.
 #### Scenario: Narrow window
 - **WHEN** the page is 700 pixels wide and the feed shows ten agents
 - **THEN** the page has no horizontal scroll
-
-### Requirement: Activity in the "Results" tab
-The "Results" tab SHALL show, above the row per agent: cards for merged, rejected and stalled tasks
-of the current ISO week with the value of the previous week, and a table of the agents with, for
-both weeks, the passes, the tasks created, the questions asked and the to-dos created. The agent
-filter SHALL apply. The page SHALL NOT show a "This week" strip outside this tab.
-
-#### Scenario: Week against the previous one
-- **WHEN** 27 tasks were merged this week and 29 the week before
-- **THEN** the "Merged" card shows 27 and "29 last week"
-
-#### Scenario: Passes per agent
-- **WHEN** `unblocker` published 42 passes this week and 46 the week before, and asked 5 questions this week
-- **THEN** its row shows 42 and 46 passes, and 5 questions for this week
-
-### Requirement: Passes in the "Results" tab
-The "Results" tab SHALL list the passes of the last 7 days, newest first, with their agent, date,
-outcome and summary. The `quiet` passes SHALL stay hidden until the operator asks for them. A
-summary SHALL go through `x-text`. The agent filter SHALL apply.
-
-#### Scenario: Quiet passes hidden
-- **WHEN** the last 7 days hold 40 `work` passes and 60 `quiet` passes
-- **THEN** the list shows the 40 `work` passes and a control "Show 60 quiet passes"
-
-#### Scenario: Hostile summary
-- **WHEN** a pass carries the summary `<img src=x onerror=alert(1)>`
-- **THEN** the list shows this text and runs nothing
 
 ### Requirement: "New task" form
 The header of the page SHALL carry a "New task" button next to "New epic". It SHALL open a form with
@@ -1100,3 +1062,103 @@ the page SHALL NOT show this choice. The row SHALL show the name that the schedu
 #### Scenario: Name not declared in a request
 - **WHEN** a request posts a schedule with the model `--dangerous-flag`
 - **THEN** the server answers 400 and creates nothing
+
+### Requirement: Content of the "Results" tab
+The view "Agents" SHALL carry a "Results" tab after "Signals". It SHALL show, in this order: the cards
+of the week, one table of the agents, the automatic epics, the collects. The agent filter SHALL apply
+to the cards and to the table of the agents. The page SHALL NOT show the cards of the week outside this tab.
+
+#### Scenario: Order of the "Results" tab
+- **WHEN** the operator opens the tab "Results" with an open automatic epic and a source collected
+- **THEN** the cards come first, then a single table of the agents, then the epics, then the collects, and the tab holds no list of passes
+
+### Requirement: Cards of the week
+The "Results" tab SHALL open with five cards: "Merged", "PR to merge" (median time), "No question
+asked", "First review OK" and "Problem gone". A share SHALL show its percentage and its two numbers.
+"Problem gone" SHALL show the number of merges without proof. Each card SHALL show the value of the
+previous week. A card without a case SHALL show "—". "Rejected" and "Stalled" SHALL follow, smaller,
+the reasons of the rejections in the tooltip.
+
+#### Scenario: Cards of an agent
+- **WHEN** an agent has this week 4 merged tasks, 3 of them without a question, with times of 1, 2, 4 and 9 hours
+- **THEN** the cards show "4", "3 h" and "75%" with "3 of 4"
+
+#### Scenario: Problem gone, with the merges without proof
+- **WHEN** the outcomes of the week are 3 confirmed, 1 persistent and 2 without proof
+- **THEN** the card shows "75%", "3 of 4" and "2 without proof"
+
+#### Scenario: Card without a case
+- **WHEN** no first review ended this week
+- **THEN** the card "First review OK" shows "—" and not "0%"
+
+### Requirement: Comparison with the previous week
+The "Results" tab SHALL compare the current week with the previous week at the same moment by default.
+A toggle SHALL show the full previous week instead, on the cards and in the table. The choice SHALL
+stay for the session of the browser tab.
+
+#### Scenario: Default comparison
+- **WHEN** an agent had 1 task merged last week before the same moment and 2 in the full week
+- **THEN** the card "Merged" shows "1 at the same point last week"
+
+#### Scenario: Full previous week
+- **WHEN** the operator then chooses "Full last week" and reloads the page
+- **THEN** the card "Merged" shows "2 last week", the row of the agent shows 2 in brackets, and the toggle keeps this choice
+
+### Requirement: Table of the agents
+The "Results" tab SHALL show one row per agent: merged tasks, problems gone and back since the start,
+signals seen with the new ones and the backlog, requests to the operator (questions and to-dos),
+failed passes out of all. The previous week SHALL stand in brackets for the merged tasks, the signals
+and the requests. The agent with the most merged tasks SHALL come first.
+
+#### Scenario: Row of a resident
+- **WHEN** an agent has this week 4 merged tasks, 3 signals seen of which 1 new and 1 of the backlog, 5 questions, 1 to-do and 1 failed pass out of 11
+- **THEN** its row shows 4 merged, 3 signals with "1 new · 1 backlog", 6 requests and "1 / 11"
+
+#### Scenario: Row of an agent without a task
+- **WHEN** an agent published passes this week and never carried a task
+- **THEN** its row shows "—" for the merged tasks and for the problems gone and back
+
+#### Scenario: Agent with nothing to show
+- **WHEN** an agent has no merged task, signal, request or pass in either week
+- **THEN** the table has no row for it
+
+### Requirement: Automatic epics in the "Results" tab
+The "Results" tab SHALL show the numbers of the finished automatic epics (median time, passes and
+questions per merged subtask, each with its lowest and highest value, and the rejected ones), then one
+row per open automatic epic: progress, last merge, who acts next, passes per merged subtask, questions.
+A click on a row SHALL open the epic. The block SHALL show without an agent filter or with the filter
+"skipper" only.
+
+#### Scenario: Two epics that stopped merging
+- **WHEN** two automatic epics merged for the last time 7 days ago, one with 2 PRs to read and the other with a scheduled pass
+- **THEN** the first row shows "You · 2 PRs" and is marked late, and the second shows "Skipper" with the date and is not marked
+
+#### Scenario: Epic with nobody
+- **WHEN** an automatic epic in progress has every subtask merged, no event and no schedule
+- **THEN** its row shows "Nobody" and "no open subtask"
+
+#### Scenario: Filter on a resident
+- **WHEN** the operator filters the page on a resident
+- **THEN** the tab shows no epic
+
+### Requirement: Skippers in one row
+The table of the agents SHALL group the skippers in one row that holds their sums. A click or the
+keyboard SHALL unfold one row per skipper, named by the emoji of its epic. The group SHALL be folded
+by default.
+
+#### Scenario: Unfold the skippers
+- **WHEN** two skippers have 1 and 2 merged tasks this week, and the operator unfolds the group
+- **THEN** the group shows 3 merged tasks, and two rows appear under it with 1 and 2
+
+### Requirement: Passes in the "Activity & events" tab
+The tab "Activity & events" SHALL list, under the events, the passes of the last 7 days, newest first,
+with their agent, date, outcome and summary. The `quiet` passes SHALL stay hidden until the operator
+asks for them. A summary SHALL go through `x-text`. The agent filter SHALL apply.
+
+#### Scenario: List under the events
+- **WHEN** the last 7 days hold 3 `work` passes and 8 `quiet` passes of an agent
+- **THEN** the list stands under the events, shows the 3 `work` passes and a control "Show 8 quiet passes"
+
+#### Scenario: Hostile summary in the list
+- **WHEN** a pass carries the summary `<img src=x onerror=alert(1)>`
+- **THEN** the list shows this text and runs nothing

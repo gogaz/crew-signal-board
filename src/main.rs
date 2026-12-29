@@ -9,6 +9,7 @@ mod check;
 mod collect;
 mod config;
 mod db;
+mod epic_stats;
 mod harness;
 mod login;
 mod memory;
@@ -29,6 +30,7 @@ mod text;
 mod uploads;
 mod wakes;
 mod watch;
+mod week;
 
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use std::fmt;

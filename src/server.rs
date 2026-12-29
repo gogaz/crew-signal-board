@@ -7,8 +7,8 @@ use crate::config::{Config, Paths};
 use crate::login;
 use crate::prs;
 use crate::{
-    activity, admiral, collect, db, harness, memory, outcome, residents, reviews, routines,
-    schedules, signals, uploads, wakes, AppError, Result,
+    activity, admiral, collect, db, epic_stats, harness, memory, residents, reviews, routines,
+    schedules, signals, uploads, wakes, week, AppError, Result,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -948,7 +948,8 @@ fn board(st: &State, req: Request) {
         )?;
         let memory = memory::board(&st.conn, chrono::Utc::now())?;
         let collects = collect::latest(&st.conn)?;
-        let results = outcome::stats(&st.conn, &st.cfg.outcome)?;
+        let week = week::board(&st.conn, now, &st.cfg.outcome)?;
+        let epics = epic_stats::board(&st.conn, &prs)?;
         let slots = db::slots(&st.conn, st.cfg.open_prs_max)?;
         let merged = prs::merged(&st.conn, local.date(), &chrono::Local)?;
         let asked: Vec<Value> = held
@@ -964,7 +965,7 @@ fn board(st: &State, req: Request) {
             json!({ "version": version, "tasks": tasks, "events": events, "outages": outages,
                     "locks": locks, "passes": passes, "questions": questions, "todos": todos,
                     "reviews": reviews, "signals": signals, "residents": &residents.residents,
-                    "roles": residents.roles(), "collects": collects, "results": results,
+                    "roles": residents.roles(), "collects": collects, "week": week, "epics": epics,
                     "repos": repos(), "memory": memory, "activity": activity, "slots": slots,
                     "wakes": wakes, "crew": crew, "prs": prs, "merged_prs": merged }),
         ))

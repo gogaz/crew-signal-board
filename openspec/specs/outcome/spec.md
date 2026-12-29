@@ -47,16 +47,6 @@ A second pass SHALL write only the outcomes that change: one `outcomes` row per
 - **WHEN** a `confirmed` signal is seen again after the window
 - **THEN** the same row changes to `persistent`
 
-### Requirement: Summary per agent
-`/api/board` SHALL carry `results`: the rule, and for each agent of tasks the proposed tasks, the
-accepted tasks (that passed once through `ready`, `in-progress`, `in-review` or `merged`), the merged
-tasks, the median delay from creation to merge in days, the confirmed, persistent, no-proof and
-pending tasks, and the refusals by reason (`no-reason` without a reason).
-
-#### Scenario: Refusals by reason
-- **WHEN** a task of the agent is rejected with the reason `duplicate`
-- **THEN** `results` counts one refusal and `reasons.duplicate` is 1 for this agent
-
 ### Requirement: Summary of the week
 `csb report` SHALL write in Markdown on standard output the summary of the current ISO week (Monday
 to today, UTC days), or from `--since <day>` to today: merged PRs (title linked to the PR), confirmed

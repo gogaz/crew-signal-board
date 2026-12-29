@@ -153,7 +153,7 @@ async function tabTo(b, tab) {
   await waitFor(b, `document.getElementById('tab-${tab}').getAttribute('aria-selected') === 'true'`, `tab "${tab}"`);
 }
 // Rejected tasks of the week and of the previous one, as the "Results" tab shows them.
-const WEEK_REJECTED = `(() => { const m = ${D}.weekCards.find((x) => x.key === 'rejected'); return 'Rejected ' + m.cur + ' (' + m.prev + ')'; })()`;
+const WEEK_REJECTED = `(() => { const m = ${D}.weekCards.find((x) => x.key === 'rejected'); return 'Rejected ' + m.value + ' (' + m.prev + ')'; })()`;
 // The history of the modal is folded (one line per event). UNFOLD clicks the folded events;
 // HISTORY unfolds them and reads the text: a poll of `waitFor` reads the full bodies on its next pass.
 const UNFOLD = `document.querySelectorAll('.modal [data-event-toggle][aria-expanded="false"]').forEach((x) => x.click())`;
@@ -378,7 +378,7 @@ async function actionChecks(b, url) {
   await waitFor(b, `${badge} === 'Proposed'`, 'task proposed again without a reload');
   await click('ready');
   await waitFor(b, `${badge} === 'Ready'`, 'go-ahead without a reload');
-  assert.match(await b.eval(WEEK_REJECTED), /Rejected 1 \(0\)/);
+  assert.match(await b.eval(WEEK_REJECTED), /Rejected 1 \(0 at the same point/);
   await type('.modal .actions textarea', 'Note from the page');
   await click('note');
   await waitFor(b, `(${history}).includes('Note from the page')`, 'note');
@@ -2688,12 +2688,6 @@ let server = null;
 async function activityChecks(b, url) {
   const day = (n) => new Date(Date.now() - n * 86400e3).toISOString().slice(0, 10);
   const today = day(0);
-  const monday = (() => { const x = new Date(today + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
-    return x.toISOString().slice(0, 10); })();
-  const before = new Date(Date.parse(monday + 'T00:00:00Z') - 7 * 86400e3).toISOString().slice(0, 10);
-  // 0: current ISO week, 1: previous week.
-  const week = (d) => (d >= monday ? 0 : d >= before ? 1 : -1);
-  const count = (list) => { const out = [0, 0]; for (const [d, n] of list) if (week(d) >= 0) out[week(d)] += n; return out[0] + ' (' + out[1] + ')'; };
   const hostile = 'Removed 2 routes <img src=x onerror="window.__pwned=60">';
   const longTitle = 'Restyle in dark mode '.repeat(4).trim().padEnd(90, '!');
   assert.equal(longTitle.length, 90);
@@ -2794,39 +2788,9 @@ async function activityChecks(b, url) {
   await b.viewport(1400, 900);
   await b.screenshot(path.join(OUT, 'feed-metrics.png'));
 
-  // "Results" tab: week cards, agents of two weeks, list of the passes.
-  assert.equal(await b.eval(`!!document.querySelector('.metrics, [data-week]')`), false, 'no week strip outside the tab');
+  assert.equal(await b.eval(`!!document.querySelector('.week-cards, [data-week]')`), false, 'no card of the week outside "Results"');
   await pick('usage');
-  await tabTo(b, 'results');
-  await waitFor(b, `document.querySelector('[data-week="merged"]') && document.querySelector('[data-week-agent="usage"]')`, 'activity blocks of the tab');
-  assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-week]')].map((m) => m.textContent.replace(/\\s+/g, ' ').trim())`),
-    ['Merged 1 2 last week', 'Rejected 0 0 last week', 'Stalled 0 0 last week']);
-  const cells = await b.eval(`Object.fromEntries([...document.querySelectorAll('[data-week-agent="usage"] [data-stat]')]
-    .map((td) => [td.dataset.stat, td.textContent.trim()]))`);
-  assert.deepEqual(cells, { passes: count([[today, 9], [day(1), 2], [day(7), 4]]), tasks: count([[today, 3], [day(3), 2], [day(10), 2]]),
-    questions: '5 (0)', todos: '1 (0)' }, JSON.stringify(cells));
-  assert.equal(await b.eval(`document.querySelectorAll('[data-week-agent]').length`), 1, 'the table follows the filter');
-  assert.ok(await b.eval(`(() => { const blocks = document.querySelector('[data-week-agent]'); const table = document.querySelector('[data-result], .results:not(.week-agents)');
-    return !!(blocks.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), 'the row per agent comes after the activity blocks');
-  // "Quiet passes hidden", "Hostile summary".
-  const passes = () => b.eval(`[...document.querySelectorAll('[data-pass]')].map((li) => ({ outcome: li.dataset.outcome,
-    text: li.textContent.replace(/\\s+/g, ' ').trim(), active: li.querySelectorAll('img, script').length }))`);
-  let list = await passes();
-  assert.deepEqual(list.map((p) => p.outcome), ['work', 'work', 'work'], 'quiet passes hidden: ' + JSON.stringify(list));
-  assert.ok(list[0].text.includes(hostile) && list[0].text.includes('📊 usage') && list[0].active === 0, list[0].text);
-  const toggle = `document.querySelector('[data-act="show-quiet"]')`;
-  assert.equal(await b.eval(`${toggle}.textContent`), 'Show 8 quiet passes');
-  await b.eval(`${toggle}.click()`);
-  await waitFor(b, `document.querySelectorAll('[data-pass]').length === 11`, 'quiet passes shown');
-  list = await passes();
-  assert.equal(list.filter((p) => p.outcome === 'quiet').length, 8);
-  assert.equal(list[0].outcome, 'quiet', 'newest first');
-  await b.eval(`${toggle}.click()`);
-  await waitFor(b, `document.querySelectorAll('[data-pass]').length === 3`, 'quiet passes hidden again');
-  await pick('skipper');
-  await waitFor(b, `document.querySelector('[data-week-agent="skipper-${epic}"]')`, 'skipper in the table of the agents');
-  assert.deepEqual(await b.eval(`(() => { const tr = document.querySelector('[data-week-agent="skipper-${epic}"]');
-    return [tr.querySelector('.feed-name').textContent, tr.querySelector('td').title]; })()`), ['skipper 🖨️', longTitle]);
+  await passListChecks(b, hostile);
   assert.equal(await b.eval(`window.__pwned === undefined`), true);
   await pick('');
   // Change agent-unit-limits, "Unit killed by the OOM killer": a pass in progress, then the stop
@@ -2851,9 +2815,220 @@ async function activityChecks(b, url) {
   const closed = await b.eval(`${killed}.textContent.replace(/\\s+/g, ' ')`);
   assert.ok(closed.includes('Unit stopped (oom-kill) before the end, no pass published.') && !closed.includes('in progress'), closed);
   assert.equal(await b.eval(`${killed}.querySelectorAll('img, script').length`), 0);
-  await b.screenshot(path.join(OUT, 'results-activity.png'));
+  await b.screenshot(path.join(OUT, 'passes.png'));
   await tabTo(b, 'active');
   cliAs('cli', ['update', String(epic), '--state', 'merged']);
+}
+
+async function passListChecks(b, hostile) {
+  await tabTo(b, 'activity');
+  await waitFor(b, `document.querySelectorAll('[data-pass]').length === 3`, 'work passes of the agent');
+  const passes = () => b.eval(`[...document.querySelectorAll('[data-pass]')].map((li) => ({ outcome: li.dataset.outcome,
+    text: li.textContent.replace(/\\s+/g, ' ').trim(), active: li.querySelectorAll('img, script').length }))`);
+  const toggle = `document.querySelector('[data-act="show-quiet"]')`;
+  let list = await passes();
+  // spec: board-page / Passes in the "Activity & events" tab / List under the events
+  assert.ok(await b.eval(`!!(document.querySelector('#wakes-panel').compareDocumentPosition(document.querySelector('[data-pass]'))
+    & Node.DOCUMENT_POSITION_FOLLOWING)`), 'the list stands under the events');
+  assert.deepEqual(list.map((p) => p.outcome), ['work', 'work', 'work'], 'quiet passes hidden');
+  assert.equal(await b.eval(`${toggle}.textContent`), 'Show 8 quiet passes');
+  // spec: board-page / Passes in the "Activity & events" tab / Hostile summary in the list
+  assert.ok(list[0].text.includes(hostile) && list[0].active === 0, list[0].text);
+  assert.equal(await b.eval(`window.__pwned === undefined`), true);
+  await b.eval(`${toggle}.click()`);
+  await waitFor(b, `document.querySelectorAll('[data-pass]').length === 11`, 'quiet passes shown');
+  list = await passes();
+  assert.equal(list[0].outcome, 'quiet', 'newest first');
+  await b.eval(`${toggle}.click()`);
+  await waitFor(b, `document.querySelectorAll('[data-pass]').length === 3`, 'quiet passes hidden again');
+}
+
+// "Results" tab: cards of the week, comparison, table of the agents. Every date is the first second
+// of a week, or the last one of the previous week: the checks hold on any day.
+async function weekChecks(b, url) {
+  const iso = (t) => new Date(t).toISOString().slice(0, 19) + 'Z';
+  const now = new Date();
+  const monday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7)) + 1000;
+  const HOUR = 3600e3;
+  const lastMonday = monday - 7 * 24 * HOUR;
+  const lastSunday = monday - 2000;
+  const old = monday - 40 * 24 * HOUR;
+  const day = (t) => iso(t).slice(0, 10);
+  const one = Number(autoEpic('Week one', '🥇'));
+  const two = Number(autoEpic('Week two', '🥈'));
+  const db = new DatabaseSync(path.join(APP, 'board.db'));
+  const add = db.prepare(`INSERT INTO tasks (fingerprint, title, agent, parent_id, state, created_at, updated_at)
+    VALUES (?, 'week', ?, ?, 'merged', ?, ?) RETURNING id`);
+  const event = db.prepare("INSERT INTO events (task_id, at, author, kind, body) VALUES (?, ?, 'timer', 'state', ?)");
+  let n = 0;
+  const merged = (agent, parent, at, hours) => {
+    const id = add.get('week:' + n++, agent, parent, iso(old), iso(old)).id;
+    if (hours) event.run(id, iso(at - hours * HOUR), 'ready → in-review');
+    event.run(id, iso(at), 'in-review → merged');
+    return id;
+  };
+  const ids = [1, 2, 4, 9].map((h) => merged('cartographer', null, monday, h));
+  ids.push(merged('cartographer', null, lastMonday, 1), merged('cartographer', null, lastSunday, 1));
+  const outcome = db.prepare("INSERT INTO outcomes (task_id, merged_at, rule, result, result_at) VALUES (?, ?, 'r', ?, ?)");
+  ['confirmed', 'confirmed', 'confirmed', 'persistent', 'no-proof', 'no-proof']
+    .forEach((r, i) => outcome.run(ids[i], iso(old), r, iso(monday)));
+  const ask = db.prepare("INSERT INTO questions (task_id, author, question, state, asked_at) VALUES (?, 'cartographer', ?, 'handled', ?)");
+  for (let i = 0; i < 5; i++) ask.run(ids[0], 'Q' + i + '?', iso(monday));
+  db.prepare("INSERT INTO todos (task_id, author, kind, title, body, state, created_at) VALUES (?, 'cartographer', 'send', 'T', 'b', 'done', ?)")
+    .run(ids[0], iso(monday));
+  const signal = db.prepare("INSERT INTO signals (fingerprint, agent, title, first_day, last_day, backlog) VALUES (?, ?, 's', ?, ?, ?) RETURNING id");
+  const seen = db.prepare('INSERT INTO signal_days (signal_id, day, count) VALUES (?, ?, 1)');
+  [[old, 0], [monday, 0], [old, 1]].forEach(([first, backlog], i) =>
+    seen.run(signal.get('week:s' + i, 'cartographer', day(first), day(monday), backlog).id, day(monday)));
+  seen.run(signal.get('week:asleep', 'asleep-bot', day(old), day(old), 0).id, day(old));
+  const pass = db.prepare('INSERT INTO passes (agent, at, summary, outcome) VALUES (?, ?, ?, ?)');
+  // `activityChecks` already gave two passes of today to this agent: 11 in all.
+  for (let i = 0; i < 8; i++) pass.run('cartographer', iso(monday), 'p', 'work');
+  pass.run('cartographer', iso(monday), 'p', 'failed');
+  pass.run('runner-bot', iso(monday), 'p', 'work');
+  merged('skipper', one, monday, 1);
+  merged('skipper', two, monday, 1);
+  merged('skipper', two, monday, 1);
+  db.prepare("INSERT INTO collect_runs (source, at, seen_count) VALUES ('week-source', ?, 1)").run(iso(monday));
+  db.close();
+
+  const pick = (v) => b.eval(`(() => { const s = document.querySelector('[data-filter="agent"]'); s.value = '${v}';
+    s.dispatchEvent(new Event('change')); })()`);
+  const open = async () => {
+    await b.navigate(url);
+    await waitFor(b, `${D}.loadedAt`, 'page loaded');
+    await tabTo(b, 'results');
+    await pick('cartographer');
+    await waitFor(b, `document.querySelectorAll('[data-week-agent]').length === 1`, 'table of the agent', 15000);
+  };
+  const cards = () => b.eval(`Object.fromEntries([...document.querySelectorAll('[data-week]')].map((c) => {
+    const text = (s) => { const x = c.querySelector(s); return x ? x.textContent.replace(/\\s+/g, ' ').trim() : null; };
+    return [c.dataset.week, { value: text('strong'), sub: text('[data-sub]'), proof: text('[data-proof]'), prev: text('[data-prev]') }]; }))`);
+  const cells = (agent) => b.eval(`Object.fromEntries([...document.querySelectorAll('[data-week-agent="${agent}"] [data-stat]')]
+    .map((td) => [td.dataset.stat, td.textContent.replace(/\\s+/g, ' ').trim()]))`);
+  await open();
+
+  let c = await cards();
+  // spec: board-page / Cards of the week / Cards of an agent
+  assert.deepEqual([c.merged.value, c.delay.value, c.unasked.value, c.unasked.sub], ['4', '3 h', '75%', '3 of 4'], JSON.stringify(c));
+  // spec: board-page / Cards of the week / Problem gone, with the merges without proof
+  assert.deepEqual([c.gone.value, c.gone.sub, c.gone.proof], ['75%', '3 of 4', '2 without proof']);
+  // spec: board-page / Cards of the week / Card without a case
+  assert.equal(c.review.value, '—');
+  // spec: board-page / Comparison with the previous week / Default comparison
+  assert.equal(c.merged.prev, '1 at the same point last week');
+  assert.equal(await b.eval(`document.querySelector('[data-compare="same"]').getAttribute('aria-pressed')`), 'true');
+
+  // spec: board-page / Table of the agents / Row of a resident
+  assert.deepEqual(await cells('cartographer'), { merged: '4 (1)', gone: '3 / 1', signals: '3 (0) 1 new · 1 backlog', requests: '6 (0)',
+    failed: '1 / 11' });
+
+  // spec: board-page / Comparison with the previous week / Full previous week
+  await b.eval(`document.querySelector('[data-compare="full"]').click()`);
+  await waitFor(b, `document.querySelector('[data-week="merged"] [data-prev]').textContent.trim() === '2 last week'`, 'full previous week');
+  await open();
+  c = await cards();
+  assert.equal(c.merged.prev, '2 last week', 'the choice survives a reload');
+  assert.equal((await cells('cartographer')).merged, '4 (2)');
+  assert.equal(await b.eval(`document.querySelector('[data-compare="full"]').getAttribute('aria-pressed')`), 'true');
+  await b.eval(`document.querySelector('[data-compare="same"]').click()`);
+
+  await pick('');
+  await waitFor(b, `document.querySelector('[data-week-agent="runner-bot"]')`, 'every agent');
+  // spec: board-page / Content of the "Results" tab / Order of the "Results" tab
+  assert.deepEqual(await b.eval(`(() => { const p = document.getElementById('results-panel');
+    const before = (x, y) => !!(p.querySelector(x).compareDocumentPosition(p.querySelector(y)) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return [before('[data-week]', 'table'), before('table', '[data-epics]'), before('[data-epics]', '[data-collect-result]'), p.querySelectorAll('table.week-agents').length,
+      p.querySelectorAll('[data-pass]').length]; })()`), [true, true, true, 1, 0]);
+  // spec: board-page / Table of the agents / Row of an agent without a task
+  const runner = await cells('runner-bot');
+  assert.deepEqual([runner.merged, runner.gone, runner.failed], ['—', '—', '0 / 1']);
+  // spec: board-page / Table of the agents / Agent with nothing to show
+  assert.equal(await b.eval(`!!document.querySelector('[data-week-agent="asleep-bot"]')`), false);
+
+  // spec: board-page / Skippers in one row / Unfold the skippers
+  await pick('skipper');
+  await waitFor(b, `document.querySelector('[data-week-agent="skippers"]')`, 'one row for the skippers');
+  assert.equal(await b.eval(`document.querySelectorAll('[data-week-agent^="skipper-"]').length`), 0, 'folded by default');
+  await b.eval(`document.querySelector('[data-act="skippers"]').click()`);
+  await waitFor(b, `document.querySelector('[data-week-agent="skipper-${two}"]')`, 'one row per skipper');
+  const count = (agent) => b.eval(`parseInt(document.querySelector('[data-week-agent="${agent}"] [data-stat="merged"]').textContent, 10)`);
+  assert.deepEqual([await count('skipper-' + one), await count('skipper-' + two)], [1, 2]);
+  // The other checks also merge subtasks: the group is the sum of every skipper on the page.
+  assert.equal(await count('skippers'), await b.eval(`[...document.querySelectorAll('[data-week-agent^="skipper-"] [data-stat="merged"]')]
+    .reduce((sum, td) => sum + (parseInt(td.textContent, 10) || 0), 0)`));
+  assert.equal(await b.eval(`document.querySelector('[data-week-agent="skipper-${two}"]').textContent.includes('🥈')`), true);
+
+  await pick('');
+  await b.screenshot(path.join(OUT, 'results.png'));
+  await tabTo(b, 'active');
+  cliAs('cli', ['update', String(one), '--state', 'merged']);
+  cliAs('cli', ['update', String(two), '--state', 'merged']);
+}
+
+// Automatic epics of the "Results" tab: who acts next, the late mark, the filter.
+async function epicStatsChecks(b, url) {
+  const old = new Date(Date.now() - 7 * 86400e3).toISOString().slice(0, 19) + 'Z';
+  const later = new Date(Date.now() + 7 * 86400e3).toISOString().slice(0, 19) + 'Z';
+  const [yours, planned, alone] = [['Waits for you', '🥝'], ['Waits for a date', '🍋'], ['Forgotten', '🍇']]
+    .map(([title, emoji]) => Number(autoEpic(title, emoji)));
+  const all = [yours, planned, alone];
+  const db = new DatabaseSync(path.join(APP, 'board.db'));
+  const add = db.prepare(`INSERT INTO tasks (fingerprint, title, agent, parent_id, state, pr_url, created_at, updated_at)
+    VALUES (?, 'part', 'skipper', ?, ?, ?, ?, ?) RETURNING id`);
+  const event = db.prepare("INSERT INTO events (task_id, at, author, kind, body) VALUES (?, ?, 'timer', 'state', 'in-review → merged')");
+  for (const epic of all) {
+    db.prepare("UPDATE tasks SET state = 'in-progress', skipper_mode = 'auto', created_at = ? WHERE id = ?").run(old, epic);
+    // No event of the creation left: only the rows of this check say who acts next.
+    db.prepare("DELETE FROM wakes WHERE agent = ?").run('skipper-' + epic);
+    event.run(add.get('epic-stats:' + epic, epic, 'merged', null, old, old).id, old);
+  }
+  for (const n of [9701, 9702]) {
+    const pr = 'https://github.com/acme/app/pull/' + n;
+    const id = add.get('epic-stats:' + n, yours, 'in-review', pr, old, old).id;
+    db.prepare(`INSERT INTO prs (pr_key, repo, branch, sha, state, draft, checks, conflict, comments, reviews, threads, thread_comments, seen_at)
+      VALUES (?, 'acme/app', 'b', 's', 'open', 1, 'passed', 0, 0, 0, 0, 0, 'x')`).run(pr);
+    db.prepare("INSERT INTO reviews (pr_key, sha, task_id, launched_at, ended_at, verdict) VALUES (?, 's', ?, ?, ?, 'ok')").run(pr, id, old, old);
+  }
+  db.prepare("INSERT INTO schedules (target_kind, target, at, author, created_at) VALUES ('skipper', ?, ?, 'cli', ?)").run(String(planned), later, old);
+  db.close();
+
+  const pick = (v) => b.eval(`(() => { const s = document.querySelector('[data-filter="agent"]'); s.value = '${v}';
+    s.dispatchEvent(new Event('change')); })()`);
+  await b.navigate(url);
+  await waitFor(b, `${D}.loadedAt`, 'page loaded');
+  await pick('');
+  await tabTo(b, 'results');
+  const at = (epic) => `document.querySelector('[data-epic-row="${epic}"]')`;
+  await waitFor(b, all.map(at).join(' && '), 'one row per automatic epic', 15000);
+  const read = (epic) => b.eval(`(() => { const r = ${at(epic)}; const cell = (k) => r.querySelector('[data-stat="' + k + '"]').textContent.replace(/\\s+/g, ' ').trim();
+    return { late: r.hasAttribute('data-late'), next: cell('next'), progress: cell('progress') }; })()`);
+  // spec: board-page / Automatic epics in the "Results" tab / Two epics that stopped merging
+  assert.deepEqual(await read(yours), { late: true, next: 'You · 2 PRs', progress: '1 / 3' });
+  const wait = await read(planned);
+  assert.equal(wait.late, false, 'a scheduled pass is no delay');
+  assert.ok(wait.next.startsWith('Skipper') && wait.next.includes(await b.eval(`${D}.date('${later}')`)), wait.next);
+  // spec: board-page / Automatic epics in the "Results" tab / Epic with nobody
+  const lost = await read(alone);
+  assert.ok(lost.late && lost.next.startsWith('Nobody') && lost.next.includes('no open subtask'), JSON.stringify(lost));
+  assert.equal(await b.eval(`['days', 'passes', 'questions', 'rejected'].every((k) => document.querySelector('[data-epic-sum="' + k + '"]'))`), true);
+  // spec: board-page / Automatic epics in the "Results" tab / Filter on a resident
+  await pick('cartographer');
+  await waitFor(b, `!document.querySelector('[data-epics]')`, 'no epic for a resident');
+  await pick('skipper');
+  await waitFor(b, at(yours), 'epics with the filter of the skippers');
+  await b.screenshot(path.join(OUT, 'results-epics.png'));
+  await b.eval(`${at(yours)}.click()`);
+  await waitFor(b, `location.hash === '#task=${yours}'`, 'the row opens the epic');
+  await b.eval(`document.querySelector('.modal .close').click()`);
+  await pick('');
+  await tabTo(b, 'active');
+  // The later checks count the PRs and the schedules.
+  const clean = new DatabaseSync(path.join(APP, 'board.db'));
+  clean.exec(`DELETE FROM prs WHERE pr_key LIKE '%/970_'; DELETE FROM reviews WHERE pr_key LIKE '%/970_';
+    DELETE FROM schedules WHERE target = '${planned}'; UPDATE tasks SET state = 'ignored' WHERE fingerprint IN ('epic-stats:9701', 'epic-stats:9702')`);
+  clean.close();
+  for (const epic of all) cliAs('cli', ['update', String(epic), '--state', 'merged']);
 }
 
 // Collects: a row in the feed for a failed source only, one row per source in the "Results" tab,
@@ -2915,16 +3090,11 @@ async function resultsChecks(b, url) {
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt`, 'page loaded');
   await tabTo(b, 'results');
-  await waitFor(b, `${D}.tab === 'results' && document.querySelector('[data-result="owl"]')`, 'row of the added resident');
   // x-show applies the tab change after the render: wait for the state, not for a delay.
   await waitFor(b, `!document.getElementById('tasks-panel') && !document.getElementById('signals-panel')
     && document.getElementById('results-panel').offsetParent !== null`, 'only the active panel is built');
-  const cells = await b.eval(`Object.fromEntries([...document.querySelectorAll('[data-result="owl"] [data-stat]')]
-    .map((td) => [td.dataset.stat, td.textContent.replace(/\\s+/g, ' ').trim()]))`);
-  assert.deepEqual(cells, { proposed: '3', accepted: '2 (67%)', merged: '2', median: '0 d', confirmed: '1', persistent: '1',
-    no_proof: '0', pending: '0', refused: '1 (33%) Too big 1' }, JSON.stringify(cells));
-  assert.equal(await b.eval(`document.querySelector('[data-result="owl"] .c-ico').textContent`), '🦉');
-  await b.screenshot(path.join(OUT, 'results.png'));
+  const cells = await b.eval(`[...document.querySelectorAll('[data-week-agent="owl"] [data-stat="gone"]')].map((td) => td.textContent)`);
+  assert.deepEqual(cells, ['1 / 1'], 'one problem gone, one back');
   await tabTo(b, 'activity');
   await waitFor(b, `[...document.querySelectorAll('.feed-list li')].some((li) => li.dataset.agent === 'auditor'
     && li.querySelector('.feed-ico').textContent === '🔬' && li.querySelector('.feed-name').textContent === 'auditor')`, 'auditor pass in the feed');
@@ -3718,6 +3888,10 @@ async function crewChecks(b, url) {
     console.log('edit diff: OK');
     await activityChecks(b, url);
     console.log('activity: OK');
+    await weekChecks(b, url);
+    console.log('week: OK');
+    await epicStatsChecks(b, url);
+    console.log('automatic epics: OK');
     await operatorTaskChecks(b, url);
     console.log('operator task: OK');
     await viewChecks(b, url);

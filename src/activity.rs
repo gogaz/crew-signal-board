@@ -1,8 +1,8 @@
-//! Daily and weekly counts of the board, served to the page as `activity` of `/api/board`.
+//! Daily counts of the board, served to the page as `activity` of `/api/board`.
 //! Every number is a count of rows by UTC day and by agent: the page only draws.
 
 use crate::{db, residents, Result};
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::{Duration, NaiveDate};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -11,17 +11,17 @@ use std::collections::BTreeMap;
 pub const DAYS: i64 = 14;
 
 /// A task that counts: a subtask, or a task without a subtask that is not an epic. Never an epic.
-const COUNTED: &str = "(t.parent_id IS NOT NULL OR (t.agent <> 'skipper' \
+pub(crate) const COUNTED: &str = "(t.parent_id IS NOT NULL OR (t.agent <> 'skipper' \
      AND NOT EXISTS (SELECT 1 FROM tasks s WHERE s.parent_id = t.id)))";
 /// Agent of a task: a subtask of an epic belongs to the skipper of this epic.
-const TASK_AGENT: &str = "CASE WHEN t.agent = 'skipper' AND t.parent_id IS NOT NULL \
+pub(crate) const TASK_AGENT: &str = "CASE WHEN t.agent = 'skipper' AND t.parent_id IS NOT NULL \
      THEN 'skipper-' || t.parent_id ELSE t.agent END";
 /// First line of the body of an event: `before → after` for a `state` event.
-const FIRST_LINE: &str = "substr(e.body, 1, instr(e.body || char(10), char(10)) - 1)";
+pub(crate) const FIRST_LINE: &str = "substr(e.body, 1, instr(e.body || char(10), char(10)) - 1)";
 
 /// One agent, one name: the id of a resident for its id and for its routine, the name as is
 /// otherwise (`skipper-12`, `admiral`, `collector`).
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     residents::get()
         .by_agent(name)
         .map(|r| r.id.clone())
@@ -66,21 +66,13 @@ fn moved_sql(state: &str) -> String {
     )
 }
 
-fn passes_sql(outcome: Option<db::PassOutcome>) -> String {
-    let filter = match outcome {
-        Some(o) => format!("outcome = '{}'", o.name()),
-        None => "outcome IS NOT NULL".to_string(),
-    };
+fn passes_sql(outcome: db::PassOutcome) -> String {
+    let outcome = outcome.name();
     format!(
         "SELECT agent, substr(at, 1, 10), count(*) FROM passes \
-         WHERE {filter} AND substr(at, 1, 10) >= ?1 GROUP BY 1, 2"
+         WHERE outcome = '{outcome}' AND substr(at, 1, 10) >= ?1 GROUP BY 1, 2"
     )
 }
-
-const QUESTIONS_SQL: &str = "SELECT author, substr(asked_at, 1, 10), count(*) FROM questions \
-     WHERE substr(asked_at, 1, 10) >= ?1 GROUP BY 1, 2";
-const TODOS_SQL: &str = "SELECT author, substr(created_at, 1, 10), count(*) FROM todos \
-     WHERE substr(created_at, 1, 10) >= ?1 GROUP BY 1, 2";
 
 /// Daily series per agent: agent → name of the series → one count per day.
 type Series = BTreeMap<String, BTreeMap<&'static str, Vec<i64>>>;
@@ -160,39 +152,8 @@ fn signals(conn: &Connection, today: NaiveDate) -> Result<Value> {
     Ok(Value::Array(out))
 }
 
-/// The current ISO week and the previous one, per agent: `[current, previous]` for each count.
-fn weeks(conn: &Connection, today: NaiveDate) -> Result<Value> {
-    let current = today - Duration::days(today.weekday().num_days_from_monday() as i64);
-    let previous = current - Duration::days(7);
-    let mut by: BTreeMap<String, BTreeMap<&'static str, [i64; 2]>> = BTreeMap::new();
-    let sources: [(&'static str, String); 4] = [
-        ("passes", passes_sql(None)),
-        ("tasks", created_sql()),
-        ("questions", QUESTIONS_SQL.to_string()),
-        ("todos", TODOS_SQL.to_string()),
-    ];
-    for (name, sql) in &sources {
-        for (agent, day, n) in rows(conn, sql, previous)? {
-            let week = usize::from(day < current);
-            by.entry(agent).or_default().entry(name).or_default()[week] += n;
-        }
-    }
-    let agents: Vec<Value> = by
-        .into_iter()
-        .map(|(agent, s)| {
-            let of = |n: &str| s.get(n).copied().unwrap_or_default();
-            json!({ "agent": agent, "passes": of("passes"), "tasks": of("tasks"),
-                    "questions": of("questions"), "todos": of("todos") })
-        })
-        .collect();
-    Ok(
-        json!({ "current": current.to_string(), "previous": previous.to_string(),
-               "agents": agents }),
-    )
-}
-
 /// `activity` of `/api/board`: the last `DAYS` UTC days up to `today`, the open tasks, the signals
-/// of today and two ISO weeks.
+/// of today.
 pub fn board(conn: &Connection, today: NaiveDate) -> Result<Value> {
     let first = today - Duration::days(DAYS - 1);
     let days: Vec<String> = (0..DAYS)
@@ -204,7 +165,7 @@ pub fn board(conn: &Connection, today: NaiveDate) -> Result<Value> {
     add_daily(conn, &mut tasks, "rejected", &moved_sql("ignored"), first)?;
     let mut passes = Series::new();
     for o in db::PASS_OUTCOMES {
-        add_daily(conn, &mut passes, o.name(), &passes_sql(Some(o)), first)?;
+        add_daily(conn, &mut passes, o.name(), &passes_sql(o), first)?;
     }
     let outcomes: Vec<&'static str> = db::PASS_OUTCOMES.iter().map(|o| o.name()).collect();
     Ok(json!({
@@ -213,7 +174,6 @@ pub fn board(conn: &Connection, today: NaiveDate) -> Result<Value> {
         "passes": daily_json(passes, &outcomes),
         "open": open(conn)?,
         "signals": signals(conn, today)?,
-        "weeks": weeks(conn, today)?,
     }))
 }
 
@@ -325,19 +285,10 @@ mod tests {
         assert_eq!(sum(&a, "passes", "work", 0), 0, "15 days ago: outside");
         let s = of(&a, "passes", &r.id);
         assert_eq!((&s["silent"][13], &s["work"][5]), (&json!(1), &json!(1)));
-        let w = of(&a["weeks"], "agents", "skipper-12");
-        assert_eq!(a["weeks"]["current"], "2026-12-07");
-        assert_eq!(a["weeks"]["previous"], "2026-11-30");
-        assert_eq!(
-            w["passes"],
-            json!([4, 0]),
-            "a session without a pass is no pass"
-        );
-        assert_eq!(of(&a["weeks"], "agents", &r.id)["passes"], json!([1, 1]));
     }
 
     #[test]
-    fn signals_questions_and_todos() {
+    fn signals_and_open_tasks() {
         let c = db::memory();
         task(&c, 1, "sentinel", None, "proposed", "2026-12-02");
         c.execute_batch(
@@ -346,25 +297,12 @@ mod tests {
                (2, 'b', 'sentinel', 'new', '2026-12-09', '2026-12-09'), \
                (3, 'c', 'sentinel', 'gone', '2026-12-01', '2026-12-08');
              INSERT INTO signal_days (signal_id, day, count) VALUES \
-               (1, '2026-12-09', 4), (1, '2026-12-08', 1), (2, '2026-12-09', 1), (3, '2026-12-08', 1);
-             INSERT INTO questions (task_id, author, question, asked_at) VALUES \
-               (1, 'sentinel', 'Q1?', '2026-12-08T10:00:00Z'), \
-               (1, 'sentinel', 'Q2?', '2026-12-03T10:00:00Z'), \
-               (1, 'sentinel', 'Q3?', '2026-11-20T10:00:00Z');
-             INSERT INTO todos (task_id, author, kind, title, body, created_at) VALUES \
-               (1, 'skipper-1', 'send', 'T', 'b', '2026-12-07T00:00:00Z');",
+               (1, '2026-12-09', 4), (1, '2026-12-08', 1), (2, '2026-12-09', 1), (3, '2026-12-08', 1);",
         )
         .unwrap();
         let a = board(&c, today()).unwrap();
         let s = of(&a, "signals", "sentinel");
         assert_eq!((&s["seen"], &s["new"]), (&json!(2), &json!(1)));
-        let w = of(&a["weeks"], "agents", "sentinel");
-        assert_eq!(w["questions"], json!([1, 1]));
-        assert_eq!(w["tasks"], json!([0, 1]));
-        assert_eq!(
-            of(&a["weeks"], "agents", "skipper-1")["todos"],
-            json!([1, 0])
-        );
         assert_eq!(
             a["open"][0],
             json!({ "agent": "sentinel", "state": "proposed", "count": 1 })

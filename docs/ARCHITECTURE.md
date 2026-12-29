@@ -64,7 +64,7 @@ handles the requests one by one and keeps no connection open.
 | `src/text.rs` | Text rendering of a task (`csb show`, prompts). |
 | `src/server.rs` | HTTP server (`tiny_http`), security checks, routes, stop on idleness. |
 | `src/agents.rs` | Launch of an agent: prompt, argv, detach, `agent-run`. |
-| `src/activity.rs` | Daily and weekly counts served to the page (`activity` of `/api/board`): tasks, passes by outcome, open tasks, signals, two ISO weeks per agent. |
+| `src/activity.rs` | Daily counts served to the page (`activity` of `/api/board`): tasks, passes by outcome, open tasks, signals. |
 | `src/admiral.rs` | Admiral round: skippers of the epics, pawns of the ready subtasks (`admiral::pawns`, also run by the tick), limits of an epic, summary. |
 | `src/login.rs` | Login of the harness: the check of `login`, the outage `login` (opened by a failed check, lifted by a passing one), the gate that refuses every launch while it is open, and the pawns held by a go-ahead during the outage (`login::start_held`). See Login of the harness. |
 | `src/wakes.rs` | Wake events: closed list of kinds, routing at the write (`wakes::record`, `record_to`), the requests of the operator and of the owner of a task (`wakes::ask`, `cancel`), the holds lifted by the operator (`wakes::skip_interval`, `skip_checks`), pending wakes and their hold (`wakes::holds`), state of the crew (`wakes::crew`), past bulks (`wakes::bulks`), `csb wakes`, and `csb tick` (file lock and time of the last tick, steps, interval, active hours, dispatch). |
@@ -80,7 +80,9 @@ handles the requests one by one and keeps no connection open.
 | `src/residents.rs` | Resident registry: reads `residents.json`, merges it with `local/residents.json`, rights of the agents (see Resident registry). |
 | `src/skills.rs` | `csb skills sync`: assembly of the skills and the routines into `out/`, contract, variables, links of `skills_dir`, outage `csb:skills` (see Private folder and assembly). |
 | `src/collect.rs` | `csb collect`: declarations of the sources, bounded run of the collectors, reading of the lines, signals, `collect_runs`, outage, wake (see Collect). |
-| `src/outcome.rs` | `csb outcome`: merge day, linked signals, outcome (`confirmed`, `persistent`, `no-proof`), `outcomes` row and event, the old "Reopen" questions closed, stats by agent of the "Results" tab (see Outcome loop). |
+| `src/week.rs` | Measures of each agent for the current ISO week and the previous one (`week` of `/api/board`): merges, time from the PR, questions, first reviews, outcomes, signals, requests, passes, rejected and stalled tasks. |
+| `src/epic_stats.rs` | Automatic epics (`epics` of `/api/board`): what holds each open one, what a finished one cost. |
+| `src/outcome.rs` | `csb outcome`: merge day, linked signals, outcome (`confirmed`, `persistent`, `no-proof`), `outcomes` row and event, the old "Reopen" questions closed (see Outcome loop). |
 | `src/report.rs` | `csb report`: summary of a period in Markdown (merged PRs, verified effect, falling counts, refusals by reason). |
 | `src/routines.rs` | State of the routines (scheduled tasks of the desktop app) and computation of the next cron pass. |
 | `src/config.rs` | Reads `config.json` or `local/config.json` (including the `signals` thresholds and `vars`), paths (`--root`, `local/`, `out/`). |
@@ -1349,18 +1351,23 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   (`data-collect-result`). The pass
   of a collect (agent `collector`) takes the name and the icon of the `collector` role (`ROLES`,
   filled by `roles` of `/api/board`, outside `AGENTS` and the filter).
-- **Results**: fifth tab (`tab` = `results`). On top, the activity blocks: the cards of the current
-  ISO week (`weekCards`, `data-week` = `merged`, `rejected`, `stalled`) with the value of the
-  previous week; the table of the agents (`weekRows`, `data-week-agent`) with, as "this week (last
-  week)", the passes, the tasks created, the questions and the to-dos; one row per collect source;
-  the list of the passes of the last 7 days (`passList`, `data-pass` = agent, `data-outcome`),
-  newest first, where the `quiet` passes stay hidden until "Show N quiet passes"
-  (`data-act="show-quiet"`). A summary goes through `x-text`. Then `resultRows` gives one row for each agent
-  (`data-result`), in the order of the registry, taken from `results` of `/api/board`: proposed,
-  accepted (with their share of the proposed), merged, median delay from the creation to the merge,
-  confirmed, persistent, no proof, pending, refusals (with their share and the reasons,
-  `reasonsLine`). The filter by agent applies. The rule (`grace_days`, `calm_days`) is shown above.
-  The rows are rendered in this tab only: the other counts of `tbody tr` do not change.
+- **List of passes**: under the events of "Activity & events" (`#wakes-panel`), the passes of the
+  last 7 days (`passList`, `data-pass` = agent, `data-outcome`), newest first. The `quiet` ones stay
+  hidden until "Show N quiet passes" (`data-act="show-quiet"`). A summary goes through `x-text`.
+- **Results**: tab `results`. The page divides, takes the medians and groups; the server only counts.
+  From top to bottom: the cards of the current ISO week (`weekCards`, `data-week`), the table of the
+  agents (`weekRows`, `data-week-agent`, `data-stat`), the automatic epics (`data-epics`) and one row
+  per collect source. The agent filter applies.
+  - The toggle (`data-compare`, kept in `sessionStorage` under `csb-week-compare`) picks the
+    comparison of the cards and of the table: the same point of the previous week (default), or the
+    full previous week.
+  - A card without a case shows "—". The rule of "Problem gone" (`grace_days`, `calm_days`) is in
+    its tooltip, the reasons of the rejections (`reasonsLine`) in the one of "Rejected".
+  - An agent has a row when it has something to show in either week. The skippers share one row
+    (`data-week-agent="skippers"`), which `data-act="skippers"` unfolds.
+  - The epics show without an agent filter or with "Skipper" (`epicSums`, `data-epic-sum`;
+    `epicStatRows`, `data-epic-row`). An epic without a merge for more than 5 days
+    (`EPIC_LATE_MS`) is `data-late`, except when a pass is scheduled.
 - **History**: the modal shows the history of a task folded, the most recent first (`historyOf`):
   one line per event, a button `data-event-toggle` (`aria-expanded`) with the icon, the kind, the
   author, the date and the first line of the body (`firstLine`: first non-empty line, without the
@@ -1408,7 +1415,7 @@ All the routes first check `Host` (∈ `127.0.0.1:<port>`, `localhost:<port>`).
 | GET | `/` | — | The page, with the token in `<meta name="board-token">`. |
 | GET | `/app.js`, `/vendor/alpine.js` | — | Embedded scripts. |
 | GET | `/uploads/<32 hex>.<png\|jpg\|webp\|gif>` | — | A pasted image, with its MIME type, `nosniff` and `Cross-Origin-Resource-Policy: same-origin`. No token (`<img>` tag): the name is random (128 bits), `Host` is checked. 404 for any other name. |
-| GET | `/api/board` | — | `{ "version", "tasks": [...], "events": { "<id>": [...] }, "outages": [...], "locks": [...], "passes": [...], "questions": [...], "todos": [...], "reviews": [...], "signals": { "today", "signals": [...], "families": [...], "annotations": {...} }, "residents": [...], "roles": {...}, "collects": [...], "results": {...}, "repos": [...], "memory": [...], "activity": {...}, "slots": {...}, "wakes": { "pending", "asked": [...] }, "crew": { "state", "reason", "running": [...], "holds": [...] }, "prs": [...], "merged_prs": { "today", "week", "yesterday", "last_week" } }` (`crew`: the state of the crew, see State of the crew. `prs` and `merged_prs`: see View "PRs". `wakes`: the number of pending wakes, the count of the "Activity & events" tab, and the pending requests, each `{ "id", "kind", "task_id" }`: the queued state of 👊 and 👅; both change with a write to `wakes`, so the version follows; no hold, which changes with the clock. `slots`: the object of `csb slots --json`, see PR slots; the header of the page shows `<used> / <max> PR slots`, with ⛔ when no slot is free, and nothing without `open_prs_max`. A task carries `follows` and `followed_by`. `residents`: the agents of the resident registry, fields of `residents.json`. `roles`: `collector` and `auditor`, each `{ "icon" }`, neutral default without `roles` in `residents.json`. `results`: `{ "rules": { "grace_days", "calm_days" }, "agents": [...] }`, one object for each agent of a task, in the order of the ids: `agent`, `proposed`, `accepted`, `merged`, `median_days` (or `null`), `confirmed`, `persistent`, `no_proof`, `pending`, `refused`, `reasons` (reason → count, `no-reason` without a reason). `collects`: the last `collect_runs` row of each source: `source`, `at`, `duration_ms`, `seen`, `new`, `due`, `rejected`, `exit_code`, `error`, `agent`, `session`. `repos`: one object for each repo of the registry, `key`, `github`, `status`, `base`, `default`, no local path. A task carries `closed_reason`. Open outages, the oldest first. Open questions, the oldest first (`todo_id` or `null`, `detail` or an empty text). Open to-dos, the oldest first, with the fields of `csb todo list --json`. Locks not expired. `passes`: the passes of the last 7 days, the most recent first, each with `id`, `agent`, `at`, `summary`, `session` and `outcome` (`work`, `quiet`, `silent`, `failed`, or `null` while its session has published nothing). `activity` (`src/activity.rs`), counted by UTC day and by agent (the id of a resident for its id and its routine, `skipper-<epic>` for the subtasks and the passes of an epic, the name as is otherwise): `days` (the last 14 days, today last); `tasks`: per agent, `created`, `merged` and `rejected`, one count per day (an epic never counts, a subtask does; a move counts once per task and per day, read from the first line of the `state` events); `passes`: per agent, `work`, `quiet`, `silent` and `failed`, one count per day; `open`: `agent`, `state`, `count` for the tasks `proposed`, `ready`, `in-progress` and `in-review`; `signals`: per agent, `seen` (signals seen today) and `new` (first seen today); `weeks`: `current` and `previous` (the Mondays of the two ISO weeks) and `agents`, per agent `passes`, `tasks`, `questions` and `todos`, each `[current, previous]`. `reviews`: the last review of each open PR, the most recent first, with the fields of `csb review list --json` (`id`, `pr`, `sha`, `task_id`, `session`, `attempts`, `launched_at`, `ended_at`, `verdict`, `state`, `reason`, `head_sha`, `pr_state`), without the answer. `signals`: UTC day, `history_days` (14, `signals::HISTORY_DAYS`: older signals are not sent), signals seen in the last 14 days with the object of `csb signal list --json`, families that have two members among them or that are due: `family`, `agent`, `state`, `active`, `counted`, `thresholds`, `muted`, `linked_task`, `task_state`, `members`, `annotation`, `declined_at`, `declines`, `freed`, `strength`; `annotations`: key → earlier versions of the annotation of a shown signal or family (`body`, `author`, `at`, the most recent first, the current one excluded). `memory`: the current entries of `csb memory list --json`, by agent, the stale ones first, each with `history` (its earlier versions).) The page marks a review "stale" when `head_sha` differs from `sha`. The page shows 🔒, the author and the time on the row of each task in the `task_ids` of a lock: a lock on its id, or on its PR whatever the spelling of its `pr_url`. `ETag` = version. `If-None-Match` → 304. |
+| GET | `/api/board` | — | `{ "version", "tasks": [...], "events": { "<id>": [...] }, "outages": [...], "locks": [...], "passes": [...], "questions": [...], "todos": [...], "reviews": [...], "signals": { "today", "signals": [...], "families": [...], "annotations": {...} }, "residents": [...], "roles": {...}, "collects": [...], "week": {...}, "epics": {...}, "repos": [...], "memory": [...], "activity": {...}, "slots": {...}, "wakes": { "pending", "asked": [...] }, "crew": { "state", "reason", "running": [...], "holds": [...] }, "prs": [...], "merged_prs": { "today", "week", "yesterday", "last_week" } }` (`crew`: the state of the crew, see State of the crew. `prs` and `merged_prs`: see View "PRs". `wakes`: the number of pending wakes, the count of the "Activity & events" tab, and the pending requests, each `{ "id", "kind", "task_id" }`: the queued state of 👊 and 👅; both change with a write to `wakes`, so the version follows; no hold, which changes with the clock. `slots`: the object of `csb slots --json`, see PR slots; the header of the page shows `<used> / <max> PR slots`, with ⛔ when no slot is free, and nothing without `open_prs_max`. A task carries `follows` and `followed_by`. `residents`: the agents of the resident registry, fields of `residents.json`. `roles`: `collector` and `auditor`, each `{ "icon" }`, neutral default without `roles` in `residents.json`. `week`: see Measures of the week. `epics`: see Measures of the automatic epics. `collects`: the last `collect_runs` row of each source: `source`, `at`, `duration_ms`, `seen`, `new`, `due`, `rejected`, `exit_code`, `error`, `agent`, `session`. `repos`: one object for each repo of the registry, `key`, `github`, `status`, `base`, `default`, no local path. A task carries `closed_reason`. Open outages, the oldest first. Open questions, the oldest first (`todo_id` or `null`, `detail` or an empty text). Open to-dos, the oldest first, with the fields of `csb todo list --json`. Locks not expired. `passes`: the passes of the last 7 days, the most recent first, each with `id`, `agent`, `at`, `summary`, `session` and `outcome` (`work`, `quiet`, `silent`, `failed`, or `null` while its session has published nothing). `activity` (`src/activity.rs`), counted by UTC day and by agent (the id of a resident for its id and its routine, `skipper-<epic>` for the subtasks and the passes of an epic, the name as is otherwise): `days` (the last 14 days, today last); `tasks`: per agent, `created`, `merged` and `rejected`, one count per day (an epic never counts, a subtask does; a move counts once per task and per day, read from the first line of the `state` events); `passes`: per agent, `work`, `quiet`, `silent` and `failed`, one count per day; `open`: `agent`, `state`, `count` for the tasks `proposed`, `ready`, `in-progress` and `in-review`; `signals`: per agent, `seen` (signals seen today) and `new` (first seen today). `reviews`: the last review of each open PR, the most recent first, with the fields of `csb review list --json` (`id`, `pr`, `sha`, `task_id`, `session`, `attempts`, `launched_at`, `ended_at`, `verdict`, `state`, `reason`, `head_sha`, `pr_state`), without the answer. `signals`: UTC day, `history_days` (14, `signals::HISTORY_DAYS`: older signals are not sent), signals seen in the last 14 days with the object of `csb signal list --json`, families that have two members among them or that are due: `family`, `agent`, `state`, `active`, `counted`, `thresholds`, `muted`, `linked_task`, `task_state`, `members`, `annotation`, `declined_at`, `declines`, `freed`, `strength`; `annotations`: key → earlier versions of the annotation of a shown signal or family (`body`, `author`, `at`, the most recent first, the current one excluded). `memory`: the current entries of `csb memory list --json`, by agent, the stale ones first, each with `history` (its earlier versions).) The page marks a review "stale" when `head_sha` differs from `sha`. The page shows 🔒, the author and the time on the row of each task in the `task_ids` of a lock: a lock on its id, or on its PR whatever the spelling of its `pr_url`. `ETag` = version. `If-None-Match` → 304. |
 | GET | `/api/info` | — | `{ "cloud": { "enabled", "reason" }, "routines": [...], "claude" }`. A routine: `id`, `name`, `enabled`, `cron`, `last_run`, `next_run`, `runs` (last 10: `id`, `at`, `status`, `detail`, `summary`, `attention`), `run_times` (last 15 days). `runs`: last 50. `cloud`: disabled without `local/harness.json`, without a `cloud` entry or with a non-empty `disabled_reason`, `reason` says why. `claude`: full path of `bin` (`null` without a valid declaration or without a binary). Read in `local/harness.json` at each call. |
 | GET | `/api/wakes` | — | The events of the "Activity & events" tab (`wakes::tick_info`, `holds`, `bulks`, `schedules::planned`): `{ "tick": { "period_min", "last_at", "late", "active" }, "pending": [...], "planned": [...], "bulks": [...] }`. `planned`: the enabled one-shot schedules of a resident or a skipper that are not due yet, the soonest first, each `{ "schedule_id", "agent", "kind": "scheduled", "task_id", "at", "reason" }`; a recurring schedule is not listed. `tick`: the period of the timer (2), the start of the last tick read in `runs/tick.lock` (or `null`), `late` when no tick started in the last 6 minutes, `active` when the active hours hold now; no time of the next tick. `pending`: the pending wakes grouped by agent, the agents in the order of their oldest wake, each with `id`, `agent`, `kind`, `task_id`, `ref`, `at`, `attempts`, `hold` and `reason`. `bulks`: the bulks of the 50 most recent past wakes (`wakes::PAST_WAKES_MAX`; the oldest tick is cut when the limit falls inside it), the most recent first, each `{ "tick_at", "agents": [ { "agent", "result", "session", "outcome", "reason", "wakes": [ { "id", "kind", "task_id", "ref", "at" } ] } ] }`. No text of a task. Token required (403 without it), like `/api/board`; writes nothing: no `Origin` or `Content-Type` check; no CORS header. |
 | GET | `/api/schedules` | — | The "Schedules" tab: `{ "schedules": [...], "targets": { "resident": [...], "skipper": [ { "id", "title", "emoji" } ], "collector": [...], "job": [...] }, "models": [...] }`. A schedule carries the fields of `csb schedule list --all --json`: the columns of `schedules` except `start_at`, `next_run` (UTC, `null` when disabled), `rule` (the cron or the date), `words` (the rule in words) and `agent` (`<resident id>` or `skipper-<epic>`, `null` for a collector or a job), the enabled ones first, the next run first. `targets`: the names that the form offers; a job is a name, never its argv. `models`: the names of `models` of the harness, never their arguments; empty when the file does not load. Token required (403 without it), like `/api/board`; writes nothing; no CORS header. |
@@ -2505,11 +2512,40 @@ failed collect).
   signals go to the last task of its chain (`signals::linked_task`), so a second try gets its own
   outcome.
 - **Feed**: an `auditor` pass (outcome `work`) when at least one outcome changes.
-- **Stats by agent** (`outcome::stats`, `results` of `/api/board`): proposed = all the tasks of the
-  agent. Accepted = moved at least once to `ready`, `in-progress`, `in-review` or `merged` (current
-  state or `state` event). Merged = state `merged`. Median delay from `created_at` to the merge, in
-  days, one decimal. Outcomes = last `outcomes` row of each task. Pending = merged without a row
-  for its last merge. Refusals = `ignored`, by reason.
+
+### Measures of the week
+
+`week::board` gives `{ "start", "proof", "agents" }`: the Monday, the rules `grace_days` and
+`calm_days`, and one object per agent. Most measures are three counts, `[this week up to now, the
+previous week up to the same moment, the full previous week]`, in UTC. Signals are kept by day: the
+day of the same moment counts whole.
+
+- An epic never counts; its subtasks count for `skipper-<epic>`. A routine counts under its resident.
+- `merged`: by the last move to `merged` of a task that is still merged. `delays`: minutes from the
+  first move to `in-review` to this merge; a task without that move has none.
+- `unasked`: merged tasks without a question, neither on the task nor on its PR.
+- `reviewed`, `review_ok`: the first review of each PR with the verdict `ok` or `gaps`.
+- `confirmed`, `persistent`, `no_proof`: outcomes by `result_at`. `gone`, `back`: the last outcome of
+  each task since the start.
+- `signals`: distinct signals seen. `new_signals` and `backlog`: those of the current week that are
+  new, or known debt.
+- `questions`, `todos`, `passes`, `failed` (a pass without an outcome is left out), `rejected`, and
+  `reasons` for the current week.
+- `stalled`: `ready`, `in-progress` or `in-review` without an event for 3 days, at the end of each
+  window. The states of the past come from the `state` events.
+- `has_tasks`: false for an agent that never carried a task; the page then shows "—".
+
+### Measures of the automatic epics
+
+`epic_stats::board` reads the epics with `skipper_mode` = `auto`. A paused epic has no entry.
+
+- `open`: `id`, `merged`, `total` (without the rejected subtasks), `last_merge` (or the creation),
+  `passes`, `questions`, `next`, `prs`, `asked`, `todos` and `at`. `next` is the first that applies:
+  `you` (a proposed plan, a PR to read or to merge, an open question, a to-do that waits for a
+  result), `crew` (a subtask in progress or in review), `skipper` (a `ready` subtask or a pending
+  event), `scheduled` (a one-time schedule of the skipper, at `at`), `nobody`.
+- `closed`: `count`, `rejected`, then `days` (median from the creation to the merge), `passes` and
+  `questions` per merged subtask (totals over totals), each `{ "value", "min", "max" }` or `null`.
 
 `csb report` (`src/report.rs`) writes the summary of a period in Markdown on standard output: the
 current ISO week (Monday to today, UTC days) by default or with `--week`, `--since <day>`
@@ -2576,7 +2612,7 @@ the agent) and the passes published by `csb pass` (table `passes`). A published 
 is the one of a run of the app replaces its summary. A session seen on both sides makes a single
 row, and the published pass gives its outcome; a run without a published pass counts as `work`.
 The page shows one row per agent (see Page, Activity feed) and lists every pass of the last 7 days
-in the "Results" tab. In a session of the desktop app, `csb pass`
+under the events of the "Activity & events" tab. In a session of the desktop app, `csb pass`
 takes the session from `CLAUDE_CODE_HOST_SESSION_ID` (`local_<id>`). Outside the app, from
 `CSB_SESSION` then `CLAUDE_CODE_SESSION_ID`. The "session" link of the page is
 `claude://code/continue?session=local_<id>`, which the desktop app opens (id checked by

@@ -79,8 +79,10 @@
   `data-agent` (id of the agent) on the "Launch" buttons (`data-act="run-agent"`), `data-agent` on
   the rows of the feed (`data-bars`, `data-today`, `data-failed`, `data-silent` and `data-since` inside),
   `data-filter="agent"` on the agent filter, `data-metric` on the metric cards of the feed,
-  `data-week` on the week cards, `data-week-agent` on the rows of the agents and `data-pass` on the
-  passes of the "Results" tab,
+  `data-week` on the week cards, `data-week-agent` on the rows of the agents (`skippers` for the group,
+  unfolded by `data-act="skippers"`) with `data-stat` (column) on their cells, `data-compare` on the
+  toggle of the comparison, `data-epic-sum` and `data-epic-row` (id, with `data-late`) on the automatic
+  epics, `data-pass` on the list of passes,
   `data-outage` (tool) on the outages of the banner, `data-outage-login` on the login
   command of the outage `login`, `data-question` (id) on a question, `data-option` (number) on its answer
   buttons, `data-act="run-skipper"` and `data-epic` (id) on the button of a skipper in the feed,
@@ -103,7 +105,6 @@
   `data-col` (state, or `rest` for the folded area) on its columns, `data-card` (id) on a card,
   `data-act="open-card"` on its title, `data-card-questions` on its questions,
   `data-act="kanban-rest"` on the summary of the folded area, `#tab-results` on the "Results" tab,
-  `data-result` (agent) on a row of the results and `data-stat` (column) on its cells,
   `data-form="epic"` on the "New epic" form, `data-act="new-task"` on the "New task" button,
   `data-form="task"` on its form, `data-act="create-task"` on its send button and
   `data-act="open-duplicate"` on "Open task <id>", `data-act="notify"` on the 🔔 button of the

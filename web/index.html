@@ -274,8 +274,19 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
 .signals tbody + tbody { border-top: 1px solid var(--line); }
 .results tbody tr { cursor: default; }
 .results td, .results th { white-space: nowrap; }
-.results td [data-reasons] { white-space: normal; font-size: 12px; }
-.results-rule { margin: 12px 0 0; }
+.results tbody tr[data-epic-row] { cursor: pointer; }
+.results td.epic-cell { white-space: normal; min-width: 16em; }
+.epic-cell > div { display: flex; gap: 6px; }
+.results td.bad { color: var(--out-fg); font-weight: 600; }
+.results td.you { font-weight: 600; }
+.results tr.member td:first-child { padding-left: 28px; }
+.week-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.week-card { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; }
+.week-card strong { font-size: 20px; }
+.week-card.small strong { font-size: 14px; }
+.compare { display: inline-flex; gap: 4px; }
+.compare button { font-size: 12px; }
+.compare button[aria-pressed=true] { font-weight: 600; border-color: var(--accent); color: var(--accent); }
 .sig-scope { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 0; }
 .results-wrap { overflow-x: auto; }
 .sig-family { background: var(--bg); }
@@ -684,7 +695,7 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
             title="What the agents saw in the last 14 days: a signal seen on enough days becomes due">Signals (<span x-text="signalCount"></span>)</button>
     <button type="button" role="tab" id="tab-results" aria-controls="results-panel" :aria-selected="String(tab === 'results')"
             :tabindex="tab === 'results' ? 0 : -1" @click="setTab('results')"
-            title="What each agent proposes, what goes through, and the effect checked after the merge">Results</button>
+            title="What the week delivers against the previous one, per agent, and where the automatic epics stand">Results</button>
     <button type="button" role="tab" id="tab-memory" aria-controls="memory-panel" :aria-selected="String(tab === 'memory')"
             :tabindex="tab === 'memory' ? 0 : -1" @click="setTab('memory')"
             title="What each agent knows that is tied to no task and no signal: one text per key, stale after 60 days without a write">Memory (<span x-text="memoryRows.length"></span>)</button>
@@ -840,6 +851,23 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
   </template>
   <p class="muted" data-quiet-ticks>Ticks that delivered and dropped nothing are not listed. History: 7 days.</p>
   </section>
+  <h3 class="results-title">Passes <span class="muted">last 7 days</span>
+    <button type="button" data-act="show-quiet" x-show="quietCount" @click="quietShown = !quietShown"
+            x-text="quietShown ? 'Hide quiet passes' : 'Show ' + quietCount + ' quiet passes'"></button></h3>
+  <ul class="pass-list" aria-label="Passes">
+    <template x-for="p in passList" :key="p.key">
+      <li :data-pass="p.agent" :data-outcome="p.outcome">
+        <div class="feed-row">
+          <span class="feed-ico" x-text="p.icon" :title="p.title"></span>
+          <span class="feed-name" x-text="p.name" :title="p.title"></span>
+          <span class="feed-at" x-text="date(p.at)" :title="ago(p.at)"></span>
+          <span class="pill" :class="{ fail: p.outcome === 'failed', run: p.outcome === 'running' }" x-text="p.label"></span>
+          <span class="feed-sum" x-text="p.summary || '—'" :title="p.summary"></span>
+        </div>
+      </li>
+    </template>
+  </ul>
+  <div class="empty" x-show="loadedAt && !passList.length">No pass in the last 7 days.</div>
   </div>
   </template>
   <template x-if="tab === 'signals'">
@@ -1001,38 +1029,92 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
   <div id="results-panel" role="tabpanel" aria-labelledby="tab-results">
   <div class="metrics" aria-label="This week">
     <span class="metrics-title">This week <span class="muted" x-text="selected ? '· ' + AGENTS[selected].name : '· all agents'"></span></span>
+    <span class="compare" role="group" aria-label="Compare with">
+      <template x-for="c in COMPARISONS" :key="c[0]">
+        <button type="button" :data-compare="c[0]" :aria-pressed="String(comparison === c[0])" @click="setComparison(c[0])" x-text="c[1]"></button>
+      </template>
+    </span>
+  </div>
+  <div class="week-cards">
     <template x-for="m in weekCards" :key="m.key">
-      <span class="metric" :data-week="m.key" :title="m.title">
+      <div class="week-card" :class="{ small: m.small }" :data-week="m.key" :title="m.title">
         <span class="muted" x-text="m.label"></span>
-        <strong x-text="m.cur"></strong>
-        <span class="muted" x-text="m.prev + ' last week'"></span>
-      </span>
+        <span><strong x-text="m.value"></strong> <span class="muted" data-sub x-text="m.sub"></span></span>
+        <span class="muted" data-proof x-show="m.proof" x-text="m.proof"></span>
+        <span class="muted" data-prev x-text="m.prev"></span>
+      </div>
     </template>
   </div>
-  <h3 class="results-title">Agents <span class="muted">this week (last week)</span></h3>
+  <h3 class="results-title">Agents <span class="muted" x-text="'this week (' + (comparison === 'full' ? 'last week' : 'same point last week') + ')'"></span></h3>
   <div class="results-wrap">
   <table class="results week-agents">
     <thead>
       <tr>
-        <th>Agent</th><th title="Passes published, whatever their outcome">Passes</th>
-        <th title="Tasks created (an epic does not count, its subtasks do)">Tasks created</th>
-        <th title="Questions asked to the operator">Questions</th><th title="To-dos left to the operator">To-dos</th>
+        <th>Agent</th><th title="Tasks merged. A task belongs to the agent that saw the signal">Merged</th>
+        <th title="Since the start: problems gone after the merge, then problems that came back">Gone / back <span class="muted">(all time)</span></th>
+        <th title="Distinct signals seen, whatever their first day. Backlog: known debt, read again at each collect">Signals seen</th>
+        <th title="Questions and to-dos left to you">Requests to you</th>
+        <th title="Passes that failed this week, out of all">Failed passes</th>
       </tr>
     </thead>
     <tbody>
       <template x-for="w in weekRows" :key="w.agent">
-        <tr :data-week-agent="w.agent">
-          <td :title="w.title"><span x-text="w.icon"></span> <span class="feed-name" x-text="w.name"></span></td>
-          <td data-stat="passes" x-text="w.passes"></td>
-          <td data-stat="tasks" x-text="w.tasks"></td>
-          <td data-stat="questions" x-text="w.questions"></td>
-          <td data-stat="todos" x-text="w.todos"></td>
+        <tr :data-week-agent="w.agent" :class="{ member: w.member }">
+          <td :title="w.title">
+            <template x-if="w.group">
+              <button type="button" class="fam-toggle" data-act="skippers" :aria-expanded="String(skippersOpen)" @click="skippersOpen = !skippersOpen"><span
+                aria-hidden="true" x-text="skippersOpen ? '▾ ' : '▸ '"></span><span x-text="w.icon"></span> <span class="feed-name" x-text="w.name"></span></button>
+            </template>
+            <template x-if="!w.group"><span><span x-text="w.icon"></span> <span class="feed-name" x-text="w.name"></span></span></template>
+          </td>
+          <td data-stat="merged" x-text="w.merged"></td>
+          <td data-stat="gone" x-text="w.gone"></td>
+          <td data-stat="signals"><span x-text="w.signals"></span> <span class="muted" x-text="w.signalsSub"></span></td>
+          <td data-stat="requests" :title="w.requestsTitle" x-text="w.requests"></td>
+          <td data-stat="failed" :class="{ bad: w.bad }" x-text="w.failed"></td>
         </tr>
       </template>
     </tbody>
   </table>
   </div>
-  <div class="empty" x-show="loadedAt && !weekRows.length">No activity in these two weeks.</div>
+  <div class="empty" x-show="loadedAt && !weekRows.length">Nothing to show in these two weeks.</div>
+  <template x-if="epicsShown">
+  <div data-epics>
+  <h3 class="results-title">Automatic epics <span class="muted" x-text="(epicStats.closed.count || 0) + ' finished, ' + epicStatRows.length + ' open'"></span></h3>
+  <div class="metrics">
+    <template x-for="m in epicSums" :key="m.key">
+      <span class="metric" :data-epic-sum="m.key" :title="m.title">
+        <span class="muted" x-text="m.label"></span>
+        <strong x-text="m.value"></strong>
+        <span class="muted" x-text="m.sub"></span>
+      </span>
+    </template>
+  </div>
+  <div class="results-wrap" x-show="epicStatRows.length">
+  <table class="results epic-stats">
+    <thead>
+      <tr>
+        <th>Epic</th><th title="Merged subtasks, out of the ones that are not rejected">Merged</th>
+        <th title="In red: no merge for more than 5 days and no scheduled pass">Last merge</th><th title="Who acts next">Next</th>
+        <th title="Passes of the skipper per merged subtask">Passes / merged</th><th>Questions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <template x-for="e in epicStatRows" :key="e.id">
+        <tr :data-epic-row="e.id" :data-late="e.late ? 'late' : null" @click="open(e.id)">
+          <td class="epic-cell"><div><span x-text="e.icon"></span><button type="button" class="sched-open" @click.stop="open(e.id)" x-text="e.title"></button></div></td>
+          <td data-stat="progress" x-text="e.progress"></td>
+          <td data-stat="last" :class="{ bad: e.late }" :title="(e.merged ? 'Last merge: ' : 'No merge yet, created: ') + date(e.last)" x-text="ago(e.last)"></td>
+          <td data-stat="next" :class="{ you: e.you }" x-text="e.next"></td>
+          <td data-stat="cost" :title="e.passes + ' pass(es)'" x-text="e.cost"></td>
+          <td data-stat="questions" x-text="e.questions"></td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  </div>
+  </div>
+  </template>
   <template x-if="collects.length">
   <div>
   <h3 class="results-title">Collects <span class="muted">last run of each source</span></h3>
@@ -1051,59 +1133,6 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
   </ul>
   </div>
   </template>
-  <h3 class="results-title">Passes <span class="muted">last 7 days</span>
-    <button type="button" data-act="show-quiet" x-show="quietCount" @click="quietShown = !quietShown"
-            x-text="quietShown ? 'Hide quiet passes' : 'Show ' + quietCount + ' quiet passes'"></button></h3>
-  <ul class="pass-list" aria-label="Passes">
-    <template x-for="p in passList" :key="p.key">
-      <li :data-pass="p.agent" :data-outcome="p.outcome">
-        <div class="feed-row">
-          <span class="feed-ico" x-text="p.icon" :title="p.title"></span>
-          <span class="feed-name" x-text="p.name" :title="p.title"></span>
-          <span class="feed-at" x-text="date(p.at)" :title="ago(p.at)"></span>
-          <span class="pill" :class="{ fail: p.outcome === 'failed', run: p.outcome === 'running' }" x-text="p.label"></span>
-          <span class="feed-sum" x-text="p.summary || '—'" :title="p.summary"></span>
-        </div>
-      </li>
-    </template>
-  </ul>
-  <div class="empty" x-show="loadedAt && !passList.length">No pass in the last 7 days.</div>
-  <h3 class="results-title">Results per agent</h3>
-  <p class="muted results-rule" x-text="'Proof after the merge: ' + results.rules.grace_days + ' day(s) of grace, then ' + results.rules.calm_days + ' day(s) without the signal.'"></p>
-  <div class="results-wrap">
-  <table class="results">
-    <thead>
-      <tr>
-        <th class="c-ico">Agent</th><th title="All the tasks of the agent">Proposed</th>
-        <th title="Moved to work (go-ahead, in progress, PR, merged), share of proposed">Accepted</th>
-        <th>Merged</th><th title="Median time from creation to merge">Median time</th>
-        <th title="Signal absent after the grace and calm days">Confirmed</th>
-        <th title="Signal seen again after the grace">Persistent</th>
-        <th title="No signal linked to the task">No proof</th>
-        <th title="Merged, with a window not over yet or not checked yet">Pending</th>
-        <th title="Rejected tasks, share of proposed, and their reasons">Refused</th>
-      </tr>
-    </thead>
-    <tbody>
-      <template x-for="s in resultRows" :key="s.agent">
-        <tr :data-result="s.agent">
-          <td class="c-ico" :title="agentMeta(s.agent).name" x-text="agentMeta(s.agent).icon"></td>
-          <td data-stat="proposed" x-text="s.proposed"></td>
-          <td data-stat="accepted" x-text="rate(s.accepted, s.proposed)"></td>
-          <td data-stat="merged" x-text="s.merged"></td>
-          <td data-stat="median" x-text="s.median_days === null ? '—' : s.median_days + ' d'"></td>
-          <td data-stat="confirmed" x-text="s.confirmed"></td>
-          <td data-stat="persistent" x-text="s.persistent"></td>
-          <td data-stat="no_proof" x-text="s.no_proof"></td>
-          <td data-stat="pending" x-text="s.pending"></td>
-          <td data-stat="refused"><span x-text="rate(s.refused, s.proposed)"></span>
-            <div class="muted" data-reasons x-show="s.refused" x-text="reasonsLine(s)"></div></td>
-        </tr>
-      </template>
-    </tbody>
-  </table>
-  </div>
-  <div class="empty" x-show="loadedAt && !resultRows.length">No task for this filter.</div>
   </div>
   </template>
   <template x-if="tab === 'memory'">

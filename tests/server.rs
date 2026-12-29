@@ -3091,17 +3091,17 @@ fn board_serves_the_team_and_state_takes_a_closed_reason() {
         "icon read from residents.json"
     );
     assert_eq!(b["roles"]["auditor"]["icon"], "🔬");
-    let res = &b["results"];
-    assert_eq!(res["rules"]["calm_days"], 7);
-    let sentinel = &res["agents"][0];
+    let week = &b["week"];
+    assert_eq!(week["proof"]["calm_days"], 7);
+    let sentinel = &week["agents"][0];
     assert_eq!(
         (
             sentinel["agent"].as_str(),
-            sentinel["proposed"].as_i64(),
-            sentinel["refused"].as_i64(),
+            sentinel["has_tasks"].as_bool(),
+            sentinel["rejected"][0].as_i64(),
             sentinel["reasons"]["duplicate"].as_i64()
         ),
-        (Some("sentinel"), Some(1), Some(1), Some(1))
+        (Some("sentinel"), Some(true), Some(1), Some(1))
     );
 }
 
@@ -4387,4 +4387,30 @@ fn schedule_routes() {
     assert_eq!(w["planned"][0]["task_id"], e);
     assert_eq!(w["planned"][0]["kind"], "scheduled");
     assert_eq!(w["planned"][0]["reason"], "measure");
+}
+
+/// The board serves the measures of the week and of the epics, in the place of the former fields.
+#[test]
+fn board_carries_the_week() {
+    let r = Root::new("week");
+    r.add("w:1");
+    r.ok(&["update", "w:1", "--state", "merged"]);
+    let s = start(&r);
+    let tok = token(s.port);
+    let b = req(s.port, "GET", "/api/board", &[("X-Board-Token", &tok)], "");
+    let v: serde_json::Value = serde_json::from_str(&b.body).unwrap();
+    let merged: i64 = v["week"]["agents"]
+        .as_array()
+        .expect("week.agents")
+        .iter()
+        .map(|a| a["merged"][0].as_i64().unwrap())
+        .sum();
+    assert_eq!(merged, 1);
+    assert!(v["week"]["proof"]["grace_days"].is_number());
+    assert!(v["epics"]["open"].is_array(), "the automatic epics");
+    assert!(v.get("results").is_none(), "`week` replaces `results`");
+    assert!(
+        v["activity"].get("weeks").is_none(),
+        "`week` replaces `activity.weeks`"
+    );
 }

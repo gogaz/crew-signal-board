@@ -206,10 +206,17 @@ var OUTCOMES = { work: 'work', quiet: 'quiet', silent: 'no pass published', fail
 var OUTCOME_NAMES = Object.keys(OUTCOMES);
 var RELOAD_MS = 5000;
 var INFO_MS = 15000;
-// A ready, in-progress or in-review task with no event for this long is "stalled".
-var STALE_MS = 3 * 86400000;
 var DAY_MS = 86400000;
-var OPEN_WORK = ['ready', 'in-progress', 'in-review'];
+// An open epic without a merge for this long, and without a scheduled pass, is late.
+var EPIC_LATE_MS = 5 * DAY_MS;
+// "Results" tab: the comparisons, with the index of the previous week in each count of `week`.
+var COMPARISONS = [
+  ['same', 'Same point last week', 1, ' at the same point last week'],
+  ['full', 'Full last week', 2, ' last week'],
+];
+var COMPARE_KEY = 'csb-week-compare';
+// Row of the skippers in the table of the agents.
+var SKIPPERS = 'skippers';
 var CLOSED = ['merged', 'ignored'];
 // Paused state: neither open nor closed (filter "Paused").
 var PAUSED = 'paused';
@@ -252,27 +259,22 @@ function localInput(iso) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
 }
 
-// Monday 00:00, local time, of the week that contains t (ms).
-function weekStart(t) {
-  var d = new Date(t);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d.getTime();
+// Middle value of a list of numbers, or null for an empty one.
+function median(list) {
+  if (!list.length) return null;
+  var v = list.slice().sort(function (a, b) { return a - b; });
+  var i = Math.floor(v.length / 2);
+  return v.length % 2 ? v[i] : (v[i - 1] + v[i]) / 2;
 }
 
-// Successive states of a task, read from its "state" events (body "before → after").
-function transitions(events) {
-  return (events || []).filter(function (e) { return e.kind === 'state'; }).map(function (e) {
-    var m = String(e.body).split('\n')[0].match(/^(\S+) → (\S+)$/);
-    return m ? { at: Date.parse(e.at), from: m[1], to: m[2] } : null;
-  }).filter(Boolean);
-}
+// A number with one decimal at most.
+function decimal(n) { return String(Math.round(n * 10) / 10); }
 
-// State of a task at time t, from its transitions (otherwise the current state).
-function stateAt(task, trans, t) {
-  var past = trans.filter(function (x) { return x.at <= t; });
-  if (past.length) return past[past.length - 1].to;
-  return trans.length ? trans[0].from : task.state;
+// A time in minutes, in words: minutes, then hours, then days from two days on.
+function duration(min) {
+  if (min === null) return '—';
+  if (min < 60) return Math.round(min) + ' min';
+  return min < 2880 ? decimal(min / 60) + ' h' : decimal(min / 1440) + ' d';
 }
 
 // First non-empty line of a body, without its leading Markdown marks (`#`, `>`, `-`, `*`), cut at
@@ -472,9 +474,15 @@ function board() {
     repos: [],
     signals: { today: '', history_days: 0, signals: [], families: [], annotations: {} },
     collects: [],
-    // Results per agent (`results` of `/api/board`, `csb outcome`).
-    results: { rules: {}, agents: [] },
-    // Daily and weekly counts (`activity` of `/api/board`): the page only draws them.
+    // Measures per agent of this week and of the previous one (`week` of `/api/board`).
+    week: { start: '', proof: {}, agents: [] },
+    // Automatic epics (`epics` of `/api/board`): the open ones, and the summary of the finished ones.
+    epicStats: { open: [], closed: {} },
+    COMPARISONS: COMPARISONS,
+    comparison: COMPARISONS[0][0],
+    // True when the row of the skippers is unfolded.
+    skippersOpen: false,
+    // Daily counts (`activity` of `/api/board`): the page only draws them.
     activity: null,
     // PR slots of `/api/board` (`csb slots --json`): open, starting, used, max, free.
     slots: null,
@@ -485,7 +493,7 @@ function board() {
     prGrouping: PR_GROUPINGS[0][0],
     // True when the zone "Not your turn" is unfolded.
     prsUnfolded: false,
-    // "Results" tab: quiet passes shown in the list of passes.
+    // "Activity & events" tab: quiet passes shown in the list of passes.
     quietShown: false,
     signalError: '',
     familyOpen: {},
@@ -609,6 +617,7 @@ function board() {
       }
       try { self.pendingAgent = sessionStorage.getItem('csb-agent') || ''; } catch (e) { self.pendingAgent = ''; }
       self.readView();
+      try { self.comparison = sessionStorage.getItem(COMPARE_KEY) === 'full' ? 'full' : 'same'; } catch (e) { self.comparison = 'same'; }
       try { self.historyFilter = sessionStorage.getItem(HISTORY_KEY) === 'all' ? 'all' : 'decisions'; } catch (e) { self.historyFilter = 'decisions'; }
       self.load();
       self.loadInfo();
@@ -755,7 +764,8 @@ function board() {
           self.signals = j.signals || { today: '', history_days: 0, signals: [], families: [], annotations: {} };
           self.memory = j.memory || [];
           self.collects = j.collects || [];
-          self.results = j.results || { rules: {}, agents: [] };
+          self.week = j.week || { start: '', proof: {}, agents: [] };
+          self.epicStats = j.epics || { open: [], closed: {} };
           self.activity = j.activity || null;
           self.slots = j.slots || null;
           self.prs = j.prs || [];
@@ -1296,28 +1306,13 @@ function board() {
       }).sort(function (a, b) { return (b.strength - a.strength) || (a.last_day < b.last_day ? 1 : -1); });
     },
 
-    // "Results" tab: one row per agent, in registry order, filtered by agent.
-    get resultRows() {
-      var self = this;
-      var order = Object.keys(self.AGENTS);
-      var sel = self.selected;
-      function rank(k) { var i = order.indexOf(k); return i < 0 ? order.length : i; }
-      return self.results.agents.filter(function (s) { return !sel || s.agent === sel; })
-        .slice().sort(function (a, b) { return (rank(a.agent) - rank(b.agent)) || (a.agent < b.agent ? -1 : 1); });
-    },
-
-    // "n (x%)": share of `n` in `total`, with no percentage when the total is zero.
-    rate: function (n, total) {
-      return total ? n + ' (' + Math.round(100 * n / total) + '%)' : String(n);
-    },
-
-    // Refusal reasons of an agent, from the most frequent to the rarest, on one line.
-    reasonsLine: function (s) {
+    // Reasons of rejections (`reasons`: count by reason), from the most frequent to the rarest, on one line.
+    reasonsLine: function (reasons) {
       var labels = {};
       CLOSED_REASONS.forEach(function (r) { labels[r[0]] = r[1]; });
       labels['no-reason'] = 'No reason';
-      return Object.keys(s.reasons || {}).sort(function (a, b) { return s.reasons[b] - s.reasons[a] || (a < b ? -1 : 1); })
-        .map(function (k) { return (labels[k] || k) + ' ' + s.reasons[k]; }).join(' · ');
+      return Object.keys(reasons).sort(function (a, b) { return reasons[b] - reasons[a] || (a < b ? -1 : 1); })
+        .map(function (k) { return (labels[k] || k) + ' ' + reasons[k]; }).join(' · ');
     },
 
     // Count of the "Signals" tab: every row that the page holds, with the filter "all" and no
@@ -1993,7 +1988,7 @@ function board() {
         if (!by[k]) { by[k] = []; order.push(k); }
         by[k].push(e);
       });
-      // The skipper of a closed epic has no row: its passes stay in the "Results" tab.
+      // The skipper of a closed epic has no row: its passes stay in the list under the events.
       return order.filter(function (k) {
         var m = SKIPPER_AGENT.exec(by[k][0].agent || '');
         if (!m) return true;
@@ -2028,7 +2023,7 @@ function board() {
       return this.collects.filter(function (c) { return c.error || (c.exit_code !== null && c.exit_code !== 0); });
     },
 
-    // "Results" tab: the passes of the last FEED_DAYS days, newest first. The quiet ones stay
+    // "Activity & events" tab: the passes of the last FEED_DAYS days, newest first. The quiet ones stay
     // hidden until the operator asks for them.
     get passList() {
       var self = this;
@@ -2044,20 +2039,139 @@ function board() {
       return this.feed.filter(function (e) { return e.outcome === 'quiet'; }).length;
     },
 
-    // "Results" tab: one row per agent with, for the current ISO week and the previous one, its
-    // passes, the tasks it created, its questions and its to-dos. The busiest agent first.
+    // Comparison chosen in the "Results" tab: index of the previous week in a count, and its words.
+    get compared() {
+      var c = COMPARISONS[this.comparison === 'full' ? 1 : 0];
+      return { at: c[2], words: c[3] };
+    },
+
+    setComparison: function (key) {
+      this.comparison = key;
+      keep(COMPARE_KEY, key);
+    },
+
+    // Sum of the measures of several agents of `week`.
+    weekSum: function (agents) {
+      var out = { has_tasks: false, delays: [[], [], []], reasons: {}, gone: 0, back: 0, new_signals: 0, backlog: 0 };
+      ['merged', 'unasked', 'reviewed', 'review_ok', 'confirmed', 'persistent', 'no_proof', 'rejected', 'stalled',
+        'questions', 'todos', 'passes', 'failed', 'signals'].forEach(function (k) {
+        out[k] = [0, 1, 2].map(function (i) { return agents.reduce(function (n, a) { return n + a[k][i]; }, 0); });
+      });
+      agents.forEach(function (a) {
+        out.has_tasks = out.has_tasks || a.has_tasks;
+        ['gone', 'back', 'new_signals', 'backlog'].forEach(function (k) { out[k] += a[k]; });
+        a.delays.forEach(function (list, i) { out.delays[i] = out.delays[i].concat(list); });
+        Object.keys(a.reasons).forEach(function (k) { out.reasons[k] = (out.reasons[k] || 0) + a.reasons[k]; });
+      });
+      return out;
+    },
+
+    // "Results" tab: the cards of the week, for the chosen agent or for all. A card without a case
+    // shows "—", never 0%.
+    get weekCards() {
+      var self = this;
+      var c = self.compared;
+      var w = self.weekSum(self.week.agents.filter(function (a) { return self.agentMatch(a.agent); }));
+      function card(key, label, title, value, more) {
+        return Object.assign({ key: key, label: label, title: title, value: value(0), prev: value(c.at) + c.words, sub: '', proof: '' }, more);
+      }
+      function count(k) { return function (i) { return String(w[k][i]); }; }
+      function share(key, label, title, part, total, more) {
+        return card(key, label, title, function (i) { return total[i] ? Math.round(100 * part[i] / total[i]) + '%' : '—'; },
+          Object.assign({ sub: total[0] ? part[0] + ' of ' + total[0] : '' }, more));
+      }
+      var proof = self.week.proof;
+      var judged = w.confirmed.map(function (n, i) { return n + w.persistent[i]; });
+      var reasons = self.reasonsLine(w.reasons);
+      return [
+        card('merged', 'Merged', 'Tasks merged this week (an epic does not count, its subtasks do)', count('merged')),
+        card('delay', 'PR to merge', 'Median time from the moment the board saw the PR to its merge',
+          function (i) { return duration(median(w.delays[i])); }),
+        share('unasked', 'No question asked', 'Merged tasks without a question to you, neither on the task nor on its PR', w.unasked, w.merged),
+        share('review', 'First review OK', 'PRs whose first review by the board passed', w.review_ok, w.reviewed),
+        share('gone', 'Problem gone', 'Checked after the merge: ' + proof.grace_days + ' day(s) of grace, then ' + proof.calm_days +
+          ' day(s) without the signal. Without proof: no signal is linked to the task.', w.confirmed, judged,
+        { proof: w.no_proof[0] ? w.no_proof[0] + ' without proof' : '' }),
+        card('rejected', 'Rejected', 'Tasks moved to ignored this week' + (reasons ? ': ' + reasons : ''), count('rejected'), { small: true }),
+        card('stalled', 'Stalled', 'Ready, in-progress or in-review tasks with no event for 3 days', count('stalled'), { small: true }),
+      ];
+    },
+
+    // "Results" tab: one row per agent with something to show in either week, the most merged tasks
+    // first. The skippers share one row, which unfolds.
     get weekRows() {
       var self = this;
-      var a = self.activity;
-      if (!a) return [];
-      function cell(pair) { return pair[0] + ' (' + pair[1] + ')'; }
-      return a.weeks.agents.filter(function (x) { return self.agentMatch(x.agent); })
-        .slice().sort(function (x, y) { return (y.passes[0] - x.passes[0]) || (x.agent < y.agent ? -1 : 1); })
-        .map(function (x) {
-          var meta = self.feedAgent(x.agent);
-          return { agent: x.agent, icon: meta.icon, name: meta.name, title: meta.title, passes: cell(x.passes),
-            tasks: cell(x.tasks), questions: cell(x.questions), todos: cell(x.todos) };
-        });
+      var at = self.compared.at;
+      var shown = self.week.agents.filter(function (a) {
+        return self.agentMatch(a.agent) && ['merged', 'signals', 'questions', 'todos', 'passes'].some(function (k) { return a[k][0] || a[k][2]; });
+      });
+      function cell(n) { return n[0] + ' (' + n[at] + ')'; }
+      function row(agent, meta, a, more) {
+        var asks = a.questions.map(function (n, i) { return n + a.todos[i]; });
+        return Object.assign({
+          agent: agent, icon: meta.icon, name: meta.name, title: meta.title, group: false, member: false, order: [a.merged[0], a.signals[0]],
+          merged: a.has_tasks ? cell(a.merged) : '—', gone: a.has_tasks ? a.gone + ' / ' + a.back : '—', signals: cell(a.signals),
+          signalsSub: [a.new_signals ? a.new_signals + ' new' : '', a.backlog ? a.backlog + ' backlog' : ''].filter(Boolean).join(' · '),
+          requests: cell(asks), requestsTitle: a.questions[0] + ' question(s), ' + a.todos[0] + ' to-do(s) this week',
+          failed: a.failed[0] + ' / ' + a.passes[0], bad: a.failed[0] > 0,
+        }, more);
+      }
+      function sorted(rows) {
+        return rows.sort(function (x, y) { return (y.order[0] - x.order[0]) || (y.order[1] - x.order[1]) || (x.agent < y.agent ? -1 : 1); });
+      }
+      function isSkipper(a) { return SKIPPER_AGENT.test(a.agent) || a.agent === 'skipper'; }
+      var skippers = shown.filter(isSkipper);
+      var rows = shown.filter(function (a) { return !isSkipper(a); }).map(function (a) { return row(a.agent, self.feedAgent(a.agent), a); });
+      if (skippers.length) {
+        rows.push(row(SKIPPERS, { icon: AGENTS.skipper.icon, name: 'skippers (' + skippers.length + ')', title: 'One row per epic' },
+          self.weekSum(skippers), { group: true }));
+      }
+      var members = self.skippersOpen
+        ? sorted(skippers.map(function (a) { return row(a.agent, self.feedAgent(a.agent), a, { member: true }); })) : [];
+      return sorted(rows).reduce(function (out, r) { return out.concat([r], r.group ? members : []); }, []);
+    },
+
+    // The automatic epics show without an agent filter, or with the one of the skippers.
+    get epicsShown() { return !this.selected || this.selected === 'skipper'; },
+
+    // "Results" tab: the numbers of the finished automatic epics.
+    get epicSums() {
+      var c = this.epicStats.closed;
+      function sum(key, label, unit, title) {
+        var x = c[key];
+        return { key: key, label: label, title: title, value: x ? decimal(x.value) + unit : '—',
+          sub: x ? decimal(x.min) + ' to ' + decimal(x.max) : '' };
+      }
+      return [
+        sum('days', 'Time', ' d', 'Median time from the creation to the closing, then the shortest and the longest'),
+        sum('passes', 'Passes per merged subtask', '', 'Over all the finished epics, then the lowest and the highest epic'),
+        sum('questions', 'Questions per merged subtask', '', 'Over all the finished epics, then the lowest and the highest epic'),
+        { key: 'rejected', label: 'Rejected', title: 'Automatic epics closed without being finished, left out of the other numbers', value: String(c.rejected || 0), sub: '' },
+      ];
+    },
+
+    // "Results" tab: the open automatic epics, the one without a merge for the longest time first.
+    get epicStatRows() {
+      var self = this;
+      return self.epicStats.open.map(function (e) {
+        var task = self.task(e.id);
+        return { id: e.id, icon: epicIcon(task), title: task ? task.title : 'epic ' + e.id, last: e.last_merge, merged: e.merged,
+          progress: e.merged + ' / ' + e.total, next: self.epicNext(e, task), you: e.next === 'you',
+          late: e.next !== 'scheduled' && self.now - Date.parse(e.last_merge) > EPIC_LATE_MS,
+          cost: e.merged ? decimal(e.passes / e.merged) : '—', passes: e.passes, questions: e.questions };
+      }).sort(function (a, b) { return Date.parse(a.last) - Date.parse(b.last) || a.id - b.id; });
+    },
+
+    // Who acts next on an open epic, in words.
+    epicNext: function (e, task) {
+      function some(n, one) { return n ? n + ' ' + one + (n > 1 ? 's' : '') : ''; }
+      if (e.next === 'you') {
+        return ['You', task && task.state === 'proposed' ? 'plan to approve' : '', some(e.prs, 'PR'), some(e.asked, 'question'),
+          some(e.todos, 'to-do')].filter(Boolean).join(' · ');
+      }
+      if (e.next === 'scheduled') return 'Skipper · ' + this.date(e.at);
+      if (e.next === 'nobody') return 'Nobody' + (e.merged === e.total ? ' · no open subtask' : '');
+      return e.next === 'crew' ? 'Crew' : 'Skipper';
     },
 
     // Shown open to-dos of a task: none while it is paused; with `all`, those of a paused task
@@ -2271,52 +2385,6 @@ function board() {
 
     saveAgent: function () {
       try { sessionStorage.setItem('csb-agent', this.selected || ''); } catch (e) { /* storage blocked */ }
-    },
-
-    // "Results" tab: the current ISO week (UTC, since Monday) against the previous one, for the
-    // chosen agent or for all. Merged and rejected come from `activity`; stalled is read from the
-    // events.
-    get weekCards() {
-      var self = this;
-      var sel = self.selected;
-      var now = self.now;
-      var a = self.activity;
-      var w0 = a ? Date.parse(a.weeks.current + 'T00:00:00Z') : weekStart(now);
-      var weeks = [[w0, now], [w0 - 7 * DAY_MS, w0]];
-      var tasks = self.tasks.filter(function (t) { return !sel || t.agent === sel; });
-      function moved(name) {
-        var out = [0, 0];
-        if (!a) return out;
-        a.tasks.forEach(function (t) {
-          if (!self.agentMatch(t.agent)) return;
-          t[name].forEach(function (n, i) {
-            if (a.days[i] >= a.weeks.current) out[0] += n;
-            else if (a.days[i] >= a.weeks.previous) out[1] += n;
-          });
-        });
-        return out;
-      }
-      var stale = weeks.map(function (w) {
-        var end = w[1];
-        return tasks.filter(function (t) {
-          if (Date.parse(t.created_at) > end) return false;
-          if (OPEN_WORK.indexOf(stateAt(t, transitions(self.events[t.id]), end)) < 0) return false;
-          var last = Date.parse(t.created_at);
-          (self.events[t.id] || []).forEach(function (e) {
-            var at = Date.parse(e.at);
-            if (at <= end && at > last) last = at;
-          });
-          return end - last >= STALE_MS;
-        }).length;
-      });
-      var rejected = moved('rejected');
-      var merged = moved('merged');
-      return [
-        { key: 'merged', label: 'Merged', cur: merged[0], prev: merged[1], title: 'Tasks moved to merged this week' },
-        { key: 'rejected', label: 'Rejected', cur: rejected[0], prev: rejected[1], title: 'Tasks moved to ignored this week' },
-        { key: 'stalled', label: 'Stalled', cur: stale[0], prev: stale[1],
-          title: 'Ready, in-progress or in-review tasks with no event for 3 days, at the end of the week (now for this week)' },
-      ];
     },
 
     loadInfo: function () {

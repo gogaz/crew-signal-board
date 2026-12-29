@@ -12,7 +12,7 @@ same during the session of the browser tab. The header and the outages show in e
 |---|---|
 | Tasks | "Decisions to make", "To do", "🛠️ Manual epics", "⛵ Managed epics", then the board with its filter ("Active" by default), then "Strongest signals". |
 | PRs (n) | Every open PR by next step. The number counts the PRs that wait for you: to merge or to read. |
-| Agents | The tabs "Activity & events" (default: the activity feed, then the wake events), "Signals", "Results", "Memory" and "Schedules". |
+| Agents | The tabs "Activity & events" (default: the activity feed, the wake events, then the list of passes), "Signals", "Results", "Memory" and "Schedules". |
 
 - **Crew line**, in the header, in every view: do the agents work? A mark, the state in words, the
   reason or who runs, and the age of the last pass with work. A click opens the activity feed. The
@@ -69,9 +69,8 @@ same during the session of the browser tab. The header and the outages show in e
   `csb pass --quiet` (nothing to do). A session that ends without it shows a muted mark (exit code
   0) or a "failed" pill (another code). A collect has a row only while its last run failed. A
   skipper is "skipper" and the emoji of its epic. No pill asks for you: questions and to-dos do. The
-  "Results" tab holds the week against the previous one (merged, rejected, stalled), the passes,
-  tasks, questions and to-dos of each agent for both weeks, the collects, and the list of every
-  pass of the last 7 days ("Show N quiet passes" unfolds the quiet ones). A click on the summary opens
+  list under the events shows every pass of the last 7 days ("Show N quiet passes" unfolds the
+  quiet ones). A click on the summary opens
   the session in the Claude app, or shows the command `claude --resume <session>` for a session
   launched outside the app. "Launch" holds three kinds of buttons: one for each resident with the
   `launchable` right whose routine is also an enabled scheduled task of the harness (`sessions_dir`
@@ -87,10 +86,20 @@ same during the session of the browser tab. The header and the outages show in e
   `collect:<source>` is then also in the banner. Each collect also
   publishes a pass of the `collector` role in the feed. The icon of this role, and the one of the
   `auditor` role (the check after a merge), come from `roles` in `residents.json`.
-- **"Results" tab**: the activity blocks first (week cards, agents of two weeks, collects, passes),
-  then one row per agent. Proposed, accepted (and their share), merged, median time
-  from creation to merge, effect after the merge (confirmed, persistent, no proof, pending) and
-  refusals with their reasons. An agent with a high refusal rate has a skill to fix.
+- **"Results" tab**: what the week delivers, against the same point of last week or the full last
+  week (two buttons, one choice for the cards and the table).
+  - Cards: tasks merged, median time from the PR to the merge, share merged without a question to
+    you, share of the PRs whose first review passed, share of the problems gone after the merge;
+    then, smaller, the rejected tasks (reasons in the tooltip) and the stalled ones (no event for 3
+    days). "—" means no case.
+  - Agents: one row each, for the week and in brackets the compared one: tasks merged, signals seen
+    (new and backlog beside), requests to you (questions and to-dos). "Gone / back" counts since the
+    start, "Failed passes" only this week. Many signals for few merges: the resident may need a
+    smaller scope. The skippers share one row that unfolds.
+  - Automatic epics: for the finished ones, the time, and the passes and questions per merged
+    subtask, with the lowest and the highest epic. For each open one, its progress, its last merge
+    (red after 5 days without a merge and without a scheduled pass), who acts next, its passes per
+    merged subtask and its questions. A click opens the epic. The manual epics are not there.
 - **Agent filter** ("All agents", at the top): filters the feed, the board and the metrics. "Skipper"
   keeps the passes of the skippers and those of the admiral.
 - **⛵ Managed epics** (view "Tasks", under "🛠️ Manual epics"): one row per open automatic epic (the finished ones are in the filter "Closed"
@@ -117,9 +126,6 @@ same during the session of the browser tab. The header and the outages show in e
   board refuses its questions on a manual epic: it writes what it needs in the history of the
   epic. The questions of the skipper of an automatic epic arrive in "Decisions to make", with ⛵
   and the emoji of the epic. Your answer launches nothing: the next skipper reads it.
-- **Week cards** ("Results" tab): the current ISO week and the previous one: tasks merged, rejected,
-  stalled (ready, in progress or in review without an event for 3 days). For all agents, or for the
-  chosen agent.
 - **Board**: state, agent, complexity (the tooltip says why), description, progress, PR. Next to the
   PR, a mark gives the verdict of the last review of the PR (see Review of a PR): ✅ ok, ⚠️ gaps,
   ⏳ running, ❔ failed; the tooltip gives the verdict, the short sha and the reason, and "stale"

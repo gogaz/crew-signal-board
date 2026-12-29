@@ -41,7 +41,7 @@ desktop app changes, the agents banner SHALL disappear without breaking the rest
 
 #### Scenario: Skipper of a closed epic
 - **WHEN** `skipper-12` published a pass yesterday and the epic 12 is `merged` or `ignored`
-- **THEN** the feed shows no row for `skipper-12`, and the "Results" tab still lists its passes
+- **THEN** the feed shows no row for `skipper-12`, and the list of the passes under it still holds its passes
 
 #### Scenario: Quiet passes after a work pass
 - **WHEN** `captain` published a `work` pass at 13:50 and 8 `quiet` passes since, the last at 18:32
@@ -128,9 +128,7 @@ an unknown option and SHALL publish nothing. The page SHALL NOT show a "your tur
 ### Requirement: Daily counts served to the page
 `/api/board` SHALL carry `activity`: for each of the last 14 UTC days, the tasks created, merged
 and rejected, and for each agent the passes by outcome; the open tasks by state; the signals seen
-today and those first seen today; for the current and the previous ISO week, per agent, the passes,
-the tasks created, the questions asked and the to-dos created. An epic SHALL NOT count as a task; a
-subtask SHALL.
+today and those first seen today. An epic SHALL NOT count as a task; a subtask SHALL.
 
 #### Scenario: Epic and subtask
 - **WHEN** an epic and two of its subtasks are created today, and one task without a parent is merged today

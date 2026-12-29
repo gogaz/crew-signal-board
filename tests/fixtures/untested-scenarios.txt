@@ -124,7 +124,6 @@ board-page / "New task" form / Task from a PR link
 board-page / "Next tick" mention of the "Events" tab / Evening
 board-page / "Next tick" mention of the "Events" tab / No time of the future
 board-page / "Next tick" mention of the "Events" tab / Timer running
-board-page / "Results" tab / Summary of an agent
 board-page / "Schedules" tab / Last run failed
 board-page / "Schedules" tab / Recurring schedule of a resident
 board-page / "Signals" tab / Backlog signal
@@ -143,8 +142,6 @@ board-page / "🛠️ Manual epics" zone / Order of the zones
 board-page / Actions of the "Schedules" tab / Cron that does not parse
 board-page / Actions of the "Schedules" tab / Job chosen in the list
 board-page / Actions of the "Schedules" tab / Remove in two clicks
-board-page / Activity in the "Results" tab / Passes per agent
-board-page / Activity in the "Results" tab / Week against the previous one
 board-page / Button that lifts a hold / Click on ▶
 board-page / Button that lifts a hold / Click on ▶ of the checks
 board-page / Button that lifts a hold / Interval, then checks
@@ -226,8 +223,6 @@ board-page / PR slots in the header / No limit
 board-page / Pages of the "Signals" tab / Few rows
 board-page / Pages of the "Signals" tab / Filter on the third page
 board-page / Pages of the "Signals" tab / Second page
-board-page / Passes in the "Results" tab / Hostile summary
-board-page / Passes in the "Results" tab / Quiet passes hidden
 board-page / Past bulks in the "Events" tab / Past bulk
 board-page / Pause and resume from the page / Pause from the row
 board-page / Pause and resume from the page / Resume from the tab
@@ -587,7 +582,6 @@ outcome / Outcome rule / Pending
 outcome / Persistent outcome without a question / Question from before the upgrade
 outcome / Persistent outcome without a question / Signal back after a merge
 outcome / Summary of the week / Week on a test database
-outcome / Summary per agent / Refusals by reason
 pawn-report / Answer of the report command / Exact copy
 pawn-report / Answer of the report command / Harness not logged in
 pawn-report / Duration of the lock of a cloud pawn / Default reading times

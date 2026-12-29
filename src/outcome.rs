@@ -22,8 +22,7 @@ use crate::{db, signals, AppError, Result};
 use chrono::{Duration, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub const CONFIRMED: &str = "confirmed";
 pub const PERSISTENT: &str = "persistent";
@@ -36,8 +35,6 @@ const OLD_OPTIONS: [&str; 2] = ["Reopen", "Ignore"];
 /// Why such a question is withdrawn.
 const OLD_REASON: &str =
     "the check after a merge no longer asks: a signal back after a merge goes back to the due list";
-/// States that tell that a proposal was accepted.
-const WORK: [&str; 4] = ["ready", "in-progress", "in-review", "merged"];
 
 /// Settings of `config.json`, key `outcome`.
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -425,48 +422,6 @@ pub fn run(paths: &Paths, args: Args, _author: &str) -> Result<u8> {
     Ok(0)
 }
 
-/// Stats of an agent, for the "Outcomes" tab.
-#[derive(Serialize, Default, Debug, Clone, PartialEq)]
-pub struct AgentStats {
-    pub agent: String,
-    /// All tasks of the agent.
-    pub proposed: i64,
-    /// Tasks moved to work (ready, in-progress, in-review or merged) at least once.
-    pub accepted: i64,
-    pub merged: i64,
-    /// Median delay from creation to merge, in days.
-    pub median_days: Option<f64>,
-    pub confirmed: i64,
-    pub persistent: i64,
-    pub no_proof: i64,
-    /// Merged tasks without an outcome for their last merge.
-    pub pending: i64,
-    /// `ignored` tasks.
-    pub refused: i64,
-    /// Refusals by reason (`closed_reason`, `no-reason` without a reason).
-    pub reasons: BTreeMap<String, i64>,
-}
-
-fn days_between(from: &str, to: &str) -> Option<f64> {
-    let a = chrono::DateTime::parse_from_rfc3339(from).ok()?;
-    let b = chrono::DateTime::parse_from_rfc3339(to).ok()?;
-    Some((b - a).num_minutes().max(0) as f64 / 1440.0)
-}
-
-fn median(mut v: Vec<f64>) -> Option<f64> {
-    if v.is_empty() {
-        return None;
-    }
-    v.sort_by(|a, b| a.total_cmp(b));
-    let n = v.len();
-    let m = if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        (v[n / 2 - 1] + v[n / 2]) / 2.0
-    };
-    Some((m * 10.0).round() / 10.0)
-}
-
 /// Last stored outcome of each task: (merge date, outcome).
 pub fn latest(conn: &Connection) -> Result<BTreeMap<i64, (String, String)>> {
     let mut stmt =
@@ -484,71 +439,6 @@ pub fn latest(conn: &Connection) -> Result<BTreeMap<i64, (String, String)>> {
         out.insert(id, (at, result));
     }
     Ok(out)
-}
-
-/// Stats per agent, served by `/api/board` (`results`), the agents in the order of their id.
-pub fn stats(conn: &Connection, rules: &Rules) -> Result<Value> {
-    let tasks = db::list(conn, &[], true, None, db::Scope::All)?;
-    let mut reached = BTreeSet::new();
-    let mut stmt = conn.prepare("SELECT task_id, body FROM events WHERE kind = 'state'")?;
-    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
-        let (id, body) = row?;
-        let to = body
-            .lines()
-            .next()
-            .and_then(|l| l.rsplit(" → ").next())
-            .unwrap_or("");
-        if WORK.contains(&to.trim()) {
-            reached.insert(id);
-        }
-    }
-    let merged: BTreeMap<i64, String> = merges(conn)?
-        .into_iter()
-        .map(|m| (m.task.id, m.merged_at))
-        .collect();
-    let results = latest(conn)?;
-    let mut by: BTreeMap<String, (AgentStats, Vec<f64>)> = BTreeMap::new();
-    for t in &tasks {
-        let (s, delays) = by.entry(t.agent.clone()).or_default();
-        s.agent = t.agent.clone();
-        s.proposed += 1;
-        if WORK.contains(&t.state.as_str()) || reached.contains(&t.id) {
-            s.accepted += 1;
-        }
-        if t.state == "ignored" {
-            s.refused += 1;
-            let r = if t.closed_reason.is_empty() {
-                "no-reason"
-            } else {
-                &t.closed_reason
-            };
-            *s.reasons.entry(r.to_string()).or_default() += 1;
-        }
-        let current = merged.get(&t.id);
-        if let Some(at) = current {
-            s.merged += 1;
-            delays.extend(days_between(&t.created_at, at));
-        }
-        match (results.get(&t.id), current) {
-            (Some((at, _)), Some(cur)) if at != cur => s.pending += 1,
-            (Some((_, r)), _) => match r.as_str() {
-                CONFIRMED => s.confirmed += 1,
-                PERSISTENT => s.persistent += 1,
-                NO_PROOF => s.no_proof += 1,
-                _ => {}
-            },
-            (None, Some(_)) => s.pending += 1,
-            (None, None) => {}
-        }
-    }
-    let agents: Vec<AgentStats> = by
-        .into_values()
-        .map(|(mut s, d)| {
-            s.median_days = median(d);
-            s
-        })
-        .collect();
-    Ok(json!({ "rules": rules, "agents": agents }))
 }
 
 #[cfg(test)]
@@ -721,12 +611,6 @@ mod tests {
         let p = evaluate(&mut c, &strict, d("2026-11-11")).unwrap();
         assert_eq!(result_of(&p, a), PERSISTENT, "grace of 0 days");
         assert_eq!(result_of(&p, b), PERSISTENT);
-        let s = stats(&c, &strict).unwrap();
-        let sentinel = &s["agents"][0];
-        assert_eq!(
-            (sentinel["merged"].as_i64(), sentinel["persistent"].as_i64()),
-            (Some(2), Some(2))
-        );
         assert!(Rules {
             grace_days: -1,
             calm_days: 7
@@ -828,50 +712,5 @@ mod tests {
             "the first try keeps its stored outcome"
         );
         assert_eq!(latest(&c).unwrap()[&a].1, PERSISTENT);
-    }
-
-    #[test]
-    fn stats_per_agent() {
-        let mut c = db::memory();
-        let a = task(&mut c, "a", "sentinel");
-        let b = task(&mut c, "b", "sentinel");
-        let x = task(&mut c, "x", "sentinel");
-        let y = task(&mut c, "y", "sentinel");
-        task(&mut c, "z", "sentinel");
-        task(&mut c, "o", "listener");
-        set_state(&mut c, a, "ready");
-        merge_on(&mut c, a, "2026-11-12");
-        merge_on(&mut c, b, "2026-11-14");
-        c.execute(
-            "UPDATE tasks SET created_at = '2026-11-10T10:00:00Z' WHERE id IN (?1, ?2)",
-            params![a, b],
-        )
-        .unwrap();
-        let mut f = db::Fields::default();
-        f.set("state", "ignored");
-        f.set("closed_reason", "duplicate");
-        db::update_task(&mut c, &x.to_string(), f, "board", None).unwrap();
-        set_state(&mut c, y, "ignored");
-        evaluate(&mut c, &Rules::default(), d("2026-11-22")).unwrap();
-        let s = stats(&c, &Rules::default()).unwrap();
-        let agents = s["agents"].as_array().unwrap();
-        assert_eq!(agents.len(), 2);
-        let sentinel: AgentStats = AgentStats {
-            agent: "sentinel".into(),
-            proposed: 5,
-            accepted: 2,
-            merged: 2,
-            median_days: Some(3.0),
-            confirmed: 0,
-            persistent: 0,
-            no_proof: 1,
-            pending: 1,
-            refused: 2,
-            reasons: [("duplicate".to_string(), 1), ("no-reason".to_string(), 1)]
-                .into_iter()
-                .collect(),
-        };
-        assert_eq!(agents[1], serde_json::to_value(&sentinel).unwrap());
-        assert_eq!(s["rules"]["calm_days"], 7);
     }
 }
