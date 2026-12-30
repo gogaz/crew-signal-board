@@ -50,8 +50,9 @@ One Rust binary, `csb`, does everything:
 
 No process runs when idle: systemd holds the port and starts `csb serve` at the first connection.
 `csb serve` stops by itself after 10 minutes without a request. The page polls the API every 5
-seconds (a 304 response of a few bytes when nothing changed) while the tab is visible. A hidden tab
-makes no request, which lets the server stop. Polling is preferred to SSE or WebSocket: the server
+seconds (a 304 response of a few bytes when nothing changed) while the tab is visible, and
+every minute while it is hidden, which keeps the number of the favicon fresh. So the server runs as
+long as a tab of the board is open, and stops once the last one is closed. Polling is preferred to SSE or WebSocket: the server
 handles the requests one by one and keeps no connection open.
 
 ## Layout
@@ -1550,8 +1551,8 @@ Browser notifications: only the page sends them, with the `Notification` API, at
 seen (`q<id>`, `t<id>`, `o<id>`) are in `localStorage` (`csb-notified`, shared between tabs). The first load without a kept
 list notifies nothing. The permission is asked by the 🔔 button (`data-act="notify"`), never at
 load. There is no service worker and no push from the server: a tab of the board must stay open. A
-hidden tab does not poll the server (see Overview): the notification arrives when the tab becomes
-visible again, or at once if another tab of the board is visible.
+hidden tab polls the server once a minute (see Overview): the notification arrives at that poll, or
+at once if another tab of the board is visible.
 
 The token changes at each start of the server. A page opened before a restart receives 403: it then
 reloads itself once.

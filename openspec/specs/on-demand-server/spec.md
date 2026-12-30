@@ -19,7 +19,7 @@ connection and stops by itself, and the page polls the API at low cost.
 
 #### Scenario: Hidden tab
 - **WHEN** the tab of the board stays hidden for 10 minutes
-- **THEN** the page sends no request and the server stops
+- **THEN** the page still polls once a minute, so the server does not stop
 
 ### Requirement: Polling with ETag
 The page SHALL poll `/api/board` every 5 seconds while the tab is visible. The version SHALL combine
@@ -42,3 +42,20 @@ WebSocket) and MUST NOT keep a thread beyond one request.
 #### Scenario: Launching an agent
 - **WHEN** a request launches an agent
 - **THEN** the response returns without waiting for the agent to finish, detached in its own unit
+
+### Requirement: Polling of a hidden tab
+While its tab is hidden, the page SHALL poll `/api/board` at most once a minute, and SHALL request
+nothing else. When the tab becomes visible, the page SHALL poll at once.
+
+#### Scenario: Minute in a hidden tab
+- **WHEN** the tab is hidden and one minute passes since the last poll
+- **THEN** the page polls `/api/board` once
+- **AND** it sends no other request
+
+#### Scenario: Question while the tab is hidden
+- **WHEN** an agent asks a question while the tab is hidden
+- **THEN** the favicon counts it after the next poll, without a return to the tab
+
+#### Scenario: Return to the tab
+- **WHEN** the operator returns to the tab a few seconds after a poll
+- **THEN** the page polls `/api/board` at once

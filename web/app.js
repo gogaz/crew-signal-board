@@ -205,8 +205,38 @@ var FEED_DAYS = 7;
 var OUTCOMES = { work: 'work', quiet: 'quiet', silent: 'no pass published', failed: 'failed' };
 var OUTCOME_NAMES = Object.keys(OUTCOMES);
 var RELOAD_MS = 5000;
+// The same poll while the tab is hidden: it keeps the number of the favicon fresh.
+var HIDDEN_RELOAD_MS = 60000;
 var INFO_MS = 15000;
 var DAY_MS = 86400000;
+// The favicon. An image cannot read the CSS variables of the page: its colors stand here, readable
+// on a light and on a dark tab bar.
+var ICON_BACK = {
+  questions: '<circle cx="16" cy="16" r="16" fill="#c93232"/>',
+  todos: '<rect width="32" height="32" rx="5" fill="#2f63d8"/>',
+};
+var ICON_HORIZON = {
+  calm: { sky: '#3f9be0', ground: '#8a4f24', wings: '#ffd23f', outline: '#1b2230', turn: 0 },
+  offline: { sky: '#b9bec7', ground: '#737a86', wings: '#f2f3f5', outline: '#3d434d', turn: -28 },
+};
+
+// SVG of the favicon: a number on its background, or the logo, an artificial horizon.
+function faviconSvg(kind, count) {
+  var body;
+  if (ICON_BACK[kind]) {
+    var many = count > 9;
+    body = ICON_BACK[kind] + '<text x="16" y="' + (many ? 23 : 25) + '" text-anchor="middle" font-family="sans-serif"' +
+      ' font-weight="700" font-size="' + (many ? 20 : 25) + '" fill="#fff">' + (many ? '9+' : count) + '</text>';
+  } else {
+    var h = ICON_HORIZON[kind];
+    var wings = '<path d="M4 16H11L16 22L21 16H28" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="';
+    body = '<clipPath id="c"><circle cx="16" cy="16" r="16"/></clipPath><g clip-path="url(#c)">' +
+      '<g transform="rotate(' + h.turn + ' 16 16)"><rect x="-8" y="-8" width="48" height="24" fill="' + h.sky + '"/>' +
+      '<rect x="-8" y="16" width="48" height="24" fill="' + h.ground + '"/><rect x="-8" y="15" width="48" height="2" fill="#fff"/></g></g>' +
+      wings + h.outline + '" stroke-width="6"/>' + wings + h.wings + '" stroke-width="3.5"/>';
+  }
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-icon="' + kind + '">' + body + '</svg>';
+}
 // An open epic without a merge for this long, and without a scheduled pass, is late.
 var EPIC_LATE_MS = 5 * DAY_MS;
 // "Results" tab: the comparisons, with the index of the previous week in each count of `week`.
@@ -603,6 +633,8 @@ function board() {
     flashTimer: null,
     notifyState: window.Notification ? window.Notification.permission : 'absent',
     notifiedMem: null,
+    // Time of the last poll of the board.
+    polledAt: 0,
 
     init: function () {
       var self = this;
@@ -623,8 +655,10 @@ function board() {
       self.loadInfo();
       self.readHash();
       // Refresh by polling: a request of a few bytes (304) every 5 s,
-      // and nothing while the tab is hidden, which lets the server stop.
-      setInterval(function () { if (!document.hidden) self.load(); }, RELOAD_MS);
+      // or every minute while the tab is hidden. The server stops once no tab is open.
+      setInterval(function () {
+        if (!document.hidden || Date.now() - self.polledAt >= HIDDEN_RELOAD_MS) self.load();
+      }, RELOAD_MS);
       setInterval(function () { if (!document.hidden) self.loadInfo(); }, INFO_MS);
       setInterval(function () { self.now = Date.now(); }, 15000);
       document.addEventListener('visibilitychange', function () {
@@ -635,6 +669,7 @@ function board() {
       });
       window.addEventListener('hashchange', function () { self.readHash(); });
       self.listenTextareas();
+      self.$watch('favicon', function (href) { document.querySelector('link[rel="icon"]').href = href; });
       // A change of the agent or text filter brings the "Signals" tab back to its first page.
       self.$watch('query', function () { self.signalPage = 0; });
       self.$watch('selected', function () { self.signalPage = 0; });
@@ -738,6 +773,7 @@ function board() {
 
     load: function (force) {
       var self = this;
+      self.polledAt = Date.now();
       return self.getJson('api/board', force || !self.version ? {} : { 'If-None-Match': '"' + self.version + '"' })
         .then(function (r) {
           if (r.status === 304) return null;
@@ -749,7 +785,7 @@ function board() {
           self.loadedAt = new Date().toISOString();
           self.now = Date.now();
           // The holds change with the clock, not with a write: read the tab at each refresh.
-          self.loadTab();
+          if (!document.hidden) self.loadTab();
           if (!j) return;
           self.setResidents(j.residents || []);
           self.tasks = j.tasks;
@@ -1103,6 +1139,15 @@ function board() {
 
     // Open questions and to-dos: what waits for the operator, whatever the filters.
     get needs() { return this.questions.length + this.todos.length; },
+
+    // The favicon: the questions first, because an agent may wait for the answer, then the to-dos.
+    // It claims nothing before the first answer of the server.
+    get favicon() {
+      var kind = this.offline ? 'offline' : this.questions.length ? 'questions' : this.todos.length ? 'todos' : 'calm';
+      if (kind !== 'offline' && !this.loadedAt) return 'data:,';
+      var count = kind === 'questions' ? this.questions.length : this.todos.length;
+      return 'data:image/svg+xml,' + encodeURIComponent(faviconSvg(kind, count));
+    },
 
     // Who holds a lock, from its key: an agent for a pass or an epic, a pawn for a task or a PR.
     runnerName: function (key) {

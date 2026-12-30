@@ -543,7 +543,6 @@ on-demand-server / One request at a time / Launching an agent
 on-demand-server / Polling with ETag / Midnight in local time
 on-demand-server / Polling with ETag / Write by an agent
 on-demand-server / Socket activation / First connection
-on-demand-server / Stop on inactivity / Hidden tab
 operator-todos / Backup of the to-dos / Restore
 operator-todos / Close a to-do from the modal / Result expected
 operator-todos / Cycle of a to-do / Agent cannot mark done

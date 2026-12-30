@@ -1162,3 +1162,41 @@ asks for them. A summary SHALL go through `x-text`. The agent filter SHALL apply
 #### Scenario: Hostile summary in the list
 - **WHEN** a pass carries the summary `<img src=x onerror=alert(1)>`
 - **THEN** the list shows this text and runs nothing
+
+### Requirement: Number in the favicon
+The favicon of the page SHALL carry one number: the open questions when there is at least one, in a
+red disc; otherwise the open to-dos, in a blue rounded square. Above 9 it SHALL read "9+". The counts
+SHALL be those of the header, so a paused task counts for nothing.
+
+#### Scenario: Questions and to-dos
+- **WHEN** 2 questions and 1 to-do are open
+- **THEN** the favicon is a red disc that reads "2"
+
+#### Scenario: To-dos only
+- **WHEN** no question is open and 1 to-do is open
+- **THEN** the favicon is a blue rounded square that reads "1"
+
+#### Scenario: More than nine
+- **WHEN** 10 questions are open
+- **THEN** the favicon reads "9+"
+
+#### Scenario: Paused task
+- **WHEN** the operator pauses a task that has an open question
+- **THEN** the favicon counts one question less, like the header
+
+### Requirement: Logo in the favicon
+When no question and no to-do is open, the favicon SHALL be the logo of csb, a level artificial
+horizon, without a number. While the server does not answer, the favicon SHALL be the same horizon,
+tilted and grey, without a number, whatever the last counts.
+
+#### Scenario: Nothing waits
+- **WHEN** no question and no to-do is open
+- **THEN** the favicon is the level horizon, without a number
+
+#### Scenario: Server unreachable
+- **WHEN** 1 question is open and the server stops answering
+- **THEN** the favicon is the tilted grey horizon, without a number
+
+#### Scenario: Server back
+- **WHEN** the server answers again and 1 question is open
+- **THEN** the favicon is a red disc that reads "1"

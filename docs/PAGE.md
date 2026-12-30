@@ -27,6 +27,11 @@ same during the session of the browser tab. The header and the outages show in e
   | ○ Idle | Nothing waits, or the next tick starts it. |
 - **❓ N questions** and **☑️ N actions to do**, in the header after the PR slots: the open questions
   and to-dos, each hidden at zero, in every view. The header stays on screen when the page scrolls.
+- **Favicon**: one number, so that a pinned or narrow tab still tells you what waits. A red disc
+  counts the open questions. Without a question, a blue square counts the open to-dos. Above 9 it
+  says "9+". When nothing needs you, it shows the logo of csb, a level artificial horizon. Tilted and
+  grey, the horizon says that the server does not answer. While the tab is hidden, the number is
+  about one minute late at most, unless the browser suspends the tab.
 - **Outage banner**, in red at the very top: a tool of the agents is down and waits for an action
   from you (expired token, OAuth to redo). It says what to do. "✓ Fixed" removes it; an agent that sees the outage
   again puts it back. An outage shows at its first report, except `watch:<repo>`: a failed PR watch

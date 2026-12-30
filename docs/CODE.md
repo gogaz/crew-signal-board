@@ -74,7 +74,9 @@
   (`a.thumb`); the path is checked by `IMAGE_REF`, never taken as is from another format.
 - No inline script: the CSP forbids it.
 - Look: keep the style of the board (CSS variables at the top of `index.html`, light and dark
-  theme). Every new color goes through a variable of both themes.
+  theme). Every new color goes through a variable of both themes. One exception: the favicon. An
+  image cannot read the variables, so its colors are constants of `app.js` (`ICON_BACK`,
+  `ICON_HORIZON`), readable on a light and on a dark tab bar.
 - Stable selectors for the tests: `data-id` on the rows, `data-act` on the action buttons,
   `data-agent` (id of the agent) on the "Launch" buttons (`data-act="run-agent"`), `data-agent` on
   the rows of the feed (`data-bars`, `data-today`, `data-failed`, `data-silent` and `data-since` inside),

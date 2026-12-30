@@ -572,6 +572,87 @@ async function outageChecks(b, url) {
   await waitFor(b, `!document.querySelector('.outage[data-outage="login"]')`, 'login outage lifted');
 }
 
+// The favicon as drawn: its kind, its number, the shape and the color of its background.
+const ICON = `(() => { const href = document.querySelector('link[rel="icon"]').getAttribute('href');
+  if (!href.startsWith('data:image/svg+xml')) return { kind: null };
+  const svg = new DOMParser().parseFromString(decodeURIComponent(href.slice(href.indexOf(',') + 1)), 'image/svg+xml').documentElement;
+  const text = svg.querySelector('text'), back = svg.querySelector('circle, rect');
+  return { kind: svg.dataset.icon, text: text ? text.textContent : '', shape: back.tagName, fill: back.getAttribute('fill') }; })()`;
+const iconIs = (b, kind, text, label) =>
+  waitFor(b, `(() => { const i = ${ICON}; return i.kind === '${kind}' && i.text === '${text}'; })()`, label, 15000);
+
+async function faviconChecks(b, url) {
+  const ask = (n) => cli(['ask', '--ref', 'https://example.com/pull/5', '--question', `Favicon question ${n}?`]).trim();
+  await b.navigate(url);
+  // spec: board-page / Logo in the favicon / Nothing waits
+  await iconIs(b, 'calm', '', 'level horizon');
+  assert.equal(await b.eval(`(async () => { const i = new Image(); i.src = document.querySelector('link[rel="icon"]').href;
+    await i.decode(); return i.naturalWidth > 0; })()`), true, 'the browser draws the icon');
+
+  // spec: board-page / Number in the favicon / To-dos only
+  const todo = cli(['todo', 'add', '--no-task', '--kind', 'do', '--title', 'Favicon to-do', '--body', 'git status']).trim();
+  await iconIs(b, 'todos', '1', 'number of to-dos');
+  assert.deepEqual(await b.eval(ICON), { kind: 'todos', text: '1', shape: 'rect', fill: '#2f63d8' });
+
+  // spec: board-page / Number in the favicon / Questions and to-dos
+  const asked = [ask(1), ask(2)];
+  await iconIs(b, 'questions', '2', 'questions before to-dos');
+  assert.deepEqual(await b.eval(ICON), { kind: 'questions', text: '2', shape: 'circle', fill: '#c93232' });
+
+  // spec: board-page / Number in the favicon / More than nine
+  for (let n = 3; n <= 10; n += 1) asked.push(ask(n));
+  await iconIs(b, 'questions', '9+', 'more than nine questions');
+
+  while (asked.length > 1) cli(['unask', asked.pop()]);
+  await iconIs(b, 'questions', '1', 'one question left');
+  // spec: board-page / Logo in the favicon / Server unreachable
+  await b.eval(`(() => { window.__fetch = window.fetch; window.fetch = () => Promise.reject(new TypeError('down')); })()`);
+  await iconIs(b, 'offline', '', 'tilted horizon');
+  // spec: board-page / Logo in the favicon / Server back
+  await b.eval(`(() => { window.fetch = window.__fetch; })()`);
+  await iconIs(b, 'questions', '1', 'number back with the server');
+
+  cli(['unask', asked.pop()]);
+  cli(['todo', 'drop', todo]);
+  await iconIs(b, 'calm', '', 'level horizon again');
+}
+
+// The tab is hidden by a fake `document.hidden`; the minute passes by a shift of `Date.now`.
+async function hiddenTabChecks(b, url) {
+  await b.navigate(url);
+  await waitFor(b, `${D}.loadedAt`, 'page loaded');
+  await b.eval(`(() => {
+    const real = window.fetch, now = Date.now;
+    window.__shift = 0; window.__hidden = true; window.__urls = [];
+    Date.now = () => now.call(Date) + window.__shift;
+    window.fetch = function (u) { window.__urls.push(String(u && u.url || u)); return real.apply(window, arguments); };
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__hidden });
+  })()`);
+  await b.eval(`${D}.load()`);
+  await waitFor(b, `window.__urls.length > 0`, 'poll that starts the minute');
+  await new Promise((r) => setTimeout(r, 500));
+  await b.eval(`window.__urls = []`);
+  const q = cli(['ask', '--ref', 'https://example.com/pull/5', '--question', 'Asked while hidden?']).trim();
+  await new Promise((r) => setTimeout(r, 7000));
+  assert.deepEqual(await b.eval(`window.__urls`), [], 'no request before the minute');
+
+  // spec: on-demand-server / Polling of a hidden tab / Minute in a hidden tab
+  // spec: on-demand-server / Stop on inactivity / Hidden tab
+  // spec: on-demand-server / Polling of a hidden tab / Question while the tab is hidden
+  await b.eval(`window.__shift = 61000`);
+  await iconIs(b, 'questions', '1', 'question counted while hidden');
+  await new Promise((r) => setTimeout(r, 7000));
+  const urls = await b.eval(`window.__urls`);
+  assert.ok(urls.length === 1 && urls[0].includes('api/board'), 'one poll, nothing else: ' + JSON.stringify(urls));
+
+  // spec: on-demand-server / Polling of a hidden tab / Return to the tab
+  await b.eval(`(() => { window.__urls = []; window.__hidden = false; document.dispatchEvent(new Event('visibilitychange')); })()`);
+  assert.ok((await b.eval(`window.__urls`)).some((u) => u.includes('api/board')), 'poll at the return');
+  cli(['unask', q]);
+  await b.navigate(url);
+  await iconIs(b, 'calm', '', 'nothing left');
+}
+
 // The questions of the agents: "Decisions to make" column, answer by option or free text, withdrawal in the dialog.
 const ZONES = `(() => { const on = (sel) => { const el = document.querySelector(sel); return el && el.offsetParent !== null ? el : null; };
   const none = on('[data-needs-none]'); const count = ['questions', 'todos'].map((k) => on('header [data-count-' + k + ']')).filter(Boolean).map((x) => x.textContent).join(' | ');
@@ -2383,6 +2464,18 @@ async function closingChecks(b, url) {
 // Paused work hides its open questions and to-dos: from "Decisions to make", "To do", their
 // counts and the pills of an epic row. A subtask of a paused epic counts as paused. The database
 // keeps them open; the dialog of the paused task still shows its question; resume brings them back.
+// spec: board-page / Number in the favicon / Paused task
+async function pausedIconCheck(b, before) {
+  const read = () => b.eval(`({ icon: ${ICON}, header: parseInt(document.querySelector('[data-count-questions]').textContent.replace(/\\D+/, ''), 10),
+    shown: ${D}.questions.length })`);
+  const now = await read();
+  assert.equal(now.icon.kind, 'questions');
+  assert.equal(now.header, now.shown);
+  assert.equal(now.icon.text, now.shown > 9 ? '9+' : String(now.shown), 'favicon like the header');
+  if (before) assert.equal(now.shown, before.shown - 1, 'one question less');
+  return now;
+}
+
 async function pausedHidingChecks(b, url) {
   const task = cli(['add', '--fingerprint', 'hide:task', '--title', 'fix: hidden while paused', '--agent', 'sentinel', '--complexity', 'easy',
     '--state', 'ready']).trim();
@@ -2424,8 +2517,10 @@ async function pausedHidingChecks(b, url) {
 
   // A paused task, from its row: question and to-do hidden, counts and title follow.
   await waitFor(b, `document.querySelector('tbody tr[data-id="${task}"] [data-row-acts] [data-act="paused"]')`, '⏸ on the row of the ready task', 15000);
+  const iconBefore = await pausedIconCheck(b);
   await b.eval(`document.querySelector('tbody tr[data-id="${task}"] [data-row-acts] [data-act="paused"]').click()`);
   await waitFor(b, `!${q(qTask)} && !${td(tdTask)} && ${td(tdEpic)}`, 'question and to-do of a paused task hidden', 15000);
+  await pausedIconCheck(b, iconBefore);
   now = await shown();
   assert.equal(now.qCount, all.qCount - 2);
   assert.equal(now.tCount, all.tCount - 1);
@@ -3846,6 +3941,10 @@ async function crewChecks(b, url) {
     console.log('actions: OK');
     await outageChecks(b, url);
     console.log('outages: OK');
+    await faviconChecks(b, url);
+    console.log('favicon: OK');
+    await hiddenTabChecks(b, url);
+    console.log('hidden tab: OK');
     await questionChecks(b, url);
     console.log('questions: OK');
     await feedChecks(b, url);
