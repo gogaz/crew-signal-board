@@ -131,6 +131,8 @@ var PR_REASONS = {
 };
 // Tone of the counts of the line "Not your turn".
 var PR_COUNT_TONES = { blocked: 'fail', waiting: 'run' };
+// Full days without a commit from which the age of a PR is orange.
+var PR_OLD_DAYS = 7;
 // Groups of the view "PRs": id, label.
 var PR_GROUPINGS = [['step', 'Next step'], ['epic', 'Epic']];
 // Tabs of the view "Agents", in keyboard order. The first one is the default.
@@ -1048,6 +1050,16 @@ function board() {
       });
     },
 
+    // Age of the last commit of a PR, or null without a date. Full days, rounded down: `ago` rounds to
+    // the nearest one, so it would say 7 days before the row turns orange.
+    prAge: function (at) {
+      var ms = this.now - Date.parse(at);
+      if (isNaN(ms)) return null;
+      var days = Math.max(0, Math.floor(ms / DAY_MS));
+      return { text: days ? days + ' d' : '<1 d', tone: days >= PR_OLD_DAYS ? 'pill warn' : 'muted',
+        title: 'Last commit seen on ' + this.date(at) };
+    },
+
     // Rows of the view "PRs", with the agent and text filters, the oldest head sha first.
     get prRows() {
       var self = this;
@@ -1060,7 +1072,7 @@ function board() {
         // The pill of the agent of 👊 replaces its button.
         var expected = !!unblocker && p.agents.some(function (a) { return a.agent === unblocker.name; });
         return { key: p.pr, step: p.step, task: task, unlinked: !p.task, epic: epic, ref: number ? '#' + number[1] : p.pr,
-          title: p.title || (task && task.title) || '', pills: self.prPills(p),
+          title: p.title || (task && task.title) || '', pills: self.prPills(p), age: self.prAge(p.sha_at),
           stepWords: PR_STEPS.filter(function (s) { return s[0] === p.step; })[0][2],
           unblock: p.step === 'blocked' && task && !expected ? self.actions(task).filter(function (a) { return a.act === 'unblock'; }) : [] };
       }).filter(function (r) {

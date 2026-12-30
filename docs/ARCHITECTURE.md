@@ -1298,7 +1298,8 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   `no-epic`), `prRows` the rows (`data-pr`, `data-step`) with the agent and text filters. The label
   (`prsForMe`) counts `merge` and `read` without the filters. `sessionStorage` keeps
   `csb-prs-grouping` and `csb-prs-unfolded`. A title is text (`x-text`); an empty one (before the
-  first watch after v18) shows the title of the task.
+  first watch after v18) shows the title of the task. `prAge` gives the age of the row (`data-pr-age`)
+  from `sha_at` and the clock of the page: full days, orange from `PR_OLD_DAYS` (7), none without a date.
 
   `agents` lists the agents expected on the PR, one item per agent: `{ "agent", "state", "hold" }`.
   `running`: a delivered wake that names the PR (`ref`) or its task, whose session has a pass without an

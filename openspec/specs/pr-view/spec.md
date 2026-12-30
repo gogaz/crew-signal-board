@@ -84,11 +84,11 @@ come first.
 
 ### Requirement: Row of a PR
 A row SHALL show on one line, in this order: the emoji of the epic, one link with the number and the
-title of the PR, the pills and the buttons, then a button with the code of the task, or "No linked
+title of the PR, the pills and the buttons, the age of the last commit, then a button with the code of the task, or "No linked
 task" in place of this button and of the pill "no crew review". The link SHALL
 open the PR on the forge in a new tab. The emoji SHALL carry the title of the epic as its tooltip and
-open its modal; the task button SHALL open the modal of the task. A row MUST NOT show a mark for what
-is normal. The only action of the view that writes on the forge SHALL be "Ready for review".
+open its modal; the task button SHALL open the modal of the task. Apart from the age, a row MUST NOT show a
+mark for what is normal. The only action of the view that writes on the forge SHALL be "Ready for review".
 
 #### Scenario: Task code
 - **WHEN** the operator clicks `#246` on the row of a PR
@@ -291,3 +291,29 @@ included, SHALL NOT change.
 #### Scenario: Agent expected on a green draft
 - **WHEN** an event waits for the agent `unblocker` on a green draft
 - **THEN** its next step is still `read`, and its row shows the pill of the agent
+
+### Requirement: Age of the last commit
+Each row SHALL show the number of full days since the watch first read the head sha of its PR, and
+"<1 d" before the first full day. From 7 days, the age SHALL be an orange pill; before, gray text. Its
+tooltip SHALL give the date. The age MUST NOT change the next step of the PR.
+
+#### Scenario: PR left aside
+- **WHEN** the last commit of a green PR is 9 days old
+- **THEN** its row shows "9 d" as an orange pill, and its tooltip gives the date of this commit
+- **AND** its next step is still `merge`
+
+#### Scenario: Under the threshold
+- **WHEN** the last commit of a PR is 6 days and 23 hours old
+- **THEN** its row shows "6 d" in gray, without a pill
+
+#### Scenario: New commit on an old PR
+- **WHEN** a PR whose row shows "9 d" receives a commit
+- **THEN** its row shows "<1 d" after the next watch
+
+#### Scenario: Unknown date
+- **WHEN** the snapshot of a PR has no date for its head sha
+- **THEN** its row shows no age
+
+#### Scenario: Age on a narrow window
+- **WHEN** the window is 390 pixels wide
+- **THEN** the age stays on the line of the title, and the page has no horizontal scroll

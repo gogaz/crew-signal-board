@@ -3462,7 +3462,7 @@ async function pillContrast(b) {
     const lum = (c) => c.match(/[\\d.]+/g).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
       .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
     const box = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'pr-group' }));
-    const out = ['', 'fail', 'ask', 'run'].map((tone) => {
+    const out = ['', 'fail', 'ask', 'run', 'warn'].map((tone) => {
       const s = getComputedStyle(box.appendChild(Object.assign(document.createElement('span'), { className: 'pill ' + tone })));
       const [x, y] = [lum(s.color), lum(s.backgroundColor)].sort((p, q) => q - p);
       return [tone, (x + 0.05) / (y + 0.05)];
@@ -3523,6 +3523,41 @@ async function prChecks(b, url) {
   // spec: pr-view / Colors of the reasons / Counts of the folded zone
   assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-pr-count]')].map((x) => x.className + ':' + x.textContent)`), ['pill fail:3 blocked', 'pill run:1 waiting']);
   await pillContrast(b);
+
+  // spec: pr-view / Age of the last commit / PR left aside
+  // spec: pr-view / Age of the last commit / Under the threshold
+  // spec: pr-view / Age of the last commit / Unknown date
+  const age = (n) => b.eval(`(() => { const a = ${row(n)}.querySelector('[data-pr-age]');
+    return a && { text: a.textContent, pill: a.className, title: a.title }; })()`);
+  const shaDates = db.prepare('SELECT pr_key, sha_at FROM prs').all();
+  const commitAt = (n, hours) => { const at = hours === null ? '' : iso(Date.now() - hours * 3600e3);
+    db.prepare('UPDATE prs SET sha_at = ? WHERE pr_key = ?').run(at, link(n)); return at; };
+  const shaAt = commitAt(9101, 9 * 24 + 1);
+  commitAt(9103, 6 * 24 + 23);
+  commitAt(9102, null);
+  await b.eval(`${D}.load(true)`);
+  const old = await age(9101);
+  assert.deepEqual([old.text, old.pill], ['9 d', 'pill warn'], 'PR left aside');
+  assert.ok(old.title.includes(await b.eval(`${D}.date('${shaAt}')`)), 'the tooltip gives the date: ' + old.title);
+  const under = await age(9103);
+  assert.deepEqual([under.text, under.pill], ['6 d', 'muted'], 'under the threshold');
+  assert.equal(await age(9102), null, 'no date, no age');
+  assert.deepEqual(await b.eval(groups), ['merge:9101,9103', 'read:9102', 'fold:'], 'the age changes no step');
+
+  // spec: pr-view / Age of the last commit / Age on a narrow window
+  await b.viewport(390, 800);
+  const line = await b.eval(`(() => { const r = ${row(9101)}; const box = (s) => r.querySelector(s).getBoundingClientRect();
+    return { age: box('[data-pr-age]').top, end: box('.pr-link').bottom, scroll: document.documentElement.scrollWidth > document.documentElement.clientWidth }; })()`);
+  assert.ok(line.age < line.end, 'the age stays on the line of the title');
+  assert.equal(line.scroll, false, 'no horizontal scroll');
+  await b.viewport(1400, 900);
+
+  // spec: pr-view / Age of the last commit / New commit on an old PR
+  commitAt(9101, 0);
+  await b.eval(`${D}.load(true)`);
+  assert.deepEqual([(await age(9101)).text, (await age(9101)).pill], ['<1 d', 'muted'], 'new commit');
+  shaDates.forEach((p) => db.prepare('UPDATE prs SET sha_at = ? WHERE pr_key = ?').run(p.sha_at, p.pr_key));
+  await b.eval(`${D}.load(true)`);
 
   // spec: pr-view / Row of a PR / Hostile title
   // spec: pr-view / Row of a PR / Link to the forge

@@ -150,7 +150,7 @@ same during the session of the browser tab. The header and the outages show in e
   (checks or review at work, a review to come on the last commit, or an agent expected on a PR that would
   be ready to merge). A row takes one line: the emoji of
   the epic (a click opens it), the number and the title of the PR (a link to GitHub), why the PR stands
-  there, its button, and the code of the task (a click opens it), or "No linked task" for a PR made
+  there, its button, the age of its last commit, and the code of the task (a click opens it), or "No linked task" for a PR made
   outside the board. A long title or reason ends with "…":
   its tooltip gives it in full. On a narrow window, the reasons go under the title. A normal
   state shows nothing: no "checks passed". "no crew review" means that no review of the board covers the
@@ -158,6 +158,9 @@ same during the session of the browser tab. The header and the outages show in e
   - **Colors**: red, the PR cannot go on (conflict, checks failed, no checks on the last commit, changes requested). Orange, something
     to answer (unresolved threads, gaps, review failed). Blue, a machine is at work or comes (checks,
     review, agent). Gray, no crew review.
+  - **Age**: the full days since the PR watch first saw the last commit ("<1 d" on the first day), orange
+    from 7 days. A PR left aside is riskier to merge. A push or a rebase makes it start again. The tooltip
+    gives the date. The age changes neither the group nor the count.
   - **Agent expected**: a blue pill with the icon of the agent says "running" (its session handles an
     event of this PR or of its task, or a pawn holds the lock of the task) or "queued" (such an event
     waits). The tooltip names the agent and what holds the event, never a time. A scheduled pass gives no
