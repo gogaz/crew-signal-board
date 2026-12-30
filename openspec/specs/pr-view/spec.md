@@ -293,9 +293,10 @@ included, SHALL NOT change.
 - **THEN** its next step is still `read`, and its row shows the pill of the agent
 
 ### Requirement: Age of the last commit
-Each row SHALL show the number of full days since the watch first read the head sha of its PR, and
-"<1 d" before the first full day. From 7 days, the age SHALL be an orange pill; before, gray text. Its
-tooltip SHALL give the date. The age MUST NOT change the next step of the PR.
+Each row SHALL show the number of full days since the watch first read the head sha of its PR. Before
+the first full day, it SHALL show the number of full hours; before the first full hour, the number of full
+minutes, and "<1 min" before the first one. From 7 days, the age SHALL be an orange pill; before, gray
+text. Its tooltip SHALL give the date. The age MUST NOT change the next step of the PR.
 
 #### Scenario: PR left aside
 - **WHEN** the last commit of a green PR is 9 days old
@@ -306,9 +307,19 @@ tooltip SHALL give the date. The age MUST NOT change the next step of the PR.
 - **WHEN** the last commit of a PR is 6 days and 23 hours old
 - **THEN** its row shows "6 d" in gray, without a pill
 
+#### Scenario: Commit of the day
+- **WHEN** the last commit of a PR is 23 hours and 30 minutes old
+- **THEN** its row shows "23 h" in gray, without a pill
+- **AND** it shows "1 d" once the commit is 24 hours old
+
+#### Scenario: Commit of the hour
+- **WHEN** the last commit of a PR is 59 minutes and 30 seconds old
+- **THEN** its row shows "59 min" in gray, without a pill
+- **AND** it shows "1 h" once the commit is 60 minutes old
+
 #### Scenario: New commit on an old PR
 - **WHEN** a PR whose row shows "9 d" receives a commit
-- **THEN** its row shows "<1 d" after the next watch
+- **THEN** its row shows its age in minutes after the next watch
 
 #### Scenario: Unknown date
 - **WHEN** the snapshot of a PR has no date for its head sha

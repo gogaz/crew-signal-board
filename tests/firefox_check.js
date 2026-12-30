@@ -3552,10 +3552,19 @@ async function prChecks(b, url) {
   assert.equal(line.scroll, false, 'no horizontal scroll');
   await b.viewport(1400, 900);
 
+  // spec: pr-view / Age of the last commit / Commit of the day
+  // spec: pr-view / Age of the last commit / Commit of the hour
+  for (const [hours, text] of [[23.5, '23 h'], [24, '1 d'], [59.5 / 60, '59 min'], [1, '1 h']]) {
+    commitAt(9103, hours);
+    await b.eval(`${D}.load(true)`);
+    const day = await age(9103);
+    assert.deepEqual([day.text, day.pill], [text, 'muted'], 'commit of the day or of the hour');
+  }
+
   // spec: pr-view / Age of the last commit / New commit on an old PR
   commitAt(9101, 0);
   await b.eval(`${D}.load(true)`);
-  assert.deepEqual([(await age(9101)).text, (await age(9101)).pill], ['<1 d', 'muted'], 'new commit');
+  assert.deepEqual([(await age(9101)).text, (await age(9101)).pill], ['<1 min', 'muted'], 'new commit');
   shaDates.forEach((p) => db.prepare('UPDATE prs SET sha_at = ? WHERE pr_key = ?').run(p.sha_at, p.pr_key));
   await b.eval(`${D}.load(true)`);
 

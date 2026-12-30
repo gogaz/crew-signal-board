@@ -158,9 +158,9 @@ same during the session of the browser tab. The header and the outages show in e
   - **Colors**: red, the PR cannot go on (conflict, checks failed, no checks on the last commit, changes requested). Orange, something
     to answer (unresolved threads, gaps, review failed). Blue, a machine is at work or comes (checks,
     review, agent). Gray, no crew review.
-  - **Age**: the full days since the PR watch first saw the last commit ("<1 d" on the first day), orange
-    from 7 days. A PR left aside is riskier to merge. A push or a rebase makes it start again. The tooltip
-    gives the date. The age changes neither the group nor the count.
+  - **Age**: the full days since the PR watch first saw the last commit, in hours under one day
+    ("5 h"), in minutes under one hour ("20 min"). Orange from 7 days: a PR left aside is riskier to merge.
+    A push or a rebase makes it start again. The tooltip gives the date. The age changes neither the group nor the count.
   - **Agent expected**: a blue pill with the icon of the agent says "running" (its session handles an
     event of this PR or of its task, or a pawn holds the lock of the task) or "queued" (such an event
     waits). The tooltip names the agent and what holds the event, never a time. A scheduled pass gives no

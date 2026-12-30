@@ -1050,13 +1050,16 @@ function board() {
       });
     },
 
-    // Age of the last commit of a PR, or null without a date. Full days, rounded down: `ago` rounds to
-    // the nearest one, so it would say 7 days before the row turns orange.
+    // Age of the last commit of a PR, or null without a date. Full days, hours or minutes,
+    // rounded down: `ago` rounds to the nearest one, so it would say 7 days before the row turns orange.
     prAge: function (at) {
       var ms = this.now - Date.parse(at);
       if (isNaN(ms)) return null;
-      var days = Math.max(0, Math.floor(ms / DAY_MS));
-      return { text: days ? days + ' d' : '<1 d', tone: days >= PR_OLD_DAYS ? 'pill warn' : 'muted',
+      var minutes = Math.max(0, Math.floor(ms / 60000));
+      var hours = Math.floor(minutes / 60);
+      var days = Math.floor(hours / 24);
+      var text = days ? days + ' d' : hours ? hours + ' h' : minutes ? minutes + ' min' : '<1 min';
+      return { text: text, tone: days >= PR_OLD_DAYS ? 'pill warn' : 'muted',
         title: 'Last commit seen on ' + this.date(at) };
     },
 
