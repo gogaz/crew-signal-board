@@ -3076,7 +3076,10 @@ pub fn finish_pass(
     finish_pass_after(conn, session, summary, outcome, false)
 }
 
-/// `finish_pass`, after a login check: with `login` (the check failed after the session), the
+/// An end without a published pass gives the wakes of the session back, `silent` or `failed`: a
+/// harness can stop the work of a session and exit with code 0.
+///
+/// After a login check: with `login` (the check failed after the session), the
 /// wakes of a `failed` pass go back to `pending` with no new attempt, and the summary says why.
 pub fn finish_pass_after(
     conn: &mut Connection,
@@ -3095,25 +3098,34 @@ pub fn finish_pass_after(
             "UPDATE passes SET summary = ?1, outcome = ?2 WHERE session = ?3 AND outcome IS NULL",
             params![summary, outcome.name(), session],
         )? > 0;
-        if changed && outcome == PassOutcome::Failed {
-            engine_failed(tx, session, !login)?;
+        if changed {
+            engine_ended(tx, session, outcome, !login)?;
         }
         Ok(())
     })
 }
 
-/// The engine ended the pass of `session` `failed` with no published pass: the pass no longer counts
+/// The engine ended the pass of `session` with no published pass: the pass does not count
 /// as having seen the board, and the wakes delivered to the session go back to `pending` with one
 /// more attempt (none when `count_attempt` is false: the login failed, not the session), no tick
 /// time and a reason that names the session. The tick drops a wake at its second attempt. A wake of the role `review` stays delivered: a review pawn has its own attempts.
-fn engine_failed(tx: &Connection, session: &str, count_attempt: bool) -> Result<()> {
+fn engine_ended(
+    tx: &Connection,
+    session: &str,
+    outcome: PassOutcome,
+    count_attempt: bool,
+) -> Result<()> {
     tx.execute(
         "UPDATE passes SET engine_failed = 1 WHERE session = ?1",
         [session],
     )?;
     let reason = if count_attempt {
+        let end = match outcome {
+            PassOutcome::Failed => "failed",
+            _ => "ended without a pass",
+        };
         format!(
-            "session {} failed, to deliver again",
+            "session {} {end}, to deliver again",
             &session[..session.len().min(8)]
         )
     } else {
@@ -3133,8 +3145,8 @@ fn engine_failed(tx: &Connection, session: &str, count_attempt: bool) -> Result<
     Ok(())
 }
 
-/// Start of the last pass of `agent` that read the board: the passes that the engine ended
-/// `failed` with no published pass do not count.
+/// Start of the last pass of `agent` that read the board: the passes that the engine ended with no
+/// published pass do not count.
 pub fn last_seen_at(conn: &Connection, agent: &str) -> Result<Option<String>> {
     check_agent(agent)?;
     Ok(conn

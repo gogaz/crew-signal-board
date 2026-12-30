@@ -571,6 +571,16 @@ mod tests {
         );
     }
 
+    // spec: harness / Shipped example / Sub-agent in the background
+    #[test]
+    fn the_example_waits_35_minutes_for_the_background_work() {
+        let args = example().args;
+        let at = args.iter().position(|a| a == "--settings").unwrap();
+        let settings: Value = serde_json::from_str(&args[at + 1]).unwrap();
+        let ms = &settings["env"]["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"];
+        assert_eq!(ms, &(35 * 60 * 1000).to_string());
+    }
+
     /// The permissions of the reviews in the example allow no write tool.
     #[test]
     fn the_example_carries_read_only_permissions() {

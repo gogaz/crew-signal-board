@@ -449,7 +449,7 @@ fn canonical_pr(t: &db::Task) -> Option<String> {
 /// A wake delivered this many times to sessions that the engine ended `failed` is dropped.
 const MAX_ATTEMPTS: i64 = 2;
 
-/// Step 5 of the tick: drops the pending wakes delivered twice to failed sessions, those older
+/// Step 5 of the tick: drops the pending wakes delivered twice to sessions without a pass, those older
 /// than 3 days, those whose blocker is gone (`blocker_gone`), and those older than the start of the last pass of their agent that read the board
 /// (that pass saw the event; a pass that the engine ended `failed` does not count, nor a pass that
 /// ran while the checks of its PR kept the wake: `may_wait_for_checks`). The dates have a
@@ -464,7 +464,7 @@ fn drop_stale(conn: &mut Connection, now: DateTime<Utc>, dry: bool) -> Result<Ve
     let list = pending(conn)?;
     for w in &list {
         let why = if w.attempts >= MAX_ATTEMPTS {
-            Some("delivered twice to failed sessions")
+            Some("delivered twice to sessions without a pass")
         } else if w.at < expiry {
             Some("older than 3 days")
         } else if is_asked(&w.kind) {

@@ -175,6 +175,17 @@ impl Root {
         String::from_utf8(out.stdout).unwrap()
     }
 
+    /// The fake agents publish a quiet pass before they end, as the contract asks. Without it, the
+    /// engine gives the wakes of the session back.
+    pub fn agents_publish(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        let path = self.fake_out.join("act");
+        let root = self.dir.display();
+        let body = format!("#!/bin/sh\n{CSB} --root {root} pass \"$CSB_AGENT\" --quiet\n");
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     /// Like `ok`, with an author other than `test`.
     pub fn ok_as(&self, author: &str, args: &[&str]) -> String {
         let out = self.cmd_as(author).args(args).output().unwrap();

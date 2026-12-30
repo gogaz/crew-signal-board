@@ -3479,6 +3479,16 @@ async function prChecks(b, url) {
   checksOf(9103, 'passed');
   await b.eval(`${D}.load(true)`);
   assert.deepEqual(await b.eval(groups), all);
+  // spec: pr-view / Agent expected on a PR ready to merge / Agent expected on a green PR
+  // spec: pr-view / Agent expected on a PR ready to merge / Agent expected on a green draft
+  const expectedWakes = [9101, 9102].map((n) => wake('unblocker', 'answer', null, link(n)));
+  await b.eval(`${D}.load(true)`);
+  assert.deepEqual(await b.eval(groups), ['merge:9103', 'read:9102', 'fold:', 'blocked:9104,9105,9107', 'waiting:9101,9106']);
+  assert.deepEqual([await pills(9101), await pills(9102)], [['run:🧹 queued'], ['run:🧹 queued']], 'the pill of the agent alone says why');
+  assert.equal(await b.eval(label), 'PRs (2)', 'the label no longer counts the green PR');
+  expectedWakes.forEach((id) => db.prepare('DELETE FROM wakes WHERE id = ?').run(id));
+  await b.eval(`${D}.load(true)`);
+  assert.deepEqual(await b.eval(groups), all, 'ready to merge again');
   // spec: pr-view / Row of a PR / Gaps
   assert.deepEqual(await pills(9104), ['fail:conflict with the base branch', 'fail:changes requested', 'ask:2 unresolved threads', 'ask:gaps: the empty export is missing', 'run:checks running']);
   // spec: pr-view / Colors of the reasons / Two reasons

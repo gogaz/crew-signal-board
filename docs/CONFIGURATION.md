@@ -283,7 +283,7 @@ command itself.
 | Field | Required | Role |
 |---|---|---|
 | `bin` | yes | Binary: a name in the `PATH`, or a path (`~/` allowed, a relative path starts at the root). The systemd units have a fixed `PATH` ([systemd units](#systemd-units)): write a full path when the binary is not there. |
-| `args` | yes | Arguments of every local launch, right after the binary. |
+| `args` | yes | Arguments of every local launch, right after the binary. `claude -p` stops its sub-agents in the background 20 minutes after the last turn, and their work is lost: the example gives them 35, with `--settings` and `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`. |
 | `options` | no | The option that receives each value of csb: `session_id` (a new UUID), `name` (the name of the session, for example `csb #12 pawn`) and `worktree` (the name of the worktree, local pawn only). csb does not pass a value without an option. Without `session_id`, the page shows no command that resumes the session. |
 | `models` | no | Named argument lists: an object name → list. An agent that names no model takes `default`. A schedule may name another one for its runs ([Schedules](OPERATING.md#schedules)). Without `default`, such an agent gets no model argument: the harness chooses. |
 | `permissions` | yes | Named argument lists of the tools and the permission mode. `default` is required: an agent that names no permissions takes it, except a review. |

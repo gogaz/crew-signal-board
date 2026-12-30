@@ -475,10 +475,11 @@ binary is refused.
   while a session that the engine launched has published nothing. `csb pass` inserts, or updates
   the pass of the same session (its date stays the date of the first send). A `--quiet` call
   without a summary never replaces a `work` pass of the same session; a call with a summary always
-  wins. `db::finish_pass` closes a pass without an outcome at the end of its session. When it
-  closes it `failed`, it also sets `engine_failed` to 1 and puts the wakes delivered to the session
+  wins. `db::finish_pass` closes a pass without an outcome at the end of its session, `silent` or
+  `failed`. It also sets `engine_failed` to 1 and puts the wakes delivered to the session
   back to `pending` with one more attempt, no `tick_at` and a reason that names the session: a
-  killed session gets its events once more. `db::finish_pass_after` does the same after a failed
+  session that published nothing gets its events once more. The exit code does not matter: a harness
+  can stop the work of a session and exit with code 0. `db::finish_pass_after` does the same after a failed
   login check, with no new attempt and the reason `login outage, to deliver again`: a login
   failure never drops a wake. A wake of the role `review` stays delivered. The cursor of
   an agent (`db::last_pass`: `csb last-pass`, `events --since-last`, `show --brief`) reads the last
@@ -1281,12 +1282,14 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   | Step | When | Reasons |
   |---|---|---|
   | `blocked` | Somebody must act on the PR | `conflict`, `checks-failed`, `no-checks`, `changes-requested`, `open-threads`, `gaps` |
-  | `waiting` | The next fact comes by itself | `checks-running`, `review-running`, `review-due` |
+  | `waiting` | The next fact comes by itself | `checks-running`, `review-running`, `review-due`, `agent-expected` |
   | `read` | A draft | |
   | `merge` | Any other PR | |
 
   `no-checks`: no check ran on the head commit, and another PR of the repo in the snapshot has checks.
   `reasons` carries every reason that holds, so a blocked PR also names its running checks.
+  `agent-expected`: a PR that would be `merge` and has an item in `agents`. It appears alone, never
+  on another step, and the page draws no pill for it: the pill of the agent says it.
   `review-due` follows `reviews::expected`: the rule of the review pawns without its settle delay and
   its locks, which only delay a review. A PR without a verdict and without an expected review does not
   wait: its row says "no crew review", or "No linked task" when it has no task. `prGroups` builds the blocks (`data-pr-group`: `merge`, `read`,
@@ -1303,7 +1306,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   `queued`: a pending wake with the same match, and its hold (`wakes::holds`). `running` wins; of
   several wakes, one that nothing holds wins, else the oldest gives the hold. The kind `scheduled`
   gives no item: a scheduled pass names no PR. A review at work gives none: `review-running` says it.
-  An agent never changes the step.
+  An expected agent turns `merge` into `waiting`, and changes no other step: a merge cannot be undone.
 
   `prPills` gives the pills of a row (`data-pr-pill`): the reasons with their tone (`PR_REASONS`:
   `fail` red, `ask` orange, `run` blue, none gray), then the agents. A queued `review` hides "review to
@@ -2263,8 +2266,8 @@ per repo, far under the GraphQL limit of 5,000 points per hour.
 4c. In and outside the active hours: the step "schedules" (`schedules::step`, see Schedules): the
    end of the processes of former firings, then each due schedule fired once.
    A `scheduled` wake that it records is delivered by step 6 of the same tick.
-5. Drops: the pending wakes delivered twice to sessions that the engine ended `failed`
-   (`delivered twice to failed sessions`), those older than 3 days, and those older than the start
+5. Drops: the pending wakes delivered twice to sessions that the engine ended with no published pass
+   (`delivered twice to sessions without a pass`), those older than 3 days, and those older than the start
    of the last pass of their agent that read the board (that pass saw the event; an event of the
    same second as the start counts as seen; a pass with `engine_failed` does not count, nor a pass for
    a wake of a resident with `wake_after_checks` that names a PR of the snapshot; a request is never

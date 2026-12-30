@@ -575,6 +575,47 @@ fn ready_calls(r: &Root) -> Vec<String> {
         .collect()
 }
 
+// spec: pr-view / Agent expected on a PR ready to merge / Agent expected on a green PR
+// spec: pr-view / Agent expected on a PR ready to merge / Agent expected on a green draft
+#[test]
+fn an_expected_agent_holds_a_pr_ready_to_merge_only() {
+    let r = draft_root("agent-expected");
+    let s = start(&r);
+    let tok = token(s.port);
+    let step = |n: i64| {
+        let url = format!("https://github.com/acme/app/pull/{n}");
+        let board = board_of(s.port, &tok);
+        let row = board["prs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["pr"] == url.as_str());
+        let row = row.unwrap().clone();
+        let agents = row["agents"].as_array().unwrap().len();
+        (row["step"].clone(), row["reasons"].clone(), agents)
+    };
+    let none = serde_json::json!([]);
+    assert_eq!(step(2), ("merge".into(), none.clone(), 0));
+    for n in [1, 2] {
+        sql(
+            &r,
+            &format!(
+                "INSERT INTO wakes (agent, kind, ref_url, at) VALUES ('unblocker', 'answer', \
+                 'https://github.com/acme/app/pull/{n}', '2026-12-10T10:00:00Z');"
+            ),
+        );
+    }
+    let held = serde_json::json!(["agent-expected"]);
+    assert_eq!(step(2), ("waiting".into(), held, 1), "out of draft");
+    assert_eq!(
+        step(1),
+        ("read".into(), none.clone(), 1),
+        "a draft keeps its step"
+    );
+    sql(&r, "DELETE FROM wakes;");
+    assert_eq!(step(2), ("merge".into(), none, 0), "no agent any more");
+}
+
 const READY: &str = "/api/prs/ready";
 const DRAFT: &str = r#"{"pr": "https://github.com/acme/app/pull/1"}"#;
 

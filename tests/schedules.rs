@@ -845,6 +845,11 @@ fn model_of(r: &Root, sid: &str) -> String {
         let n: i64 = db(r).query_row(ended, [sid], |x| x.get(0)).unwrap();
         n == 1
     });
+    wait_until("lock released", || {
+        let locks = "SELECT COUNT(*) FROM locks WHERE note LIKE '%' || ?1";
+        let n: i64 = db(r).query_row(locks, [sid], |x| x.get(0)).unwrap();
+        n == 0
+    });
     let calls = r.fake_calls();
     let call = calls.iter().find(|c| c["session"] == sid).unwrap();
     let argv = call["argv"].as_array().unwrap();
@@ -933,6 +938,7 @@ fn a_schedule_names_a_model_of_the_harness() {
 #[test]
 fn the_model_of_a_schedule_comes_first() {
     let r = setup("sched-model-order");
+    r.agents_publish();
     set_models(&r, &["default", "light", "strong", "best"]);
     let path = r.dir.join("residents.json");
     let mut reg: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();

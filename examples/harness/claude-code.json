@@ -1,6 +1,6 @@
 {
   "bin": "claude",
-  "args": ["-p"],
+  "args": ["-p", "--settings", "{\"env\": {\"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS\": \"2100000\"}}"],
   "options": { "session_id": "--session-id", "name": "--name", "worktree": "--worktree" },
   "permissions": {
     "default": ["--allowedTools", "Bash({board} *)", "Read(/{root}/uploads/**)"],

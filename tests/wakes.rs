@@ -1138,9 +1138,41 @@ fn a_killed_session_gets_its_wakes_once_more() {
     set_act(&r, None);
     let out = tick_ok(&r, &[]);
     assert!(
-        out.contains("dropped 2 events of unblocker: delivered twice to failed sessions"),
+        out.contains("dropped 2 events of unblocker: delivered twice to sessions without a pass"),
         "{out}"
     );
+    assert!(wakes_of(&r, "unblocker").is_empty());
+}
+
+/// The harness can stop the work of a session and exit with code 0: an end without a pass gives the
+/// wakes back once, whatever the exit code.
+// spec: wake-events / Wakes of a failed session delivered again / Session that ends with exit code 0 and no pass
+#[test]
+fn a_silent_session_gives_its_wakes_once_more() {
+    let r = setup("wake-silent-again");
+    let t = ready_task(&r, "k:7", "proposed");
+    answered(&r, "unblocker", t);
+    for attempt in 1..=2 {
+        let out = tick_ok(&r, &[]);
+        assert!(out.contains("woke unblocker (1 event)"), "{out}");
+        wait_until("wake given back", || {
+            wake_rows(&r, "unblocker") == [("pending".into(), attempt)]
+        });
+        wait_until("lock released", || locks(&r).is_empty());
+        assert_eq!(
+            last_pass(&r, "unblocker-watch").0.as_deref(),
+            Some("silent")
+        );
+        // The interval still counts from this pass, which does not count as seen.
+        if attempt == 1 {
+            let out = tick_ok(&r, &[]);
+            assert!(out.contains("wake kept: unblocker passed at"), "{out}");
+        }
+        age_passes(&r, "unblocker-watch");
+    }
+    let out = tick_ok(&r, &[]);
+    let dropped = "dropped 1 event of unblocker: delivered twice to sessions without a pass";
+    assert!(out.contains(dropped), "{out}");
     assert!(wakes_of(&r, "unblocker").is_empty());
 }
 
@@ -1355,7 +1387,11 @@ fn agent_end_closes_a_run_that_agent_run_did_not_end() {
         last_pass(&r, "unblocker-watch").0.as_deref(),
         Some("silent")
     );
-    assert_eq!(wake_rows(&r, "unblocker"), [("delivered".into(), 0)]);
+    assert_eq!(
+        wake_rows(&r, "unblocker"),
+        [("pending".into(), 1)],
+        "given back once, by agent-run"
+    );
 }
 
 /// Spec `agent-launch`, "Pawn unit killed".
@@ -1553,6 +1589,7 @@ fn wakes_wait_for_the_checks_of_their_pr() {
 #[test]
 fn only_the_wakes_of_a_running_pr_wait() {
     let r = setup("wake-after-checks-two");
+    r.agents_publish();
     subscribe_waiting_unblocker(&r);
     set_prs(
         &r,
@@ -1707,6 +1744,7 @@ fn a_request_is_not_kept_by_the_checks() {
 #[test]
 fn a_comment_waits_for_the_tick_like_any_wake() {
     let r = setup("wake-comment");
+    r.agents_publish();
     subscribe(
         &r,
         json!([

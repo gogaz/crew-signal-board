@@ -27,7 +27,7 @@ task, in or out of an epic. A PR that is merged or closed SHALL leave the view a
 Each open PR SHALL have one next step, the first that applies: `blocked` (a conflict, failed
 checks, no check on its head commit in a repo with checks, changes requested, an unresolved thread,
 or the verdict `gaps` on its head sha), `waiting`
-(checks that run, or a review that runs or is due on its head sha), `read` (a draft), `merge` (any
+(checks that run, a review that runs or is due on its head sha, or an agent expected on a PR out of draft), `read` (a draft), `merge` (any
 other PR). `/api/board` SHALL carry this step and every reason that holds the PR. A repo has checks
 when the snapshot of at least one of its PRs carries checks other than `none`.
 
@@ -250,7 +250,8 @@ A row SHALL show one pill for each agent expected on its PR, with the icon of th
 "running" (its session holds an event of this PR or of its task, or a pawn holds the lock) or
 "queued" (such an event waits). "running" SHALL win over "queued" for the same agent. The tooltip
 SHALL name the agent and what holds a queued event, without a time. The scheduled pass of an agent
-SHALL give no pill. An expected agent MUST NOT change the step of the PR.
+SHALL give no pill. An expected agent SHALL change the step of a PR only from `merge` to
+`waiting`.
 
 #### Scenario: Pending event
 - **WHEN** an answer waits for the agent `unblocker` on a PR, held by its interval
@@ -261,8 +262,12 @@ SHALL give no pill. An expected agent MUST NOT change the step of the PR.
 - **THEN** the row shows "👊 running"
 
 #### Scenario: End of the session
-- **WHEN** this session publishes its pass or ends
+- **WHEN** this session publishes its pass
 - **THEN** the pill leaves the row at the next refresh
+
+#### Scenario: Session that ends without a pass
+- **WHEN** this session ends and its agent published no pass
+- **THEN** the row shows "👊 queued": the event waits again
 
 #### Scenario: Hold that changes with the clock
 - **WHEN** the active hours end while an event waits, without a write in the database
@@ -271,3 +276,18 @@ SHALL give no pill. An expected agent MUST NOT change the step of the PR.
 #### Scenario: Scheduled pass of a skipper
 - **WHEN** only a scheduled pass of the skipper of the epic 141 waits
 - **THEN** the rows of the PRs of the epic 141 show no pill for this skipper
+
+### Requirement: Agent expected on a PR ready to merge
+A PR whose next step would be `merge` SHALL have the step `waiting` while an agent is expected on it,
+running or queued, whatever holds its event. `/api/board` SHALL then give the reason
+`agent-expected`, and the pill of the agent SHALL say it on the row. The step of any other PR, a draft
+included, SHALL NOT change.
+
+#### Scenario: Agent expected on a green PR
+- **WHEN** an event waits for the agent `unblocker` on a green PR out of draft
+- **THEN** its next step is `waiting`, and the label of the view no longer counts it
+- **AND** its next step is `merge` again once no agent is expected on it
+
+#### Scenario: Agent expected on a green draft
+- **WHEN** an event waits for the agent `unblocker` on a green draft
+- **THEN** its next step is still `read`, and its row shows the pill of the agent

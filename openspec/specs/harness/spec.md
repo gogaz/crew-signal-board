@@ -27,10 +27,15 @@ with code 2 and name the folder `examples/harness/`.
 The repo SHALL ship `examples/harness/claude-code.json`, a valid declaration that names no model, no
 home folder and no tool of a third-party service. The checks of the project SHALL read each file of
 `examples/harness/` and refuse an invalid file.
+The example SHALL let the background work of a session last 35 minutes after its last turn.
 
 #### Scenario: Example copied
 - **WHEN** the operator copies `examples/harness/claude-code.json` to `local/harness.json`, with `claude` in the `PATH`
 - **THEN** a manual launch of an agent starts without any other harness setting
+
+#### Scenario: Sub-agent in the background
+- **WHEN** a session launched with the example ends its last turn while a sub-agent still works in the background
+- **THEN** the harness waits for this sub-agent 35 minutes before it stops it
 
 ### Requirement: Entry of the local harness
 `bin` SHALL be a name in the `PATH` or a path (`~/` allowed). `args` SHALL hold the arguments of every

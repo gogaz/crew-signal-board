@@ -243,11 +243,11 @@ minutes, and MUST NOT enable it.
 - **THEN** `csb-tick.timer` exists and is not enabled
 
 ### Requirement: Wakes of a failed session delivered again
-When the pass of a woken session ends `failed` by the engine (the agent published no pass), the
+When the engine ends the pass of a woken session (the agent published no pass), `silent` or `failed`, the
 wakes that the tick delivered to this session SHALL go back to `pending`, and the number of their
 deliveries SHALL go up by one. A wake that has already been delivered twice SHALL be dropped
-instead, and the tick SHALL print `dropped <n> of <agent>: delivered twice to failed sessions`. The
-interval between two wakes still counts from the start of the failed pass.
+instead, and the tick SHALL print `dropped <n> of <agent>: delivered twice to sessions without a pass`. The
+interval between two wakes still counts from the start of this pass.
 
 #### Scenario: Resident killed by the OOM killer
 - **WHEN** the tick delivers six wakes to a session of `unblocker` and its unit is killed by the OOM killer with no pass published
@@ -261,8 +261,12 @@ interval between two wakes still counts from the start of the failed pass.
 - **WHEN** the agent published a pass and the session then exits with code 1
 - **THEN** the pass keeps its outcome and its delivered wakes stay delivered
 
+#### Scenario: Session that ends with exit code 0 and no pass
+- **WHEN** the harness stops the background work of a session of `unblocker`, which ends with exit code 0 and no pass published
+- **THEN** its pass is `silent`, its wakes are `pending` again with one more attempt, and the PR that they name still expects `unblocker`
+
 ### Requirement: Failed engine passes do not count as seen
-The drop of an event already seen SHALL ignore the passes that the engine ended `failed` with no
+The drop of an event already seen SHALL ignore the passes that the engine ended, `silent` or `failed`, with no
 published pass. Such a pass did not reliably read the board.
 
 #### Scenario: Event before a killed pass

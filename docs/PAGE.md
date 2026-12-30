@@ -142,7 +142,8 @@ same during the session of the browser tab. The header and the outages show in e
   not. "Ready to merge" comes first, then "Drafts to read"; in a group, the PR that waits for the
   longest comes first. "Not your turn" is folded and shows its counts: "Blocked" (conflict, failed
   checks, changes requested by a person, unresolved thread, or a review with gaps) and "Waiting"
-  (checks or review at work, or a review to come on the last commit). A row takes one line: the emoji of
+  (checks or review at work, a review to come on the last commit, or an agent expected on a PR that would
+  be ready to merge). A row takes one line: the emoji of
   the epic (a click opens it), the number and the title of the PR (a link to GitHub), why the PR stands
   there, its button, and the code of the task (a click opens it), or "No linked task" for a PR made
   outside the board. A long title or reason ends with "…":

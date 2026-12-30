@@ -720,7 +720,8 @@ csb pass captain-routine --quiet                                             # n
 - `--quiet` needs no summary and moves your cursor (`last-pass`, `--since-last`) like a pass with
   work. `--quiet --summary "…"` keeps the summary. A call with neither exits with code 2.
 - A session that ends without `csb pass` is recorded by the engine: `silent` for the exit code 0 (a
-  muted mark on your row), `failed` for another code (a "failed" pill). Neither moves your cursor.
+  muted mark on your row), `failed` for another code (a "failed" pill). Neither moves your cursor, and both give your
+  events back once: publish your pass when your work is done, never before.
 - A pass carries no attention flag: `--attention` is an unknown option (code 2, nothing published).
   To reach the operator, ask a question (`csb ask`) or leave a to-do (`csb todo add`).
 

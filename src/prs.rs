@@ -27,10 +27,13 @@ pub struct Facts<'a> {
     pub review: &'a str,
     pub open_threads: i64,
     pub verdict: &'a str,
+    /// An agent is at work on the PR or about to be.
+    pub agent: bool,
 }
 
 /// The next step of an open PR, the first that applies: `blocked`, `waiting`, `read`, `merge`; and
-/// every reason that holds it, whatever the step.
+/// every reason that holds it, whatever the step. An expected agent holds a PR ready to merge only:
+/// a merge cannot be undone.
 pub fn step(f: &Facts) -> (&'static str, Vec<&'static str>) {
     let mut reasons = Vec::new();
     for (holds, reason) in [
@@ -61,6 +64,9 @@ pub fn step(f: &Facts) -> (&'static str, Vec<&'static str>) {
         "waiting"
     } else if f.draft {
         "read"
+    } else if f.agent {
+        reasons.push("agent-expected");
+        "waiting"
     } else {
         "merge"
     };
@@ -83,7 +89,7 @@ pub struct Row {
     pub verdict: String,
     /// Reason of the verdict of the head sha: text of an agent.
     pub verdict_reason: String,
-    /// The agents at work on the PR or about to be. They never change its step.
+    /// The agents at work on the PR or about to be. They turn the step `merge` into `waiting`.
     pub agents: Vec<Expected>,
 }
 
@@ -201,6 +207,8 @@ pub fn open(conn: &Connection, registry: &Registry, held: &[Held]) -> Result<Vec
             (None, None) => "none".into(),
         };
         let (checks, review): (String, String) = (r.get(6)?, r.get(7)?);
+        let task = tasks.get(&pr).copied();
+        let agents = expected(&pr, task, held, &at_work, &locks);
         let facts = Facts {
             draft: r.get::<_, i64>(4)? != 0,
             conflict: r.get::<_, i64>(5)? != 0,
@@ -208,11 +216,11 @@ pub fn open(conn: &Connection, registry: &Registry, held: &[Held]) -> Result<Vec
             review: &review,
             open_threads: r.get(8)?,
             verdict: &verdict,
+            agent: !agents.is_empty(),
         };
         let (step, reasons) = step(&facts);
-        let task = tasks.get(&pr).copied();
         Ok(Row {
-            agents: expected(&pr, task, held, &at_work, &locks),
+            agents,
             repo: r.get(1)?,
             title: r.get(2)?,
             sha_at: r.get(3)?,
@@ -308,6 +316,7 @@ mod tests {
             review: "none",
             open_threads: 0,
             verdict: "ok",
+            agent: false,
         }
     }
 
@@ -366,6 +375,18 @@ mod tests {
             };
             assert_eq!(step(&f), ("merge", vec![]), "no review expected: {f:?}");
         }
+        let f = Facts { agent: true, ..f };
+        assert_eq!(step(&f), ("waiting", vec!["agent-expected"]));
+        assert_eq!(step(&Facts { draft: true, ..f }), ("read", vec![]));
+        assert_eq!(
+            step(&Facts {
+                conflict: true,
+                ..f
+            }),
+            ("blocked", vec!["conflict"]),
+            "the agent adds no reason to another step"
+        );
+        let f = facts();
         assert_eq!(
             step(&Facts {
                 review: "approved",
@@ -491,7 +512,10 @@ mod tests {
         let held = wakes::holds(c, &cfg, now, local).unwrap();
         let rows = open(c, &registry(true), &held).unwrap();
         let row = rows.iter().find(|r| r.pr == PR).unwrap();
-        assert_eq!(row.step, "waiting", "an agent never changes the step");
+        assert_eq!(
+            row.step, "waiting",
+            "the agent adds no reason to a waiting PR"
+        );
         assert_eq!(row.reasons, ["review-due"]);
         row.agents
             .iter()
@@ -552,10 +576,10 @@ mod tests {
         assert!(agents(&c).is_empty(), "its pass is published");
     }
 
-    /// The engine ends a session that published nothing.
-    // spec: pr-view / Agent expected on a PR / End of the session
+    /// The engine ends a session that published nothing: its event waits again.
+    // spec: pr-view / Agent expected on a PR / Session that ends without a pass
     #[test]
-    fn a_session_ended_by_the_engine_expects_nobody() {
+    fn a_session_ended_by_the_engine_still_expects_its_agent() {
         let (mut c, id) = board();
         let w = wake(&c, "unblocker", "note", Some(id), None);
         wakes::deliver(&mut c, &[w], "local_s1", "2026-12-10T10:04:00Z").unwrap();
@@ -573,7 +597,8 @@ mod tests {
         assert_eq!(agents(&c), ["unblocker running"]);
         let silent = db::PassOutcome::Silent;
         db::finish_pass(&mut c, "local_s1", "ended", silent).unwrap();
-        assert!(agents(&c).is_empty());
+        c.execute("DELETE FROM locks", []).unwrap();
+        assert_eq!(agents(&c), ["unblocker queued interval"]);
     }
 
     /// Two wakes of one agent give one item: a free one wins, else the oldest gives the hold.
