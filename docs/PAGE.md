@@ -11,7 +11,7 @@ same during the session of the browser tab. The header and the outages show in e
 | View | Content |
 |---|---|
 | Tasks | "Decisions to make", "To do", "🛠️ Manual epics", "⛵ Managed epics", then the board with its filter ("Active" by default), then "Strongest signals". |
-| PRs (n) | Every open PR by next step. The number counts the PRs that wait for you: to merge or to read. |
+| PRs (n) | Every open PR by next step. The number counts the PRs that wait for you: to merge, blocked or to read. |
 | Agents | The tabs "Activity & events" (default: the activity feed, the wake events, then the list of passes), "Signals", "Results", "Memory" and "Schedules". |
 
 - **Crew line**, in the header, in every view: do the agents work? A mark, the state in words, the
@@ -144,11 +144,12 @@ same during the session of the browser tab. The header and the outages show in e
   stays the same during the session of the browser tab. The page updates by
   itself.
 - **PRs** (view "PRs"): every open PR that the PR watch reads, once, in an epic or not, with a task or
-  not. "Ready to merge" comes first, then "Drafts to read"; in a group, the PR that waits for the
-  longest comes first. "Not your turn" is folded and shows its counts: "Blocked" (conflict, failed
-  checks, changes requested by a person, unresolved thread, or a review with gaps) and "Waiting"
-  (checks or review at work, a review to come on the last commit, or an agent expected on a PR that would
-  be ready to merge). A row takes one line: the emoji of
+  not. "Ready to merge" comes first, then "Blocked" (conflict, failed
+  checks, changes requested by a person, unresolved thread, or a review with gaps, and no agent expected
+  on the PR: it moves only if you act), then "Drafts to read"; in a group, the PR that waits for the
+  longest comes first. The number of the view counts these three groups. An icon starts each title. "Not your turn" is folded and shows its count: "Waiting"
+  (checks or review at work, a review to come on the last commit, or any agent expected on the PR,
+  whatever its problems, a draft included). A row takes one line: the emoji of
   the epic (a click opens it), the number and the title of the PR (a link to GitHub), why the PR stands
   there, its button, the age of its last commit, and the code of the task (a click opens it), or "No linked task" for a PR made
   outside the board. A long title or reason ends with "…":
@@ -165,8 +166,8 @@ same during the session of the browser tab. The header and the outages show in e
     event of this PR or of its task, or a pawn holds the lock of the task) or "queued" (such an event
     waits). The tooltip names the agent and what holds the event, never a time. A scheduled pass gives no
     pill: it names no PR.
-  - **👊**: on a blocked PR when its task has it. The pill of its agent replaces it while the agent is
-    expected.
+  - **👊**: on a blocked PR when its task has it. A click moves the PR to "Waiting", where the pill of
+    the agent replaces the button.
   - **Ready for review**: on a draft to read. The first click asks "Confirm?", the second marks the
     draft as ready on GitHub. The row says "Asked" until the PR watch reads the change (2 minutes or so).
     When the command fails, the view shows the last line of its error and gives the button back. This is

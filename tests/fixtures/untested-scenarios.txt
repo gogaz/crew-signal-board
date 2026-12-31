@@ -641,16 +641,12 @@ pr-review / Verdict wakes the owner of the task / Gaps on a subtask
 pr-review / Verdict wakes the owner of the task / Ok after ok
 pr-review / Verdict written by the engine / Answer names another sha
 pr-review / Verdict written by the engine / Script in an answer
-pr-view / Count of the view / PRs that wait for an agent
 pr-view / Counts of merged PRs / Day and week
 pr-view / Counts of merged PRs / Merge after midnight in local time
 pr-view / Counts of merged PRs / Merge seen late
 pr-view / Counts of merged PRs / Monday
 pr-view / Filters of the view / Agent chosen
 pr-view / Groups by epic / PRs of an epic
-pr-view / Groups by next step / Nothing to read or merge
-pr-view / Groups by next step / PRs with nothing to do
-pr-view / Groups by next step / Unfolded zone
 pr-view / Next step of a PR / Changes requested
 pr-view / Next step of a PR / Conflict while the checks run
 pr-view / Next step of a PR / Green PR out of draft
@@ -685,7 +681,6 @@ pr-watch / Link by the branch suffix / Task already linked
 pr-watch / Merged PR / Operator merges
 pr-watch / Merged PR / Paused task
 pr-watch / No event after the end of a PR / Comment of a bot after the merge
-pr-watch / No event after the end of a PR / PR reopened
 pr-watch / No event after the end of a PR / Review in the watch of the merge
 pr-watch / PR closed without a merge / PR closed
 pr-watch / Pending while a check runs / Script of another forge
@@ -698,7 +693,6 @@ pr-watch / Snapshot / Checks of a PR
 pr-watch / Snapshot / Mergeable not computed yet
 pr-watch / Snapshot / Title changed on the forge
 pr-watch / Unresolved threads / Thread resolved
-pr-watch / Watch command / Default
 pr-watch / Watch command / Hostile branch name
 private-overlay / Optional private folder / No private folder
 private-overlay / Private config / Invalid private config

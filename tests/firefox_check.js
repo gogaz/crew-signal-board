@@ -3510,7 +3510,8 @@ async function prChecks(b, url) {
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt && ${D}.prs.length === 7`, 'open PRs read');
   const label = `document.getElementById('view-prs').textContent`;
-  assert.equal(await b.eval(label), 'PRs (3)', 'PRs to merge or to read');
+  // spec: pr-view / Count of the view / PRs that wait for an agent
+  assert.equal(await b.eval(label), 'PRs (5)', 'PRs to merge, blocked or to read');
   await b.eval(`document.getElementById('view-prs').click()`);
   await waitFor(b, `document.getElementById('prs-panel') && !document.getElementById('tasks-view')`, 'view "PRs"');
   const groups = `[...document.querySelectorAll('[data-pr-group]')].map((g) => g.dataset.prGroup + ':' + [...g.querySelectorAll('[data-pr]')].map((r) => r.dataset.pr.slice(-4)).join(','))`;
@@ -3519,9 +3520,12 @@ async function prChecks(b, url) {
   const pillsOf = (n) => `[...${row(n)}.querySelectorAll('[data-pr-pill]')].map((x) => x.className.replace('pill', '').trim() + ':' + x.textContent)`;
   const pills = (n) => b.eval(pillsOf(n));
   const agentPill = (n, agent) => `(${row(n)}.querySelector('[data-pr-pill="agent-${agent}"]') || { textContent: '', title: '' })`;
-  assert.deepEqual(await b.eval(groups), ['merge:9101,9103', 'read:9102', 'fold:'], '"PRs with nothing to do" folded, oldest sha first');
+  // spec: pr-view / Groups by next step / PRs with nothing to do
+  // spec: pr-view / Groups by next step / Order of the groups
+  const folded = ['merge:9101,9103', 'blocked:9104,9107', 'read:9102', 'fold:'];
+  assert.deepEqual(await b.eval(groups), folded, 'only "Waiting" is folded, oldest sha first');
   // spec: pr-view / Colors of the reasons / Counts of the folded zone
-  assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-pr-count]')].map((x) => x.className + ':' + x.textContent)`), ['pill fail:3 blocked', 'pill run:1 waiting']);
+  assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-pr-count]')].map((x) => x.className + ':' + x.textContent)`), ['pill run:2 waiting']);
   await pillContrast(b);
 
   // spec: pr-view / Age of the last commit / PR left aside
@@ -3542,7 +3546,7 @@ async function prChecks(b, url) {
   const under = await age(9103);
   assert.deepEqual([under.text, under.pill], ['6 d', 'muted'], 'under the threshold');
   assert.equal(await age(9102), null, 'no date, no age');
-  assert.deepEqual(await b.eval(groups), ['merge:9101,9103', 'read:9102', 'fold:'], 'the age changes no step');
+  assert.deepEqual(await b.eval(groups), folded, 'the age changes no step');
 
   // spec: pr-view / Age of the last commit / Age on a narrow window
   await b.viewport(390, 800);
@@ -3600,12 +3604,15 @@ async function prChecks(b, url) {
   await b.eval(`document.querySelector('.modal .close').click()`);
   await waitFor(b, `!document.querySelector('.modal') && document.getElementById('prs-view')`, 'back to "PRs"');
 
-  // "Unfolded zone": it stays unfolded after a refresh and a reload.
+  // It stays unfolded after a refresh and a reload.
+  // spec: pr-view / Groups by next step / Unfolded zone
   await b.eval(`document.querySelector('[data-act="fold-prs"]').click()`);
-  const all = ['merge:9101,9103', 'read:9102', 'fold:', 'blocked:9104,9105,9107', 'waiting:9106'];
+  const all = ['merge:9101,9103', 'blocked:9104,9107', 'read:9102', 'fold:', 'waiting:9105,9106'];
   await waitFor(b, `document.querySelector('[data-pr-group="waiting"]')`, 'unfolded');
   await b.eval(`${D}.load(true)`);
   assert.deepEqual(await b.eval(groups), all, 'unfolded after a refresh');
+  assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-pr-group] :is(h2, strong)')].map((x) => x.textContent.trim())`),
+    ['🚀 Ready to merge', '🚧 Blocked', '📖 Drafts to read', '💤 Not your turn', '⏳ Waiting'], 'an icon before each title');
   await b.navigate(url);
   await waitFor(b, `${D}.loadedAt && document.querySelector('[data-pr-group="waiting"]')`, 'view and zone kept on reload');
   assert.deepEqual(await b.eval(groups), all);
@@ -3613,21 +3620,21 @@ async function prChecks(b, url) {
   const checksOf = (n, v) => db.prepare('UPDATE prs SET checks = ? WHERE pr_key = ?').run(v, link(n));
   checksOf(9103, 'none');
   await b.eval(`${D}.load(true)`);
-  assert.deepEqual(await b.eval(groups), ['merge:9101', 'read:9102', 'fold:', 'blocked:9103,9104,9105,9107', 'waiting:9106']);
+  assert.deepEqual(await b.eval(groups), ['merge:9101', 'blocked:9103,9104,9107', 'read:9102', 'fold:', 'waiting:9105,9106']);
   assert.ok((await pills(9103)).includes('fail:no checks on the last commit'));
   checksOf(9103, 'passed');
   await b.eval(`${D}.load(true)`);
   assert.deepEqual(await b.eval(groups), all);
-  // spec: pr-view / Agent expected on a PR ready to merge / Agent expected on a green PR
-  // spec: pr-view / Agent expected on a PR ready to merge / Agent expected on a green draft
+  // spec: pr-view / A PR waits for its expected agent / Agent expected on a green PR
+  // spec: pr-view / A PR waits for its expected agent / Agent expected on a green draft
   const expectedWakes = [9101, 9102].map((n) => wake('unblocker', 'answer', null, link(n)));
   await b.eval(`${D}.load(true)`);
-  assert.deepEqual(await b.eval(groups), ['merge:9103', 'read:9102', 'fold:', 'blocked:9104,9105,9107', 'waiting:9101,9106']);
+  assert.deepEqual(await b.eval(groups), ['merge:9103', 'blocked:9104,9107', 'fold:', 'waiting:9101,9102,9105,9106']);
   assert.deepEqual([await pills(9101), await pills(9102)], [['run:🧹 queued'], ['run:🧹 queued']], 'the pill of the agent alone says why');
-  assert.equal(await b.eval(label), 'PRs (2)', 'the label no longer counts the green PR');
+  assert.equal(await b.eval(label), 'PRs (3)', 'the label counts neither the green PR nor the draft');
   expectedWakes.forEach((id) => db.prepare('DELETE FROM wakes WHERE id = ?').run(id));
   await b.eval(`${D}.load(true)`);
-  assert.deepEqual(await b.eval(groups), all, 'ready to merge again');
+  assert.deepEqual(await b.eval(groups), all, 'to merge and to read again');
   // spec: pr-view / Row of a PR / Gaps
   assert.deepEqual(await pills(9104), ['fail:conflict with the base branch', 'fail:changes requested', 'ask:2 unresolved threads', 'ask:gaps: the empty export is missing', 'run:checks running']);
   // spec: pr-view / Colors of the reasons / Two reasons
@@ -3640,14 +3647,16 @@ async function prChecks(b, url) {
   // spec: pr-view / Unblock from the row / Agent already expected
   // spec: pr-view / Ready for review from the row / Other steps
   const buttons = `[...document.querySelectorAll('[data-pr] .pr-side button')].map((x) => x.closest('[data-pr]').dataset.pr.slice(-4) + ':' + x.dataset.act)`;
-  assert.deepEqual(await b.eval(buttons), ['9102:pr-ready', '9104:unblock'], 'one action per row at most');
-  assert.equal(await b.eval(`${agentPill(9105, 'unblocker')}.textContent`), '🧹 queued');
+  assert.deepEqual(await b.eval(buttons), ['9104:unblock', '9102:pr-ready'], 'one action per row at most');
+  assert.equal(await b.eval(`${row(9105)}.dataset.step`), 'waiting', 'an agent is on the failed checks');
+  assert.deepEqual(await pills(9105), ['fail:checks failed', ':no crew review', 'run:🧹 queued'], 'the problem stays on the row');
 
   // spec: pr-view / Unblock from the row / Request on a blocked PR
   const n = calls().length;
   await b.eval(`${row(9104)}.querySelector('[data-act="unblock"]').click()`);
   await waitFor(b, `${agentPill(9104, 'unblocker')}.textContent === '🧹 queued' && !${row(9104)}.querySelector('[data-act="unblock"]')`, '👊 queued', 15000);
   assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM wakes WHERE kind = 'unblock-asked' AND state = 'pending' AND task_id = ?`).get(simple).n, 1);
+  await waitFor(b, `${row(9104)}.dataset.step === 'waiting'`, 'the request moves the PR to "Waiting"');
   assert.equal(calls().length, n, 'no session at the click');
 
   // spec: pr-view / Agent expected on a PR / Pending event
@@ -3720,16 +3729,17 @@ async function prChecks(b, url) {
   await group('epic');
   await waitFor(b, `document.querySelector('[data-pr-group="no-epic"]')`, 'groups by epic');
   assert.deepEqual(await b.eval(groups), [`epic-${epic}:9103`, 'no-epic:9101,9102,9104,9105,9106,9107']);
-  assert.equal(await b.eval(`${row(9104)}.querySelector('.pr-side > :not(template)').textContent`), 'Blocked', 'the step comes first');
+  assert.equal(await b.eval(`${row(9107)}.querySelector('.pr-side > :not(template)').textContent`), 'Blocked', 'the step comes first');
   await b.screenshot(path.join(OUT, 'prs-epic.png'));
   await group('step');
 
   // "Agent chosen", text filter: the label does not move.
   const pick = (v) => b.eval(`(() => { const s = document.querySelector('[data-filter="agent"]'); s.value = '${v}'; s.dispatchEvent(new Event('change')); })()`);
   await pick('captain');
-  await waitFor(b, `JSON.stringify(${groups}) === '["fold:","blocked:9105"]'`, 'PRs of the captain');
-  assert.equal(await b.eval(`document.querySelector('[data-prs-empty]').textContent`), 'No PR with these filters.');
-  assert.equal(await b.eval(label), 'PRs (3)', 'the label ignores the filter');
+  // spec: pr-view / Groups by next step / No PR that waits
+  await waitFor(b, `JSON.stringify(${groups}) === '["blocked:9105"]'`, 'PRs of the captain, no line "Not your turn"');
+  assert.equal(await b.eval(`document.querySelector('[data-prs-empty]').textContent`), '', 'a blocked PR is something to do');
+  assert.equal(await b.eval(label), 'PRs (5)', 'the label ignores the filter');
   const merged = `['merged-daily', 'merged-weekly'].map((k) => document.querySelector('[data-metric="' + k + '"]')?.innerText.replace(/\\s+/g, ' ').trim())`;
   const yesterday = weekday === 0 ? 0 : 1;
   const week = 2 + yesterday;
@@ -3745,7 +3755,7 @@ async function prChecks(b, url) {
   await b.eval(`document.getElementById('view-prs').click()`);
   await pick('');
   await b.eval(`${D}.query = 'export'`);
-  await waitFor(b, `JSON.stringify(${groups}) === '["fold:","blocked:9104"]'`, 'text filter');
+  await waitFor(b, `JSON.stringify(${groups}) === '["fold:","waiting:9104"]'`, 'text filter');
   await b.eval(`${D}.query = ''`);
 
   // The words of the pills are whole on a wide window, in both groupings: only a long text is cut.
@@ -3782,10 +3792,16 @@ async function prChecks(b, url) {
   await b.screenshot(path.join(OUT, 'prs-narrow.png'));
   await b.viewport(1400, 900);
 
-  // "Merged PR" leaves the view; "Nothing to read or merge"; the metrics follow the merges.
+  // "Merged PR" leaves the view; the metrics follow the merges.
   for (const x of [9101, 9102, 9103]) put(x, 'done', { state: 'merged', merged: noon(0) });
-  await waitFor(b, `document.querySelector('[data-prs-empty]').textContent === 'No PR waits for you.' && ${label} === 'PRs (0)'`, 'no PR to read or merge', 15000);
-  assert.deepEqual(await b.eval(groups), all.slice(2));
+  // spec: pr-view / Groups by next step / Nothing to read or merge
+  await waitFor(b, `${label} === 'PRs (2)'`, 'two blocked PRs left', 15000);
+  assert.equal(await b.eval(`document.querySelector('[data-prs-empty]').textContent`), '', 'a blocked PR waits for the operator');
+  assert.deepEqual(await b.eval(groups), ['blocked:9105,9107', 'fold:', 'waiting:9104,9106']);
+  [9105, 9107].forEach((n) => wake('unblocker', 'answer', null, link(n)));
+  await b.eval(`${D}.load(true)`);
+  await waitFor(b, `document.querySelector('[data-prs-empty]').textContent === 'No PR waits for you.' && ${label} === 'PRs (0)'`, 'every PR waits', 15000);
+  assert.deepEqual(await b.eval(groups), ['fold:', 'waiting:9104,9105,9106,9107']);
   await tabTo(b, 'activity');
   await waitFor(b, `document.querySelector('[data-metric="merged-daily"] strong').textContent === '5'`, 'merged PRs of the day');
   assert.equal(await b.eval(`window.__pwned === undefined`), true);

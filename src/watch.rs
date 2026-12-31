@@ -169,7 +169,9 @@ fn snapshot(conn: &Connection, key: &str) -> Result<Option<Snap>> {
         .optional()?)
 }
 
-/// The new snapshot of a PR. `UNKNOWN` keeps the conflict flag of the old snapshot.
+/// The new snapshot of a PR. `UNKNOWN` keeps the conflict flag of the old snapshot. A merged or closed
+/// PR keeps the checks, the conflict, the review and the counts of its last open reading: the default
+/// command does not read them any more, and a reopened PR is compared with them.
 fn snap_of(key: &str, r: &Read, old: Option<&Snap>) -> Snap {
     let conflict = match r.mergeable.as_str() {
         "CONFLICTING" => true,
@@ -177,7 +179,7 @@ fn snap_of(key: &str, r: &Read, old: Option<&Snap>) -> Snap {
         _ => old.is_some_and(|o| o.conflict),
     };
     let n = |v: u64| i64::try_from(v).unwrap_or(i64::MAX);
-    Snap {
+    let new = Snap {
         pr_key: key.to_string(),
         branch: r.branch.clone(),
         sha: r.sha.clone(),
@@ -193,6 +195,19 @@ fn snap_of(key: &str, r: &Read, old: Option<&Snap>) -> Snap {
         review: r.review.to_ascii_lowercase(),
         open_threads: n(r.open_threads),
         merged_at: r.merged_at.clone().filter(|d| !d.is_empty()),
+    };
+    match old {
+        Some(o) if new.state != "open" => Snap {
+            pr_key: new.pr_key,
+            branch: new.branch,
+            sha: new.sha,
+            state: new.state,
+            draft: new.draft,
+            title: new.title,
+            merged_at: new.merged_at,
+            ..o.clone()
+        },
+        _ => new,
     }
 }
 
@@ -1175,6 +1190,63 @@ mod tests {
             ["pr-opened", "pr-pushed", "pr-commented"],
             "reopened: differences since the last watch only"
         );
+    }
+
+    // spec: pr-watch / No event after the end of a PR / Checks and counts of a merged PR
+    // spec: pr-watch / No event after the end of a PR / PR reopened
+    #[test]
+    fn an_ended_pr_keeps_the_values_of_its_last_open_reading() {
+        let mut c = db::memory();
+        let mut watch = |r: &serde_json::Value| {
+            apply_reads(
+                &mut c,
+                "app",
+                &reads(std::slice::from_ref(r)),
+                "timer",
+                false,
+            )
+            .unwrap();
+            snapshot(&c, URL).unwrap().unwrap()
+        };
+        let mut open = read("fix/x");
+        open["checks"] = "SUCCESS".into();
+        open["mergeable"] = "CONFLICTING".into();
+        open["review"] = "APPROVED".into();
+        for (field, n) in [
+            ("comments", 4),
+            ("reviews", 2),
+            ("threads", 1),
+            ("thread_comments", 3),
+            ("open_threads", 1),
+        ] {
+            open[field] = n.into();
+        }
+        watch(&open);
+        let mut light = read("fix/x");
+        light["state"] = "CLOSED".into();
+        light["checks"] = "NONE".into();
+        light["mergeable"] = "UNKNOWN".into();
+        let s = watch(&light);
+        assert_eq!(
+            (s.state.as_str(), s.checks.as_str(), s.review.as_str()),
+            ("closed", "passed", "approved")
+        );
+        assert_eq!((s.conflict, s.comments, s.reviews), (true, 4, 2));
+        assert_eq!((s.threads, s.thread_comments, s.open_threads), (1, 3, 1));
+
+        // Reopened with the same discussion: nothing old comes back as an event.
+        let old = s;
+        let new = watch(&open);
+        assert_eq!(differences(Some(&old), &new, false), ["pr-opened"]);
+
+        light["state"] = "MERGED".into();
+        light["merged_at"] = "2026-12-31T10:00:00Z".into();
+        let s = watch(&light);
+        assert_eq!(
+            (s.state.as_str(), s.checks.as_str(), s.comments),
+            ("merged", "passed", 4)
+        );
+        assert_eq!(s.merged_at.as_deref(), Some("2026-12-31T10:00:00Z"));
     }
 
     /// "Restored database": the first watch fills the snapshot and records no wake.

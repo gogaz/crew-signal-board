@@ -76,13 +76,13 @@ not supported for the full install. Windows is not supported.
 
 ## A closer look
 
-**Every open pull request has a next step**: merge it, read it, or leave it to the crew. A blocked
-one says why, and shows the agent that is about to work on it. "Ready for review" takes a draft out
-of draft on GitHub, in two clicks.
+**Every open pull request has a next step**: merge it, unblock it, read it, or leave it to the crew.
+A blocked one says why, and one click asks an agent to work on it. A waiting one shows the checks or
+the agent that it waits for. "Ready for review" takes a draft out of draft on GitHub, in two clicks.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/prs-dark.png">
-  <img alt="The view PRs, one line per PR: ready to merge, drafts to read, then the blocked and waiting ones with their reasons and the agent expected" src="docs/images/prs.png">
+  <img alt="The view PRs, one line per PR: ready to merge, blocked with the reasons, drafts to read, then the waiting ones with the agent expected" src="docs/images/prs.png">
 </picture>
 
 **You see that the crew works**: the last pass of each agent, and what the board gained today and

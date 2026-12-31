@@ -11,7 +11,8 @@ facts that need no judgment (PR linked, PR merged), and turn each change of a PR
 The watch SHALL run the argv of the config key `pr_watch` once per repo of the registry, in its
 path, with `{github}` replaced by its slug, without a shell. The command SHALL print a JSON array,
 one object per PR of the operator, with the fields of the requirement "Fields of a PR". The default
-SHALL be one read-only GraphQL query of `gh` for the 100 PRs of `@me` updated last.
+SHALL be one read-only GraphQL query of `gh` for the open PRs of `@me` (100 at most) and the 100 PRs of
+`@me` closed or merged that were updated last.
 
 #### Scenario: Default
 - **WHEN** `config.json` has no `pr_watch` key
@@ -172,8 +173,9 @@ threads. One watch SHALL record each kind once per PR at most.
 ### Requirement: No event after the end of a PR
 A PR that is merged or closed gives work to no agent. The watch that sees a PR become merged or
 closed SHALL record `pr-merged` or `pr-closed` and no other event for this PR. A PR whose snapshot
-is already merged or closed MUST NOT record an event while it stays so; the watch SHALL still
-update its snapshot. A closed PR that is open again SHALL record `pr-opened`, then the differences
+is already merged or closed MUST NOT record an event while it stays so; its snapshot
+SHALL keep the checks, the conflict flag, the review state and the counts of its last reading as an open
+PR. A closed PR that is open again SHALL record `pr-opened`, then the differences
 since the last watch.
 
 #### Scenario: Review in the watch of the merge
@@ -187,6 +189,10 @@ since the last watch.
 #### Scenario: PR reopened
 - **WHEN** the snapshot of the PR 124 is closed, and the watch reads it open with a new head sha
 - **THEN** the watch records one `pr-opened` and one `pr-pushed` for the PR 124
+
+#### Scenario: Checks and counts of a merged PR
+- **WHEN** the snapshot of the PR 123 has passed checks and 4 comments, and the watch reads it merged with `"checks": "NONE"` and 0 comments
+- **THEN** its snapshot is merged, with its merge date, passed checks and 4 comments
 
 ### Requirement: First watch of a repo
 The first complete watch of a repo SHALL fill the snapshot and write the facts (links, merges), and
@@ -286,3 +292,24 @@ SHALL still count every review thread in `threads`, whoever opened it.
 #### Scenario: Thread opened by the operator
 - **WHEN** the operator opens a thread on a line of the PR 123
 - **THEN** the default command counts it in `threads`, and the watch records one `pr-thread-opened`
+
+### Requirement: Light reading of the ended PRs
+For a merged or closed PR, the default watch command SHALL ask the forge for its URL, title, state,
+draft flag, branch, head sha and merge date only. It SHALL give `UNKNOWN`, `NONE` or 0 for the other
+fields. It SHALL give each PR once, and MUST NOT give a light object for an open PR.
+
+#### Scenario: Merged PR
+- **WHEN** the PR 123 was merged and the default command reads it
+- **THEN** its object carries `MERGED` and its merge date, with `"checks": "NONE"` and 0 comments
+
+#### Scenario: PR in both lists
+- **WHEN** the forge lists the PR 123 with the open PRs and with the closed ones, because it was just merged
+- **THEN** the output holds one object for the PR 123
+
+#### Scenario: PR reopened a moment ago
+- **WHEN** the forge still lists the PR 124 with the closed PRs, and its state is open
+- **THEN** the output holds no light object for the PR 124
+
+#### Scenario: Open PR left aside
+- **WHEN** an open PR has no update while 120 other PRs are merged
+- **THEN** the default command still reads it

@@ -31,9 +31,9 @@ pub struct Facts<'a> {
     pub agent: bool,
 }
 
-/// The next step of an open PR, the first that applies: `blocked`, `waiting`, `read`, `merge`; and
-/// every reason that holds it, whatever the step. An expected agent holds a PR ready to merge only:
-/// a merge cannot be undone.
+/// The next step of an open PR: `waiting` when an agent is expected on it, whichever the agent, else
+/// the first that applies of `blocked`, `waiting`, `read`, `merge`; and every reason that holds it,
+/// whatever the step.
 pub fn step(f: &Facts) -> (&'static str, Vec<&'static str>) {
     let mut reasons = Vec::new();
     for (holds, reason) in [
@@ -53,20 +53,18 @@ pub fn step(f: &Facts) -> (&'static str, Vec<&'static str>) {
         (f.checks == "pending", "checks-running"),
         (f.verdict == "running", "review-running"),
         (f.verdict == "due", "review-due"),
+        (f.agent, "agent-expected"),
     ] {
         if holds {
             reasons.push(reason);
         }
     }
-    let step = if blocked {
+    let step = if blocked && !f.agent {
         "blocked"
     } else if !reasons.is_empty() {
         "waiting"
     } else if f.draft {
         "read"
-    } else if f.agent {
-        reasons.push("agent-expected");
-        "waiting"
     } else {
         "merge"
     };
@@ -89,7 +87,7 @@ pub struct Row {
     pub verdict: String,
     /// Reason of the verdict of the head sha: text of an agent.
     pub verdict_reason: String,
-    /// The agents at work on the PR or about to be. They turn the step `merge` into `waiting`.
+    /// The agents at work on the PR or about to be. With one, the step is `waiting`.
     pub agents: Vec<Expected>,
 }
 
@@ -375,17 +373,6 @@ mod tests {
             };
             assert_eq!(step(&f), ("merge", vec![]), "no review expected: {f:?}");
         }
-        let f = Facts { agent: true, ..f };
-        assert_eq!(step(&f), ("waiting", vec!["agent-expected"]));
-        assert_eq!(step(&Facts { draft: true, ..f }), ("read", vec![]));
-        assert_eq!(
-            step(&Facts {
-                conflict: true,
-                ..f
-            }),
-            ("blocked", vec!["conflict"]),
-            "the agent adds no reason to another step"
-        );
         let f = facts();
         assert_eq!(
             step(&Facts {
@@ -395,6 +382,35 @@ mod tests {
             .0,
             "merge"
         );
+    }
+
+    // spec: pr-view / A PR waits for its expected agent / Agent expected on a green PR
+    // spec: pr-view / A PR waits for its expected agent / Agent expected on a green draft
+    // spec: pr-view / A PR waits for its expected agent / Agent expected on a PR with a problem
+    #[test]
+    fn an_expected_agent_wins_over_every_step() {
+        let f = Facts {
+            agent: true,
+            ..facts()
+        };
+        let draft = Facts { draft: true, ..f };
+        let threads = Facts {
+            open_threads: 1,
+            checks: "pending",
+            ..f
+        };
+        assert_eq!(step(&f), ("waiting", vec!["agent-expected"]));
+        assert_eq!(step(&draft), ("waiting", vec!["agent-expected"]));
+        assert_eq!(
+            step(&threads),
+            (
+                "waiting",
+                vec!["open-threads", "checks-running", "agent-expected"]
+            )
+        );
+        for (f, former) in [(f, "merge"), (draft, "read"), (threads, "blocked")] {
+            assert_eq!(step(&Facts { agent: false, ..f }).0, former);
+        }
     }
 
     fn registry(review: bool) -> Registry {
@@ -512,11 +528,12 @@ mod tests {
         let held = wakes::holds(c, &cfg, now, local).unwrap();
         let rows = open(c, &registry(true), &held).unwrap();
         let row = rows.iter().find(|r| r.pr == PR).unwrap();
-        assert_eq!(
-            row.step, "waiting",
-            "the agent adds no reason to a waiting PR"
-        );
-        assert_eq!(row.reasons, ["review-due"]);
+        assert_eq!(row.step, "waiting");
+        let mut reasons = vec!["review-due"];
+        if !row.agents.is_empty() {
+            reasons.push("agent-expected");
+        }
+        assert_eq!(row.reasons, reasons);
         row.agents
             .iter()
             .map(|a| format!("{} {} {}", a.agent, a.state, a.hold).trim().into())

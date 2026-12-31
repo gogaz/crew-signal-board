@@ -1278,25 +1278,25 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   (`src/prs.rs`) holds one object per open PR of the snapshot, the oldest head sha first: `pr`,
   `repo`, `title`, `sha_at`, `draft`, `open_threads`, `task` (a task in review first, else the most
   recent one, or `null`), `step`, `reasons`, `verdict` (review of the head sha: `ok`, `gaps`, `failed`,
-  `running`, `due`, `none`), `verdict_reason` (text of an agent) and `agents` (see below). `step` is the first that applies:
+  `running`, `due`, `none`), `verdict_reason` (text of an agent) and `agents` (see below). `step` is `waiting` when `agents` is not empty, else the first that applies:
 
   | Step | When | Reasons |
   |---|---|---|
-  | `blocked` | Somebody must act on the PR | `conflict`, `checks-failed`, `no-checks`, `changes-requested`, `open-threads`, `gaps` |
+  | `blocked` | The PR has a problem and no agent is expected on it | `conflict`, `checks-failed`, `no-checks`, `changes-requested`, `open-threads`, `gaps` |
   | `waiting` | The next fact comes by itself | `checks-running`, `review-running`, `review-due`, `agent-expected` |
   | `read` | A draft | |
   | `merge` | Any other PR | |
 
   `no-checks`: no check ran on the head commit, and another PR of the repo in the snapshot has checks.
   `reasons` carries every reason that holds, so a blocked PR also names its running checks.
-  `agent-expected`: a PR that would be `merge` and has an item in `agents`. It appears alone, never
-  on another step, and the page draws no pill for it: the pill of the agent says it.
+  `agent-expected`: the PR has an item in `agents`. It joins the other reasons, and the page draws no
+  pill for it: the pill of the agent says it.
   `review-due` follows `reviews::expected`: the rule of the review pawns without its settle delay and
   its locks, which only delay a review. A PR without a verdict and without an expected review does not
-  wait: its row says "no crew review", or "No linked task" when it has no task. `prGroups` builds the blocks (`data-pr-group`: `merge`, `read`,
-  `fold` for "Not your turn", then `blocked` and `waiting` once unfolded; or `epic-<id>` and
+  wait: its row says "no crew review", or "No linked task" when it has no task. `prGroups` builds the blocks (`data-pr-group`: `merge`,
+  `blocked`, `read`, `fold` for "Not your turn", then `waiting` once unfolded; or `epic-<id>` and
   `no-epic`), `prRows` the rows (`data-pr`, `data-step`) with the agent and text filters. The label
-  (`prsForMe`) counts `merge` and `read` without the filters. `sessionStorage` keeps
+  (`prsForMe`) counts `merge`, `blocked` and `read` without the filters. `sessionStorage` keeps
   `csb-prs-grouping` and `csb-prs-unfolded`. A title is text (`x-text`); an empty one (before the
   first watch after v18) shows the title of the task. `prAge` gives the age of the row (`data-pr-age`)
   from `sha_at` and the clock of the page: full days, hours under one day, minutes under
@@ -1309,18 +1309,19 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   `queued`: a pending wake with the same match, and its hold (`wakes::holds`). `running` wins; of
   several wakes, one that nothing holds wins, else the oldest gives the hold. The kind `scheduled`
   gives no item: a scheduled pass names no PR. A review at work gives none: `review-running` says it.
-  An expected agent turns `merge` into `waiting`, and changes no other step: a merge cannot be undone.
+  Any item gives the step `waiting`, whichever the agent and whatever the other reasons, a draft
+  included: the rule names no agent, so a resident of `local/` counts like the others.
 
   `prPills` gives the pills of a row (`data-pr-pill`): the reasons with their tone (`PR_REASONS`:
   `fail` red, `ask` orange, `run` blue, none gray), then the agents. A queued `review` hides "review to
-  come". A blocked row carries 👊 of `actions(task)`, unless its agent is expected. A row of the step
+  come". A blocked row, where no agent is expected, carries 👊 of `actions(task)`. A row of the step
   `read` carries "Ready for review" (`data-act="pr-ready"`, `confirmTwice`, `POST /api/prs/ready`). The
   page keeps "Asked" in memory (`prAsked`) until the row is no longer a draft; a reload forgets it, and
   a second run on a PR that is ready changes nothing.
 - **Merged PRs** (cards `merged-daily` and `merged-weekly` of the feed): `merged_prs` counts the rows `merged` of `prs` on
   the day of `merged_at`, in local time, with or without a task, whatever the agent filter; a week
   runs from Monday to Sunday. The version of `/api/board` carries the local day, so the counts turn at
-  midnight. They depend on the 100 PRs that the watch reads: a merge that it never read is missing.
+  midnight. They depend on the 100 ended PRs that the watch reads: a merge that it never read is missing.
 - **Zones of the operator**: "Decisions to make" and "To do" stand above `<main>` and show in the view
   "Tasks" only (`x-show`: a draft answer survives a change of view). The outages show in every view. `needs` counts the shown questions and to-dos: at 0, the line `data-needs-none` ("Nothing
   needs you") replaces both zones. The header counts each kind that is not at 0
@@ -2166,17 +2167,22 @@ pass did not receive it.
 `src/watch.rs`, step 2 of the tick. For each repo of the registry, the watch runs the argv of
 `pr_watch` (config) in the `path` of the repo, `{github}` replaced by its slug, without a shell,
 timeout 60 seconds (process group killed at the limit, `collect::execute`). The default is one
-read-only `gh api graphql` query (`config::PR_WATCH_QUERY` and `PR_WATCH_JQ`) with the search
-`repo:{github} is:pr author:@me sort:updated-desc`, 100 results. It reads the rollup of the checks
+read-only `gh api graphql` query (`config::PR_WATCH_QUERY` and `PR_WATCH_JQ`) with two searches of 100
+results each, `repo:{github} is:pr author:@me sort:updated-desc` with `is:open` and with `is:closed`
+(merged or closed). An ended PR gives its URL, title, state, draft flag, branch, head sha and merge
+date only, with neutral values in the other fields: these details serve nothing, and with them for 100
+PRs GitHub cuts the query at about 11 seconds. The filter gives each PR once, and drops an open PR of
+the closed list (the search index can be late). For an open PR, the query reads the rollup of the checks
 of the head commit with the counts of its contexts by state (`statusCheckRollup{state
 contexts{checkRunCountsByState statusContextCountsByState}}`), the check suites of this commit with
-their workflow, their date and their conclusion, and the last opinion of each reviewer. Its filter gives `PENDING` while a
+their workflow, their run number and their conclusion, and the last opinion of each reviewer. Its filter gives `PENDING` while a
 check run is `QUEUED`, `IN_PROGRESS`, `WAITING` or `PENDING`, or a status context is `PENDING`,
 even when the forge already says `FAILURE` because another check failed; else the rollup state. A
 status context `EXPECTED` (a required check that never started) does not count as running. The forge
 keeps a cancelled run in the rollup, so a check that was only restarted reads `FAILURE` there. The
 filter gives `SUCCESS` when the cancelled runs are the only failure of the rollup and a newer run of
-the same workflow, not cancelled, replaced each of them; a run cancelled by hand stays a failure.
+the same workflow (a higher run number: two runs of one push can have the same date), not cancelled,
+replaced each of them; a run cancelled by hand stays a failure.
 The opinion of a bot does not count in `review`. `comments` and `reviews` leave out the ones that the
 account of `gh` wrote (`viewerDidAuthor`, over the last 100): the agents share this account.
 
@@ -2198,7 +2204,8 @@ tick, shows no banner. The log of the tick names each failure.
 
 Snapshot (`prs`): `checks` is `passed` for `SUCCESS`, `pending` for `PENDING` and `EXPECTED`,
 `none` for `NONE`, `failed` for any other value; `conflict` follows `mergeable`, and `UNKNOWN`
-keeps the old flag. `title`, `review`, `open_threads` and `merged_at` serve the view "PRs" and record
+keeps the old flag. A merged or closed PR keeps the checks, the conflict, the review and the counts of
+its last open reading, also with a custom command: a reopened PR is compared with them. `title`, `review`, `open_threads` and `merged_at` serve the view "PRs" and record
 no event.
 
 Facts, written through `db::update_fact` (the update of `update_task` without the refusal of a link
@@ -2238,8 +2245,8 @@ watch of a repo (no row of this repo in `prs`) fills the snapshot and writes the
 no wake event (a restored database or a new install: the board did not see the PRs change); a repo
 where the operator has no PR yet counts as watched for the first time until its first PR.
 
-Limits: a PR that leaves the 100 most recently updated is no longer read (the watch never treats an
-absent PR as a change); a PR with more than 100 review threads undercounts the replies
+Limits: beyond 100 open PRs, the ones updated last are read. When more than 100 PRs end while the
+watch is off, the oldest stay open in the snapshot (the watch never treats an absent PR as a change); a PR with more than 100 review threads undercounts the replies
 (`thread_comments` sums the first 100 threads). At one tick every 2 minutes, 30 queries per hour and
 per repo, far under the GraphQL limit of 5,000 points per hour.
 

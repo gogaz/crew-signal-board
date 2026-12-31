@@ -575,10 +575,12 @@ fn ready_calls(r: &Root) -> Vec<String> {
         .collect()
 }
 
-// spec: pr-view / Agent expected on a PR ready to merge / Agent expected on a green PR
-// spec: pr-view / Agent expected on a PR ready to merge / Agent expected on a green draft
+// spec: pr-view / A PR waits for its expected agent / Agent expected on a green PR
+// spec: pr-view / A PR waits for its expected agent / Agent expected on a green draft
+// spec: pr-view / A PR waits for its expected agent / Agent expected on a PR with a problem
+// spec: pr-view / A PR waits for its expected agent / Any agent
 #[test]
-fn an_expected_agent_holds_a_pr_ready_to_merge_only() {
+fn a_pr_waits_for_its_expected_agent() {
     let r = draft_root("agent-expected");
     let s = start(&r);
     let tok = token(s.port);
@@ -594,26 +596,46 @@ fn an_expected_agent_holds_a_pr_ready_to_merge_only() {
         let agents = row["agents"].as_array().unwrap().len();
         (row["step"].clone(), row["reasons"].clone(), agents)
     };
-    let none = serde_json::json!([]);
-    assert_eq!(step(2), ("merge".into(), none.clone(), 0));
-    for n in [1, 2] {
+    let expect = |agent: &str, n: i64| {
         sql(
             &r,
             &format!(
-                "INSERT INTO wakes (agent, kind, ref_url, at) VALUES ('unblocker', 'answer', \
+                "INSERT INTO wakes (agent, kind, ref_url, at) VALUES ('{agent}', 'answer', \
                  'https://github.com/acme/app/pull/{n}', '2026-12-10T10:00:00Z');"
             ),
         );
-    }
+    };
+    let none = serde_json::json!([]);
     let held = serde_json::json!(["agent-expected"]);
+    assert_eq!(step(1), ("read".into(), none.clone(), 0));
+    assert_eq!(step(2), ("merge".into(), none.clone(), 0));
+    expect("unblocker", 1);
+    expect("unblocker", 2);
+    assert_eq!(step(1), ("waiting".into(), held.clone(), 1), "draft");
     assert_eq!(step(2), ("waiting".into(), held, 1), "out of draft");
-    assert_eq!(
-        step(1),
-        ("read".into(), none.clone(), 1),
-        "a draft keeps its step"
-    );
     sql(&r, "DELETE FROM wakes;");
-    assert_eq!(step(2), ("merge".into(), none, 0), "no agent any more");
+    assert_eq!(step(1), ("read".into(), none.clone(), 0), "read again");
+    assert_eq!(step(2), ("merge".into(), none, 0), "merge again");
+
+    let set = |col: &str, v: i64| {
+        sql(
+            &r,
+            &format!("UPDATE prs SET {col} = {v} WHERE pr_key LIKE '%/pull/2';"),
+        );
+    };
+    set("open_threads", 1);
+    expect("unblocker", 2);
+    let both = serde_json::json!(["open-threads", "agent-expected"]);
+    assert_eq!(step(2), ("waiting".into(), both, 1), "open thread");
+    sql(&r, "DELETE FROM wakes;");
+    let thread = serde_json::json!(["open-threads"]);
+    assert_eq!(step(2), ("blocked".into(), thread, 0), "nobody on it");
+
+    set("open_threads", 0);
+    set("conflict", 1);
+    expect("captain", 2);
+    let both = serde_json::json!(["conflict", "agent-expected"]);
+    assert_eq!(step(2), ("waiting".into(), both, 1), "not the agent of 👊");
 }
 
 const READY: &str = "/api/prs/ready";

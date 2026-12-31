@@ -95,7 +95,7 @@ var DIFF_CONTEXT = 2;
 // of a view is `#<id>-view`, built only while the view is active.
 var VIEWS = [
   ['tasks', 'Tasks', 'What needs you, then where the work stands: the epics, the tasks, the strongest signals'],
-  ['prs', 'PRs', 'The open PRs by next step. The number counts the ones that wait for you: to merge or to read'],
+  ['prs', 'PRs', 'The open PRs by next step. The number counts the ones that wait for you: to merge, blocked or to read'],
   ['agents', 'Agents', 'What the agents see and do: activity and events, signals, results, memory, schedules'],
 ];
 // Filter of the task table: id, label, states. Each state is in one choice. The first one is the default.
@@ -105,14 +105,14 @@ var TASK_FILTERS = [
   ['closed', 'Closed', ['merged', 'ignored']],
 ];
 // Next steps of an open PR (same list as `prs::step`), in the order of the groups: id, title of the
-// group, words on a row. The last two are not the turn of the operator.
+// group, words on a row, icon of the title. The last one is not the turn of the operator.
 var PR_STEPS = [
-  ['merge', 'Ready to merge', 'Ready to merge'],
-  ['read', 'Drafts to read', 'Draft to read'],
-  ['blocked', 'Blocked', 'Blocked'],
-  ['waiting', 'Waiting', 'Waiting'],
+  ['merge', 'Ready to merge', 'Ready to merge', '🚀'],
+  ['blocked', 'Blocked', 'Blocked', '🚧'],
+  ['read', 'Drafts to read', 'Draft to read', '📖'],
+  ['waiting', 'Waiting', 'Waiting', '⏳'],
 ];
-var PR_TURN = ['merge', 'read'];
+var PR_TURN = ['merge', 'blocked', 'read'];
 // Tone (class of the pill) and words of each reason of `/api/board` that holds a PR, then of the
 // verdicts that give a pill. `fail`: the PR cannot go on. `ask`: something to answer. `run`: a
 // machine is at work or comes. `open-threads` and `gaps` carry more: see `prPills`.
@@ -129,8 +129,6 @@ var PR_REASONS = {
   none: ['', 'no crew review'],
   failed: ['ask', 'review failed'],
 };
-// Tone of the counts of the line "Not your turn".
-var PR_COUNT_TONES = { blocked: 'fail', waiting: 'run' };
 // Full days without a commit from which the age of a PR is orange.
 var PR_OLD_DAYS = 7;
 // Groups of the view "PRs": id, label.
@@ -1071,13 +1069,11 @@ function board() {
         var task = p.task ? self.task(p.task) : null;
         var epic = self.epicOf(task) || null;
         var number = p.pr.match(/\/pull\/(\d+)$/);
-        var unblocker = self.prAgent('unblock');
-        // The pill of the agent of 👊 replaces its button.
-        var expected = !!unblocker && p.agents.some(function (a) { return a.agent === unblocker.name; });
         return { key: p.pr, step: p.step, task: task, unlinked: !p.task, epic: epic, ref: number ? '#' + number[1] : p.pr,
           title: p.title || (task && task.title) || '', pills: self.prPills(p), age: self.prAge(p.sha_at),
           stepWords: PR_STEPS.filter(function (s) { return s[0] === p.step; })[0][2],
-          unblock: p.step === 'blocked' && task && !expected ? self.actions(task).filter(function (a) { return a.act === 'unblock'; }) : [] };
+          // No agent is expected on a blocked PR: the pill of the agent of 👊 replaces its button.
+          unblock: p.step === 'blocked' && task ? self.actions(task).filter(function (a) { return a.act === 'unblock'; }) : [] };
       }).filter(function (r) {
         if (self.selected && !(r.task && r.task.agent === self.selected)) return false;
         return !q || [r.title, r.key, r.pills.map(function (x) { return x.text; }).join(' '), r.task ? r.task.title : '', r.epic ? r.epic.title : ''].join(' ').toLowerCase().indexOf(q) >= 0;
@@ -1085,7 +1081,7 @@ function board() {
     },
 
     // Blocks of the view "PRs". By step: the turn of the operator, then the line "Not your turn"
-    // (`fold`) and, once unfolded, its two groups. By epic: every row, the PRs without an epic last.
+    // (`fold`) and, once unfolded, "Waiting". By epic: every row, the PRs without an epic last.
     get prGroups() {
       var self = this;
       var rows = self.prRows;
@@ -1101,13 +1097,13 @@ function board() {
         return alone.length ? groups.concat({ key: 'no-epic', title: 'No epic', rows: alone }) : groups;
       }
       var of = PR_STEPS.map(function (s) {
-        return { key: s[0], title: s[1], rows: rows.filter(function (r) { return r.step === s[0]; }) };
+        return { key: s[0], title: s[1], icon: s[3], rows: rows.filter(function (r) { return r.step === s[0]; }) };
       }).filter(function (g) { return g.rows.length; });
       var mine = of.filter(function (g) { return PR_TURN.indexOf(g.key) >= 0; });
       var others = of.filter(function (g) { return PR_TURN.indexOf(g.key) < 0; });
       if (!others.length) return mine;
       var fold = { key: 'fold', fold: true, rows: [],
-        counts: others.map(function (g) { return { key: g.key, tone: PR_COUNT_TONES[g.key], text: g.rows.length + ' ' + g.title.toLowerCase() }; }) };
+        counts: others.map(function (g) { return { key: g.key, tone: 'run', text: g.rows.length + ' ' + g.title.toLowerCase() }; }) };
       return mine.concat(fold, self.prsUnfolded ? others : []);
     },
 

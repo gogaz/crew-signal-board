@@ -24,10 +24,11 @@ task, in or out of an epic. A PR that is merged or closed SHALL leave the view a
 - **THEN** its row leaves the view at the next refresh
 
 ### Requirement: Next step of a PR
-Each open PR SHALL have one next step, the first that applies: `blocked` (a conflict, failed
+Each open PR SHALL have one next step, the first that applies: `waiting` when an agent is expected on
+it, `blocked` (a conflict, failed
 checks, no check on its head commit in a repo with checks, changes requested, an unresolved thread,
 or the verdict `gaps` on its head sha), `waiting`
-(checks that run, a review that runs or is due on its head sha, or an agent expected on a PR out of draft), `read` (a draft), `merge` (any
+(checks that run, or a review that runs or is due on its head sha), `read` (a draft), `merge` (any
 other PR). `/api/board` SHALL carry this step and every reason that holds the PR. A repo has checks
 when the snapshot of at least one of its PRs carries checks other than `none`.
 
@@ -64,22 +65,30 @@ when the snapshot of at least one of its PRs carries checks other than `none`.
 - **THEN** the missing checks do not hold a PR of this repo: its next step can be `merge`
 
 ### Requirement: Groups by next step
-The view SHALL open with the groups "Ready to merge" and "Drafts to read", in this order, each with
-its count, then a zone "Not your turn" that holds "Blocked" and "Waiting". This zone SHALL be
-folded by default, with its counts on its line. Its folded state SHALL stay for the session of the
-browser tab. An empty group SHALL be hidden. In a group, the PR whose head sha is the oldest SHALL
+The view SHALL open with the groups "Ready to merge", "Blocked" and "Drafts to read", in this order,
+each with its count and its rows, then a zone "Not your turn" that holds "Waiting". Only this zone
+SHALL be folded by default, with its count on its line. Its folded state SHALL stay for the session of
+the browser tab. An empty group SHALL be hidden. In a group, the PR whose head sha is the oldest SHALL
 come first.
 
 #### Scenario: PRs with nothing to do
 - **WHEN** 3 PRs are blocked and 1 waits for its checks
-- **THEN** the view shows one line "Not your turn" with "3 blocked" and "1 waiting", and none of their rows
+- **THEN** the view shows the 3 rows of "Blocked", then one line "Not your turn" with "1 waiting", without the row that waits
+
+#### Scenario: Order of the groups
+- **WHEN** a PR is ready to merge, a PR is blocked and a draft is to read
+- **THEN** "Blocked" stands under "Ready to merge" and above "Drafts to read"
+
+#### Scenario: No PR that waits
+- **WHEN** a PR is blocked and no PR has the step `waiting`
+- **THEN** the view shows no line "Not your turn"
 
 #### Scenario: Unfolded zone
 - **WHEN** the operator unfolds "Not your turn" and the page refreshes
-- **THEN** the rows of "Blocked" and "Waiting" stay visible
+- **THEN** the rows of "Waiting" stay visible
 
 #### Scenario: Nothing to read or merge
-- **WHEN** no PR has the step `merge` or `read`
+- **WHEN** no PR has the step `merge`, `blocked` or `read`
 - **THEN** the view says "No PR waits for you."
 
 ### Requirement: Row of a PR
@@ -123,10 +132,11 @@ button. Outside 👊 and "Ready for review", no row of the view SHALL carry an a
 #### Scenario: Request on a blocked PR
 - **WHEN** the operator clicks 👊 on the row of a blocked PR
 - **THEN** the request is queued, the pill "👊 queued" replaces the button, and no session starts
+- **AND** the next step of the PR is `waiting`
 
 #### Scenario: Agent already expected
-- **WHEN** a pending answer already wakes the agent of 👊 for a blocked PR
-- **THEN** its row shows the pill "👊 queued" and no 👊 button
+- **WHEN** a pending answer already wakes the agent of 👊 for a PR with failed checks
+- **THEN** its next step is `waiting`, and its row shows the pill "👊 queued" and no 👊 button
 
 ### Requirement: Groups by epic
 The view SHALL carry a switch "Next step" (the default) and "Epic". "Epic" SHALL show one group per
@@ -138,10 +148,11 @@ The choice SHALL stay for the session of the browser tab.
 - **THEN** the group of the epic 82 shows the 5 rows, and 3 of them read "Blocked"
 
 ### Requirement: Count of the view
-The label of the view "PRs" SHALL carry the number of PRs whose next step is `merge` or `read`.
+The label of the view "PRs" SHALL carry the number of PRs whose next step is `merge`, `blocked` or
+`read`.
 
 #### Scenario: PRs that wait for an agent
-- **WHEN** 14 PRs are open, 10 with the step `merge` or `read` and 4 with another step
+- **WHEN** 14 PRs are open, 8 with the step `merge` or `read`, 2 with the step `blocked` and 4 with the step `waiting`
 - **THEN** the label reads "PRs (10)"
 
 ### Requirement: Filters of the view
@@ -190,8 +201,8 @@ pills and the buttons SHALL go under the title. The view MUST NOT scroll sideway
 ### Requirement: Colors of the reasons
 Each reason SHALL be a pill with its words. Red: conflict, checks failed, changes requested. Orange:
 unresolved threads, gaps with the reason of the reviewer, review failed. Blue: checks running, review
-running, review to come, expected agent. Gray: no crew review. The counts of "Blocked" and "Waiting"
-SHALL be red and blue. The color MUST NOT be the only sign of a state.
+running, review to come, expected agent. Gray: no crew review. The count of
+"Waiting" on the line "Not your turn" SHALL be blue. The color MUST NOT be the only sign of a state.
 
 #### Scenario: Two reasons
 - **WHEN** a PR has changes requested and 2 unresolved threads
@@ -199,7 +210,7 @@ SHALL be red and blue. The color MUST NOT be the only sign of a state.
 
 #### Scenario: Counts of the folded zone
 - **WHEN** 3 PRs are blocked and 1 waits
-- **THEN** the line "Not your turn" shows "3 blocked" in red and "1 waiting" in blue
+- **THEN** the line "Not your turn" shows "1 waiting" in blue, and no count of the blocked PRs
 
 ### Requirement: Ready for review from the row
 The row of a PR with the step `read` SHALL carry the button "Ready for review". The first click SHALL
@@ -250,8 +261,7 @@ A row SHALL show one pill for each agent expected on its PR, with the icon of th
 "running" (its session holds an event of this PR or of its task, or a pawn holds the lock) or
 "queued" (such an event waits). "running" SHALL win over "queued" for the same agent. The tooltip
 SHALL name the agent and what holds a queued event, without a time. The scheduled pass of an agent
-SHALL give no pill. An expected agent SHALL change the step of a PR only from `merge` to
-`waiting`.
+SHALL give no pill.
 
 #### Scenario: Pending event
 - **WHEN** an answer waits for the agent `unblocker` on a PR, held by its interval
@@ -277,11 +287,11 @@ SHALL give no pill. An expected agent SHALL change the step of a PR only from `m
 - **WHEN** only a scheduled pass of the skipper of the epic 141 waits
 - **THEN** the rows of the PRs of the epic 141 show no pill for this skipper
 
-### Requirement: Agent expected on a PR ready to merge
-A PR whose next step would be `merge` SHALL have the step `waiting` while an agent is expected on it,
-running or queued, whatever holds its event. `/api/board` SHALL then give the reason
-`agent-expected`, and the pill of the agent SHALL say it on the row. The step of any other PR, a draft
-included, SHALL NOT change.
+### Requirement: A PR waits for its expected agent
+A PR SHALL have the step `waiting` while an agent is expected on it, running or queued, whichever the
+agent, whatever holds its event and whatever the other reasons of the PR. A draft follows the same
+rule. `/api/board` SHALL then add the reason `agent-expected` to the others, and the pill of the
+agent SHALL say it on the row.
 
 #### Scenario: Agent expected on a green PR
 - **WHEN** an event waits for the agent `unblocker` on a green PR out of draft
@@ -290,7 +300,17 @@ included, SHALL NOT change.
 
 #### Scenario: Agent expected on a green draft
 - **WHEN** an event waits for the agent `unblocker` on a green draft
-- **THEN** its next step is still `read`, and its row shows the pill of the agent
+- **THEN** its next step is `waiting`, and its row shows the pill of the agent
+- **AND** its next step is `read` again once no agent is expected on it
+
+#### Scenario: Agent expected on a PR with a problem
+- **WHEN** an event waits for an agent on a PR with an unresolved thread
+- **THEN** its next step is `waiting`, and its reasons name both the thread and the expected agent
+- **AND** its next step is `blocked` once no agent is expected on it and the thread is still open
+
+#### Scenario: Any agent
+- **WHEN** an event waits for the agent `captain`, which is not the agent of 👊, on a PR with a conflict
+- **THEN** its next step is `waiting`
 
 ### Requirement: Age of the last commit
 Each row SHALL show the number of full days since the watch first read the head sha of its PR. Before

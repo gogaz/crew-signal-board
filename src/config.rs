@@ -954,10 +954,12 @@ impl BackupConfig {
 fn default_port() -> u16 {
     8737
 }
-/// GraphQL query of the default PR watch: the 100 PRs of the search `$q`, with the fields of the
-/// output contract (`docs/ARCHITECTURE.md`, PR watch). The rollup of the head commit comes with the
+/// GraphQL query of the default PR watch: the PRs of the search `$open` with the fields of the output
+/// contract (`docs/ARCHITECTURE.md`, PR watch), and the last 100 of the search `$closed` with the few
+/// fields that tell the end of a PR. The forge cuts a query that reads 100 PRs in full. The rollup of the head commit comes with the
 /// counts of its check runs and of its status contexts by state.
-pub const PR_WATCH_QUERY: &str = "query($q:String!){search(query:$q,type:ISSUE,first:100){nodes{\
+pub const PR_WATCH_QUERY: &str = "query($open:String!,$closed:String!){\
+    open:search(query:$open,type:ISSUE,first:100){nodes{\
     ... on PullRequest{url title state isDraft headRefName headRefOid mergeable mergedAt \
     comments(last:100){totalCount nodes{viewerDidAuthor}} \
     reviews(last:100){totalCount nodes{viewerDidAuthor}} \
@@ -965,24 +967,29 @@ pub const PR_WATCH_QUERY: &str = "query($q:String!){search(query:$q,type:ISSUE,f
     reviewThreads(first:100){totalCount nodes{isResolved comments{totalCount}}} \
     commits(last:1){nodes{commit{statusCheckRollup{state contexts{\
     checkRunCountsByState{state count} statusContextCountsByState{state count}}} \
-    checkSuites(first:100){nodes{conclusion createdAt workflowRun{workflow{name}}}}}}}}}}}";
+    checkSuites(first:100){nodes{conclusion workflowRun{runNumber workflow{name}}}}}}}}}} \
+    closed:search(query:$closed,type:ISSUE,first:100){nodes{\
+    ... on PullRequest{url title state isDraft headRefName headRefOid mergedAt}}}}";
 
 /// Filter of the default PR watch: one JSON array with the field names of csb, not those of `gh`.
 /// `checks` is `PENDING` while a check run is queued, in progress, waiting or pending, or a status
 /// context is pending, even when another check already failed; else the rollup of the forge. A
 /// status context `EXPECTED` (a required check that never started) does not count as running.
 /// A rollup that fails only for cancelled runs is `SUCCESS` when a newer run of the same workflow
-/// replaced each of them: the forge keeps the cancelled run in the rollup of the commit. `review` is
+/// replaced each of them: the forge keeps the cancelled run in the rollup of the commit. The number
+/// of the run gives the order: two runs of one push can have the same date. `review` is
 /// the last opinion of each person; the opinion of a bot does not count. `comments` and `reviews`
 /// leave out the ones of the account that runs `gh`: the agents write with it, and the reply of an
 /// agent in a thread counts as a review for the forge.
+/// An ended PR (`closed`) carries its light fields only, and neutral values for the others. The index
+/// of the forge can be late: an open PR of `closed` is dropped, and a PR of both lists comes once.
 /// It runs under the `jq` of `gh` (gojq) and under `jq`: no builtin that one of them lacks.
 pub const PR_WATCH_JQ: &str = "def others: .totalCount - ([(.nodes // [])[] | \
-    select(.viewerDidAuthor)] | length); [.data.search.nodes[] | select(.url != null) | \
+    select(.viewerDidAuthor)] | length); [(.data.open.nodes[] | select(.url != null) | \
     (.commits.nodes[0].commit) as $c | $c.statusCheckRollup as $r | \
     [($r.contexts.checkRunCountsByState // [])[], ($r.contexts.statusContextCountsByState // [])[] \
       | select(.count > 0) | .state] as $s | \
-    [($c.checkSuites.nodes // [])[] | {w: .workflowRun.workflow.name, at: .createdAt, \
+    [($c.checkSuites.nodes // [])[] | {w: .workflowRun.workflow.name, n: .workflowRun.runNumber, \
       off: (.conclusion == \"CANCELLED\")}] as $runs | \
     [$runs[] | select(.off)] as $off | \
     [.latestOpinionatedReviews.nodes[] | select(.author.__typename != \"Bot\") | .state] as $o | \
@@ -996,14 +1003,18 @@ pub const PR_WATCH_JQ: &str = "def others: .totalCount - ([(.nodes // [])[] | \
           or . == \"NEUTRAL\") \
         and ($off | length) > 0 \
         and all($off[]; . as $x | $x.w != null and any($runs[]; \
-          .w == $x.w and .at > $x.at and (.off | not))) then \"SUCCESS\" \
+          .w == $x.w and .n > $x.n and (.off | not))) then \"SUCCESS\" \
       else ($r.state // \"NONE\") end), \
     comments: (.comments | others), reviews: (.reviews | others), \
     review: (if any($o[]; . == \"CHANGES_REQUESTED\") then \"CHANGES_REQUESTED\" \
       elif any($o[]; . == \"APPROVED\") then \"APPROVED\" else \"NONE\" end), \
     threads: .reviewThreads.totalCount, \
     thread_comments: ([.reviewThreads.nodes[].comments.totalCount] | add // 0), \
-    open_threads: ([.reviewThreads.nodes[] | select(.isResolved | not)] | length)}]";
+    open_threads: ([.reviewThreads.nodes[] | select(.isResolved | not)] | length)}), \
+    (.data.closed.nodes[] | select(.url != null and .state != \"OPEN\") | {url, title, state, \
+    draft: .isDraft, branch: .headRefName, sha: .headRefOid, mergeable: \"UNKNOWN\", \
+    merged_at: .mergedAt, checks: \"NONE\", comments: 0, reviews: 0, review: \"NONE\", threads: 0, \
+    thread_comments: 0, open_threads: 0})] | unique_by(.url)";
 
 pub fn default_pr_watch() -> Vec<String> {
     vec![
@@ -1011,7 +1022,9 @@ pub fn default_pr_watch() -> Vec<String> {
         "api".into(),
         "graphql".into(),
         "-f".into(),
-        "q=repo:{github} is:pr author:@me sort:updated-desc".into(),
+        "open=repo:{github} is:pr is:open author:@me sort:updated-desc".into(),
+        "-f".into(),
+        "closed=repo:{github} is:pr is:closed author:@me sort:updated-desc".into(),
         "-f".into(),
         format!("query={PR_WATCH_QUERY}"),
         "--jq".into(),
@@ -1526,9 +1539,6 @@ mod tests {
     fn pr_watch_default_is_one_gh_graphql_query_per_repo() {
         let c = wake_cfg(serde_json::json!({})).unwrap();
         assert_eq!(&c.pr_watch[..3], ["gh", "api", "graphql"]);
-        assert!(c.pr_watch.iter().any(|a| a.contains("repo:{github}")));
-        assert!(c.pr_watch.iter().any(|a| a.contains("author:@me")));
-        assert!(c.pr_watch.iter().any(|a| a.contains("first:100")));
         assert!(
             !c.pr_watch.iter().any(|a| a.contains("mutation")),
             "read only"
@@ -1552,6 +1562,46 @@ mod tests {
             "open_threads",
         ] {
             assert!(jq.contains(field), "{field}");
+        }
+    }
+
+    // spec: pr-watch / Watch command / Default
+    // spec: pr-watch / Light reading of the ended PRs / Open PR left aside
+    #[test]
+    fn pr_watch_default_reads_the_open_prs_apart_from_the_closed_ones() {
+        // The two searches are the only blocks at the first level of a query whose braces match.
+        let mut depth = 0;
+        let mut top = Vec::new();
+        for (i, ch) in PR_WATCH_QUERY.char_indices() {
+            match ch {
+                '{' => {
+                    depth += 1;
+                    if depth == 2 {
+                        let name = PR_WATCH_QUERY[..i].rsplit([' ', '{']).next().unwrap();
+                        top.push(name.split(':').next().unwrap());
+                    }
+                }
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        assert_eq!((depth, top), (0, vec!["open", "closed"]), "braces");
+        let c = wake_cfg(serde_json::json!({})).unwrap();
+        let arg = |start: &str| c.pr_watch.iter().find(|a| a.starts_with(start)).unwrap();
+        for (list, is) in [("open=", " is:open"), ("closed=", " is:closed")] {
+            let search = arg(list);
+            assert!(search.contains("repo:{github}") && search.contains("author:@me"));
+            assert!(search.contains(is), "{search}");
+        }
+        let (_, closed) = PR_WATCH_QUERY.split_once("closed:search").unwrap();
+        for heavy in [
+            "commits",
+            "reviewThreads",
+            "comments",
+            "latestOpinionatedReviews",
+        ] {
+            assert!(!closed.contains(heavy), "{heavy} of a closed PR");
+            assert!(PR_WATCH_QUERY.contains(heavy), "{heavy} of an open PR");
         }
     }
 
@@ -1604,11 +1654,31 @@ mod tests {
         .to_string()
     }
 
-    /// `PR_WATCH_JQ` run by `jq` on these nodes, then read by the watch.
+    /// These nodes as the PRs 1, 2, 3...: the filter gives each PR once, in the order of its URL.
+    fn numbered(nodes: &[String]) -> Vec<String> {
+        let number = |(i, n): (usize, &String)| {
+            let mut v: serde_json::Value = serde_json::from_str(n).unwrap();
+            v["url"] = format!("https://github.com/acme/app/pull/{}", i + 1).into();
+            v.to_string()
+        };
+        nodes.iter().enumerate().map(number).collect()
+    }
+
+    /// `PR_WATCH_JQ` run by `jq` on these open PRs, then read by the watch.
     fn filtered(nodes: &[String]) -> Vec<crate::watch::Read> {
+        filtered_lists(nodes, &[])
+    }
+
+    /// The same with the two lists of the answer. The forge gives `{}` for a node that is not a PR.
+    fn filtered_lists(open: &[String], closed: &[String]) -> Vec<crate::watch::Read> {
+        let list = |nodes: &[String]| {
+            let nodes: String = nodes.iter().map(|n| format!("{n},")).collect();
+            format!(r#"{{"nodes": [{nodes}{{}}]}}"#)
+        };
         let answer = format!(
-            r#"{{"data": {{"search": {{"nodes": [{}, {{}}]}}}}}}"#,
-            nodes.join(",")
+            r#"{{"data": {{"open": {}, "closed": {}}}}}"#,
+            list(open),
+            list(closed)
         );
         let mut child = std::process::Command::new("jq")
             .args(["-c", PR_WATCH_JQ])
@@ -1629,20 +1699,20 @@ mod tests {
     }
 
     /// Spec `pr-watch`, "Replaced check": a cancelled run counts as a failure unless a newer run of
-    /// the same workflow replaced it.
+    /// the same workflow replaced it. The forge can create both runs in the same second.
     #[test]
     fn pr_watch_filter_drops_the_replaced_checks() {
-        let pr = |runs: &[(&str, u32)], suites: &[(&str, &str, Option<&str>)]| -> String {
+        let pr = |runs: &[(&str, u32)], suites: &[(&str, u32, Option<&str>)]| -> String {
             let raw = recorded_pr(1, "FAILURE", runs, &[]);
             let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
             v["commits"]["nodes"][0]["commit"]["checkSuites"]["nodes"] = suites
                 .iter()
-                .map(|(name, at, conclusion)| {
+                .map(|(name, number, conclusion)| {
                     let run = match *name {
                         "" => serde_json::Value::Null,
-                        n => serde_json::json!({ "workflow": { "name": n } }),
+                        n => serde_json::json!({ "runNumber": number, "workflow": { "name": n } }),
                     };
-                    serde_json::json!({ "createdAt": format!("2026-12-22T17:37:{at}Z"),
+                    serde_json::json!({ "createdAt": "2026-12-22T17:37:04Z",
                                         "conclusion": conclusion, "workflowRun": run })
                 })
                 .collect();
@@ -1652,36 +1722,73 @@ mod tests {
         let (ok, off) = (Some("SUCCESS"), Some("CANCELLED"));
         let nodes = [
             // The title check restarted.
-            pr(
-                &one,
-                &[("title", "04", off), ("title", "10", ok), ("ci", "04", ok)],
-            ),
+            pr(&one, &[("title", 4, off), ("title", 10, ok), ("ci", 4, ok)]),
             // The only run of the tests cancelled by hand, then the last of two runs.
-            pr(&one, &[("title", "10", ok), ("ci", "04", off)]),
-            pr(&one, &[("ci", "04", ok), ("ci", "10", off)]),
+            pr(&one, &[("title", 10, ok), ("ci", 4, off)]),
+            pr(&one, &[("ci", 4, ok), ("ci", 10, off)]),
             // One replaced, one not.
             pr(
                 &one,
-                &[("title", "04", off), ("title", "10", ok), ("ci", "04", off)],
+                &[("title", 4, off), ("title", 10, ok), ("ci", 4, off)],
             ),
             // Replaced, but another check failed; then a new run still at work.
             pr(
                 &[("CANCELLED", 1), ("FAILURE", 1)],
-                &[("title", "04", off), ("title", "10", ok)],
+                &[("title", 4, off), ("title", 10, ok)],
             ),
             pr(
                 &[("CANCELLED", 1), ("IN_PROGRESS", 1)],
-                &[("title", "04", off), ("title", "10", None)],
+                &[("title", 4, off), ("title", 10, None)],
             ),
             // A suite outside a workflow: nothing says that it was replaced.
-            pr(&one, &[("", "04", off), ("", "10", ok)]),
+            pr(&one, &[("", 4, off), ("", 10, ok)]),
         ];
-        let reads = filtered(&nodes);
+        let reads = filtered(&numbered(&nodes));
         let checks: Vec<&str> = reads.iter().map(|r| r.checks.as_str()).collect();
         assert_eq!(
             checks,
             ["SUCCESS", "FAILURE", "FAILURE", "FAILURE", "FAILURE", "PENDING", "FAILURE"]
         );
+    }
+
+    /// A node of the list `closed`.
+    fn light_pr(n: u32, state: &str) -> String {
+        serde_json::json!({
+            "url": format!("https://github.com/acme/app/pull/{n}"), "title": "fix: x", "state": state,
+            "isDraft": false, "headRefName": format!("fix/x-t{n}"), "headRefOid": "abc1234",
+            "mergedAt": (state == "MERGED").then_some("2026-12-31T10:00:00Z")
+        })
+        .to_string()
+    }
+
+    // spec: pr-watch / Light reading of the ended PRs / Merged PR
+    // spec: pr-watch / Light reading of the ended PRs / PR in both lists
+    // spec: pr-watch / Light reading of the ended PRs / PR reopened a moment ago
+    #[test]
+    fn pr_watch_filter_reads_the_ended_prs_light() {
+        let open = |n| recorded_pr(n, "SUCCESS", &[("SUCCESS", 1)], &[]);
+        let reads = filtered_lists(
+            &[open(1), open(2)],
+            &[
+                light_pr(2, "MERGED"),
+                light_pr(3, "MERGED"),
+                light_pr(4, "OPEN"),
+                light_pr(5, "CLOSED"),
+            ],
+        );
+        let mut urls: Vec<&str> = reads
+            .iter()
+            .map(|r| r.url.rsplit('/').next().unwrap())
+            .collect();
+        urls.sort_unstable();
+        assert_eq!(urls, ["1", "2", "3", "5"], "each PR once, no light open PR");
+        let merged = reads.iter().find(|r| r.url.ends_with("/3")).unwrap();
+        assert_eq!(
+            (merged.state.as_str(), merged.checks.as_str()),
+            ("MERGED", "NONE")
+        );
+        assert_eq!(merged.merged_at.as_deref(), Some("2026-12-31T10:00:00Z"));
+        assert_eq!((merged.comments, merged.reviews, merged.threads), (0, 0, 0));
     }
 
     /// Spec `pr-watch`, "Review state of a PR" and "Unresolved threads".
@@ -1700,12 +1807,12 @@ mod tests {
                 { "isResolved": false, "comments": { "totalCount": 1 } }] });
             v.to_string()
         };
-        let reads = filtered(&[
+        let reads = filtered(&numbered(&[
             pr(&[("User", "APPROVED"), ("User", "CHANGES_REQUESTED")]),
             pr(&[("Bot", "CHANGES_REQUESTED")]),
             pr(&[("Bot", "CHANGES_REQUESTED"), ("User", "APPROVED")]),
             pr(&[("User", "DISMISSED")]),
-        ]);
+        ]));
         let review: Vec<&str> = reads.iter().map(|r| r.review.as_str()).collect();
         assert_eq!(review, ["CHANGES_REQUESTED", "NONE", "APPROVED", "NONE"]);
         let r = &reads[0];
@@ -1734,23 +1841,25 @@ mod tests {
             v["reviewThreads"]["totalCount"] = threads.into();
             v.to_string()
         };
-        let reads = filtered(&[
+        let reads = filtered(&numbered(&[
             pr(&[false], &[false], 1),
             // The reply of an agent in the thread: one more review for the forge.
             pr(&[false, true], &[false, true], 1),
             pr(&[false, true, false, true], &[], 1),
             // A thread of the operator comes with a review of the operator.
             pr(&[false, true], &[false], 2),
-        ]);
+        ]));
         let counts: Vec<_> = reads
             .iter()
             .map(|r| (r.reviews, r.comments, r.threads))
             .collect();
         assert_eq!(counts, [(1, 1, 1), (1, 1, 1), (2, 0, 1), (1, 1, 2)]);
         let mut c = crate::db::memory();
+        // The same PR at each watch.
         let mut watch = |r: &crate::watch::Read| {
-            crate::watch::apply_reads(&mut c, "app", std::slice::from_ref(r), "timer", false)
-                .unwrap()
+            let mut r = r.clone();
+            r.url = reads[0].url.clone();
+            crate::watch::apply_reads(&mut c, "app", &[r], "timer", false).unwrap()
         };
         watch(&reads[0]);
         assert!(watch(&reads[1]).is_empty(), "the reply of an agent");
