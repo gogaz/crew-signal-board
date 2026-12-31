@@ -18,6 +18,11 @@ due ones, launch their pawns while a PR slot is free, and decline the rest.
 
 - Value first (the context of the signal, its days seen, its cost to the users), then the cheap
   one. One source must not take every slot.
+- The strength of a signal measures its noise, not its value: it gives the order of reading, you
+  judge.
+- No free slot: create no task. The subject stays a signal, and you judge it again at the next pass.
+- Take a signal only when its context is written, its expected result can be checked, and one PR is
+  enough.
 - A signal back after a merge or a decline names its earlier task: the new try says what the
   earlier one did and why it was not enough.
 - Decline what you do not take now, with one line: it comes back only if it goes on.
@@ -34,6 +39,8 @@ task. Read it, close the task, and send it back to the memory:
 
 ## What to decide
 
+- A PR closed without a merge is a no of the operator: read why, refuse the task, and decline its
+  signal.
 - Duplicates: keep the clearest task, refuse the other as a duplicate.
 - Proposed task: you give no go-ahead; the board launches its pawn at the operator's go-ahead.
 - Refusal: the right reason and one line that says why.

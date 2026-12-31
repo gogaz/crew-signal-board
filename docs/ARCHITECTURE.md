@@ -1743,8 +1743,11 @@ agent. The permissions receive `{root}`: the lists `default` and `skipper` of
 (`prompts/skipper.md`) can cite `{uploads}` or `{root}/uploads/`.
 
 The pawn launched by `prompts/pawn.md` receives its mission and nothing else: the template names
-neither the board, nor `csb`, nor the word "pawn". It names the task in one place only: the branch
-`<type>/<kebab>{branch_suffix}`, which the PR watch reads to link the PR (see PR watch). It ends its
+neither the board, nor `csb`, nor the word "pawn". It names the task in two places only: the branch
+`<type>/<kebab>{branch_suffix}`, which the PR watch reads to link the PR (see PR watch), and the
+title of the session, `<emoji> t{id}: <title of the mission>`. The emoji gives the state: ⏳ at work,
+✅ `pr`, 🙋 `blocked`, 🔄 `replan`, 🗑️ `drop`. The engine does not read this title, and a harness
+without a tool to set it loses nothing. The pawn ends its
 answer with an `outcome:` line and a `reason:` line (see Pawn report). The follow-up of the task
 stays with the board (launch, end, PR, report).
 

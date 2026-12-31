@@ -13,7 +13,7 @@ sync` assembles the skills that the registry names into `out/skills/`.
 
 - A skill says what to decide. The contract says how to write it. A skill other than `contract`
   names no `csb` command.
-- A skill other than `contract` holds at most 60 lines, with a YAML header (`name`, `description`).
+- A skill other than `contract` holds at most 80 lines, with a YAML header (`name`, `description`).
 - A base skill sets no cap, threshold, third-party tool or degree of autonomy. The private skill of
   the operator sets them.
 - `tests/base_team.rs` checks these rules.

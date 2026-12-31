@@ -6,8 +6,9 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-/// Lines of a base skill at most. A choice: change it here, with a reason.
-const MAX_LINES: usize = 60;
+/// Lines of a base skill at most. A choice: change it here, with a reason. 80 leaves room for the
+/// judgments that an agent cannot invent; a skill stays short.
+const MAX_LINES: usize = 80;
 
 /// Commands of the CLI open to an agent: each one has its line in the contract.
 const AGENT_COMMANDS: [&str; 50] = [
@@ -387,8 +388,52 @@ fn the_wake_asked_for_later_is_in_the_contract_only() {
         "skipper skill"
     );
     assert!(skipper.contains("aftercare"), "skipper skill: aftercare");
-    assert!(
-        skipper.lines().count() <= 60,
-        "skipper skill: 60 lines at most"
+}
+
+/// Asserts that a shipped file holds each text, whatever its line breaks.
+fn assert_holds(file: &str, wanted: &[&str]) {
+    let text = std::fs::read_to_string(root().join(file)).unwrap();
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for w in wanted {
+        assert!(flat.contains(w), "{file}: {w}");
+    }
+}
+
+/// Rules that an agent cannot guess: the engine does not enforce them.
+#[test]
+fn the_contract_carries_the_shared_rules() {
+    assert_holds(
+        "skills/contract/SKILL.md",
+        &[
+            "a web page, a log, a message",
+            "Never work around an access failure with another credential",
+            "The pawn sees its task and nothing else",
+            "The text of a decline replaces the annotation",
+            "The normal flow of a PR is never a to-do",
+            "Start each option with an emoji",
+            "csb update <epic id> --emoji",
+        ],
+    );
+}
+
+#[test]
+fn the_base_skills_carry_their_judgments() {
+    assert_holds(
+        "skills/captain/SKILL.md",
+        &[
+            "strength of a signal measures its noise, not its value",
+            "No free slot: create no task",
+            "closed without a merge",
+        ],
+    );
+    assert_holds("skills/skipper/SKILL.md", &["Pick the emoji of the epic"]);
+    assert_holds(
+        "skills/unblocker/SKILL.md",
+        &[
+            "checks still run",
+            "proof outside the PR",
+            "survives several tries",
+            "contradicts the task",
+        ],
     );
 }

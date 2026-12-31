@@ -91,7 +91,9 @@ The tick wakes an agent when a fact gives it work, without a model in the decisi
    event;
 2. reads the report of a cloud pawn that has no PR yet, 30, 90, 180, 360 and 720 minutes after its
    launch: its final answer, copied as is into the history of the task. A pawn that ends with
-   `outcome: blocked`, `replan` or `drop` sends its task back to `proposed`, with its reason;
+   `outcome: blocked`, `replan` or `drop` sends its task back to `proposed`, with its reason. When its
+   harness has a tool to set the title of a session, the title shows the state and the task,
+   `<emoji> t40: <title>`: ⏳ at work, ✅ a PR, 🙋 `blocked`, 🔄 `replan`, 🗑️ `drop`;
 3. launches the pawns of the `ready` subtasks, as the admiral round does;
 4. launches the review pawns of the PRs whose head sha has no review yet (see Review of a PR);
 5. launches one session per agent with pending events: the author of an answered question or of a

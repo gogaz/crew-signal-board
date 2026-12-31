@@ -17,7 +17,8 @@ data. No text of the database MUST leave this block, except the id.
 
 ### Requirement: Pawn blind to the board
 The template `prompts/pawn.md` MUST NOT cite the board, `csb` or the word "pawn". It SHALL cite the
-task id in one place only: the variable `{branch_suffix}`, which the launch replaces with `-t<id>`.
+task id in two places only: the variable `{branch_suffix}`, which the launch replaces with `-t<id>`,
+and the title of the session, `<emoji> t<id>: <title of the mission>`.
 
 #### Scenario: Prompt of a pawn
 - **WHEN** a pawn is launched
@@ -25,7 +26,11 @@ task id in one place only: the variable `{branch_suffix}`, which the launch repl
 
 #### Scenario: Branch of the task 40
 - **WHEN** a pawn is launched on the task 40
-- **THEN** its prompt asks for a branch that ends with `-t40`, and names the task 40 nowhere else
+- **THEN** its prompt asks for a branch that ends with `-t40`, and names the task 40 nowhere else but in the title of the session
+
+#### Scenario: Title of the session
+- **WHEN** a pawn is launched on the task 40
+- **THEN** its prompt asks for the title `<emoji> t40: <title of the mission>`, with one emoji for the work in progress and one per outcome, and to go on without a tool that sets the title
 
 ### Requirement: Detached and traced launch
 A launch SHALL write `runs/<…>.prompt.md` and `.json`, add a `pawn` event with the session and the log,

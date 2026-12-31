@@ -52,12 +52,12 @@ the command exit with code 2 and the id of the resident.
 - **THEN** `csb skills sync` exits with code 2 and cites `lookout` and `absent`
 
 ### Requirement: Short skill
-Each base skill other than `contract` SHALL hold in 60 lines at most and MUST NOT set a cap, a
+Each base skill other than `contract` SHALL hold in 80 lines at most and MUST NOT set a cap, a
 threshold, the name of a third-party tool or a degree of autonomy: it SHALL say that these choices
 belong to the private skill of the operator.
 
 #### Scenario: Skill too long
-- **WHEN** `skills/captain/SKILL.md` exceeds 60 lines
+- **WHEN** `skills/captain/SKILL.md` exceeds 80 lines
 - **THEN** `cargo test` fails and cites the file and its number of lines
 
 ### Requirement: Go-ahead in the base skills

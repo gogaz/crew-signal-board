@@ -541,6 +541,7 @@ fn checks_failed_comes_when_the_checks_end() {
 }
 
 /// "Local pawn drops the task", "Captain woken", "Prompt of a pawn", "Branch of the task 40".
+// spec: agent-launch / Pawn blind to the board / Title of the session
 #[test]
 fn a_local_pawn_reports_and_wakes_the_captain() {
     let r = setup("wake-local-report");
@@ -575,9 +576,26 @@ fn a_local_pawn_reports_and_wakes_the_captain() {
     assert_eq!(
         template.matches(&format!("-t{t}")).count(),
         1,
-        "the id in the branch suffix only: {template}"
+        "the id once in a branch suffix: {template}"
     );
     assert!(!template.contains(&format!("#{t}")), "{template}");
+    assert_eq!(
+        template
+            .matches(&format!("`<emoji> t{t}: <title of the mission>`"))
+            .count(),
+        1,
+        "the id in the title of the session: {template}"
+    );
+    for line in [
+        "| ⏳ | you still work |",
+        "| ✅ | `outcome: pr` |",
+        "| 🙋 | `outcome: blocked` |",
+        "| 🔄 | `outcome: replan` |",
+        "| 🗑️ | `outcome: drop` |",
+        "without such a tool",
+    ] {
+        assert!(template.contains(line), "{line}: {template}");
+    }
     let report = &events(&r, t, "report")[0];
     assert!(report.starts_with("Pawn report: outcome drop."), "{report}");
     assert!(report.contains("already fixed by another PR"));

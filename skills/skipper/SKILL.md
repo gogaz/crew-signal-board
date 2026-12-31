@@ -17,6 +17,8 @@ launches you and launches the pawns of the ready subtasks.
 ## What to decide
 
 - First pass: check the facts, give your opinion, write the plan as subtasks of one PR each.
+- Pick the emoji of the epic on the first pass: it evokes the subject, and no other epic had it.
+  Do not change it later.
 - The aftercare: in the preparation, say in the epic whether it needs a watch after the last
   merge, what it watches and for how long. Many epics need none. Update it when the plan changes.
 - The plan: the order of the subtasks, what each one expects, what it must not touch.
