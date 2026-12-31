@@ -66,14 +66,15 @@ when the snapshot of at least one of its PRs carries checks other than `none`.
 
 ### Requirement: Groups by next step
 The view SHALL open with the groups "Ready to merge", "Blocked" and "Drafts to read", in this order,
-each with its count and its rows, then a zone "Not your turn" that holds "Waiting". Only this zone
-SHALL be folded by default, with its count on its line. Its folded state SHALL stay for the session of
-the browser tab. An empty group SHALL be hidden. In a group, the PR whose head sha is the oldest SHALL
+each with its count and its rows, then the group "In the pipeline" with the PRs whose step is
+`waiting`. Only this group SHALL be folded by default. Its line SHALL show its count and say what must
+finish first: an agent, a review or the checks. Its folded state SHALL stay for the session of the
+browser tab. An empty group SHALL be hidden. In a group, the PR whose head sha is the oldest SHALL
 come first.
 
 #### Scenario: PRs with nothing to do
 - **WHEN** 3 PRs are blocked and 1 waits for its checks
-- **THEN** the view shows the 3 rows of "Blocked", then one line "Not your turn" with "1 waiting", without the row that waits
+- **THEN** the view shows the 3 rows of "Blocked", then one line "In the pipeline" with the count 1, without the row that waits
 
 #### Scenario: Order of the groups
 - **WHEN** a PR is ready to merge, a PR is blocked and a draft is to read
@@ -81,11 +82,11 @@ come first.
 
 #### Scenario: No PR that waits
 - **WHEN** a PR is blocked and no PR has the step `waiting`
-- **THEN** the view shows no line "Not your turn"
+- **THEN** the view shows no line "In the pipeline"
 
 #### Scenario: Unfolded zone
-- **WHEN** the operator unfolds "Not your turn" and the page refreshes
-- **THEN** the rows of "Waiting" stay visible
+- **WHEN** the operator unfolds "In the pipeline" and the page refreshes
+- **THEN** its rows stay visible under its line
 
 #### Scenario: Nothing to read or merge
 - **WHEN** no PR has the step `merge`, `blocked` or `read`
@@ -201,8 +202,8 @@ pills and the buttons SHALL go under the title. The view MUST NOT scroll sideway
 ### Requirement: Colors of the reasons
 Each reason SHALL be a pill with its words. Red: conflict, checks failed, changes requested. Orange:
 unresolved threads, gaps with the reason of the reviewer, review failed. Blue: checks running, review
-running, review to come, expected agent. Gray: no crew review. The count of
-"Waiting" on the line "Not your turn" SHALL be blue. The color MUST NOT be the only sign of a state.
+running, review to come, expected agent. Gray: no crew review. The count
+of a group SHALL be gray. The color MUST NOT be the only sign of a state.
 
 #### Scenario: Two reasons
 - **WHEN** a PR has changes requested and 2 unresolved threads
@@ -210,7 +211,7 @@ running, review to come, expected agent. Gray: no crew review. The count of
 
 #### Scenario: Counts of the folded zone
 - **WHEN** 3 PRs are blocked and 1 waits
-- **THEN** the line "Not your turn" shows "1 waiting" in blue, and no count of the blocked PRs
+- **THEN** the line "In the pipeline" shows its count 1 in gray, and no count of the blocked PRs
 
 ### Requirement: Ready for review from the row
 The row of a PR with the step `read` SHALL carry the button "Ready for review". The first click SHALL

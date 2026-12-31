@@ -1294,7 +1294,7 @@ lookout`) gets code 2. The id comes from the field `id` of the events of `show -
   `review-due` follows `reviews::expected`: the rule of the review pawns without its settle delay and
   its locks, which only delay a review. A PR without a verdict and without an expected review does not
   wait: its row says "no crew review", or "No linked task" when it has no task. `prGroups` builds the blocks (`data-pr-group`: `merge`,
-  `blocked`, `read`, `fold` for "Not your turn", then `waiting` once unfolded; or `epic-<id>` and
+  `blocked`, `read`, then `waiting` for "In the pipeline", without its rows until it is unfolded; or `epic-<id>` and
   `no-epic`), `prRows` the rows (`data-pr`, `data-step`) with the agent and text filters. The label
   (`prsForMe`) counts `merge`, `blocked` and `read` without the filters. `sessionStorage` keeps
   `csb-prs-grouping` and `csb-prs-unfolded`. A title is text (`x-text`); an empty one (before the

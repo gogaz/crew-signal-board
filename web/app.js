@@ -105,12 +105,12 @@ var TASK_FILTERS = [
   ['closed', 'Closed', ['merged', 'ignored']],
 ];
 // Next steps of an open PR (same list as `prs::step`), in the order of the groups: id, title of the
-// group, words on a row, icon of the title. The last one is not the turn of the operator.
+// group, words on a row, icon of the title. The last one is not the turn of the operator: it folds.
 var PR_STEPS = [
   ['merge', 'Ready to merge', 'Ready to merge', '🚀'],
   ['blocked', 'Blocked', 'Blocked', '🚧'],
   ['read', 'Drafts to read', 'Draft to read', '📖'],
-  ['waiting', 'Waiting', 'Waiting', '⏳'],
+  ['waiting', 'In the pipeline', 'In the pipeline', '⏳'],
 ];
 var PR_TURN = ['merge', 'blocked', 'read'];
 // Tone (class of the pill) and words of each reason of `/api/board` that holds a PR, then of the
@@ -521,7 +521,7 @@ function board() {
     mergedPrs: null,
     PR_GROUPINGS: PR_GROUPINGS,
     prGrouping: PR_GROUPINGS[0][0],
-    // True when the zone "Not your turn" is unfolded.
+    // True when the group "In the pipeline" is unfolded.
     prsUnfolded: false,
     // "Activity & events" tab: quiet passes shown in the list of passes.
     quietShown: false,
@@ -1080,8 +1080,8 @@ function board() {
       });
     },
 
-    // Blocks of the view "PRs". By step: the turn of the operator, then the line "Not your turn"
-    // (`fold`) and, once unfolded, "Waiting". By epic: every row, the PRs without an epic last.
+    // Blocks of the view "PRs". By step: the turn of the operator, then "In the pipeline"
+    // (`fold`), without its rows until it is unfolded. By epic: every row, the PRs without an epic last.
     get prGroups() {
       var self = this;
       var rows = self.prRows;
@@ -1090,21 +1090,17 @@ function board() {
         rows.filter(function (r) { return r.epic; }).forEach(function (r) {
           var key = 'epic-' + r.epic.id;
           var g = groups.find(function (x) { return x.key === key; });
-          if (!g) groups.push(g = { key: key, title: epicIcon(r.epic) + ' ' + r.epic.title, rows: [] });
-          g.rows.push(r);
+          if (!g) groups.push(g = { key: key, title: epicIcon(r.epic) + ' ' + r.epic.title, count: 0, rows: [] });
+          g.count = g.rows.push(r);
         });
         var alone = rows.filter(function (r) { return !r.epic; });
-        return alone.length ? groups.concat({ key: 'no-epic', title: 'No epic', rows: alone }) : groups;
+        return alone.length ? groups.concat({ key: 'no-epic', title: 'No epic', count: alone.length, rows: alone }) : groups;
       }
-      var of = PR_STEPS.map(function (s) {
-        return { key: s[0], title: s[1], icon: s[3], rows: rows.filter(function (r) { return r.step === s[0]; }) };
-      }).filter(function (g) { return g.rows.length; });
-      var mine = of.filter(function (g) { return PR_TURN.indexOf(g.key) >= 0; });
-      var others = of.filter(function (g) { return PR_TURN.indexOf(g.key) < 0; });
-      if (!others.length) return mine;
-      var fold = { key: 'fold', fold: true, rows: [],
-        counts: others.map(function (g) { return { key: g.key, tone: 'run', text: g.rows.length + ' ' + g.title.toLowerCase() }; }) };
-      return mine.concat(fold, self.prsUnfolded ? others : []);
+      return PR_STEPS.map(function (s) {
+        var own = rows.filter(function (r) { return r.step === s[0]; });
+        var fold = PR_TURN.indexOf(s[0]) < 0;
+        return { key: s[0], title: s[1], icon: s[3], fold: fold, count: own.length, rows: fold && !self.prsUnfolded ? [] : own };
+      }).filter(function (g) { return g.count; });
     },
 
     // The line of the view "PRs" when it has nothing to show for the operator, or ''.

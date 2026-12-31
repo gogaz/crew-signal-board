@@ -649,12 +649,13 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
     <section class="pr-group" :data-pr-group="g.key">
       <template x-if="g.fold">
         <button type="button" class="pr-fold" data-act="fold-prs" @click="foldPrs()" :aria-expanded="String(prsUnfolded)">
-          <span aria-hidden="true" x-text="prsUnfolded ? '▾' : '▸'"></span><strong><span data-pr-icon aria-hidden="true">💤</span> Not your turn</strong>
-          <template x-for="c in g.counts" :key="c.key"><span class="pill" :class="c.tone" :data-pr-count="c.key" x-text="c.text"></span></template>
+          <span aria-hidden="true" x-text="prsUnfolded ? '▾' : '▸'"></span><strong><span data-pr-icon aria-hidden="true" x-text="g.icon + ' '"></span><span x-text="g.title"></span></strong>
+          <span class="pill" data-pr-group-count x-text="g.count"></span>
+          <span class="muted">an agent, a review or the checks must finish first</span>
         </button>
       </template>
       <template x-if="!g.fold">
-        <div class="feed-head"><h2><template x-if="g.icon"><span data-pr-icon aria-hidden="true" x-text="g.icon + ' '"></span></template><span x-text="g.title"></span></h2><span class="pill" data-pr-group-count x-text="g.rows.length"></span></div>
+        <div class="feed-head"><h2><template x-if="g.icon"><span data-pr-icon aria-hidden="true" x-text="g.icon + ' '"></span></template><span x-text="g.title"></span></h2><span class="pill" data-pr-group-count x-text="g.count"></span></div>
       </template>
       <template x-for="r in g.rows" :key="r.key">
         <div class="pr-row" :data-pr="r.key" :data-step="r.step">
