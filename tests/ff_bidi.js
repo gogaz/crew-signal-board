@@ -29,13 +29,15 @@ const FAST_TIMERS = `() => {
 }`;
 
 // Firefox chooses a free port and prints it on stderr: two runs at the same time do not collide.
-function listeningPort(proc, ms = 20000) {
+// The first start on a cold CI runner can take more than 20 s. The errors carry what Firefox wrote.
+function listeningPort(proc, ms = 60000) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Firefox BiDi did not start')), ms);
-    const fail = (e) => { clearTimeout(timer); reject(e); };
     let text = '';
+    const said = () => (text && text.trim() ? `:\n${text.trim().slice(-2000)}` : ', stderr is empty');
+    const timer = setTimeout(() => reject(new Error(`Firefox BiDi did not start in ${ms / 1000} s${said()}`)), ms);
+    const fail = (e) => { clearTimeout(timer); reject(e); };
     proc.once('error', fail);
-    proc.once('exit', (code) => fail(new Error(`Firefox exited (${code}) before BiDi started`)));
+    proc.once('exit', (code) => fail(new Error(`Firefox exited (${code}) before BiDi started${said()}`)));
     // The listener stays: it drains stderr for the whole run.
     proc.stderr.on('data', (d) => {
       if (text === null) return;
