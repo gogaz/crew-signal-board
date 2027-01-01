@@ -1467,6 +1467,37 @@ async function signalChecks(b, url) {
   await taskSignalChecks(b, url, born, lonely);
 }
 
+// A question about a signal: its text opens the signal, its dialog names it. Called after
+// `signalChecks`, which notes `sentry:FF1`.
+async function questionSignalChecks(b) {
+  const old = new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
+  cliAs('sentinel', ['signal', 'note', 'sentry:<b>old', '--title', 'Seen long ago', '--day', old]);
+  const q1 = cliAs('sentinel', ['ask', '--signal', 'sentry:FF1', '--question', 'Is <i>FF1</i> known?', '--option', 'Yes']).trim();
+  const q2 = cliAs('sentinel', ['ask', '--signal', 'sentry:<b>old', '--question', 'And the old one?', '--option', 'Yes', '--detail', 'Context']).trim();
+  const cardOf = (q) => `document.querySelector('.decisions .q[data-question="${q}"]')`;
+  await waitFor(b, `${cardOf(q1)} && ${cardOf(q2)}`, 'questions about a signal', 15000);
+
+  // spec: questions / Card of a question about a signal / Signal that the page does not list
+  const c2 = await b.eval(`(() => { const t = ${cardOf(q2)}.querySelector('.q-text');
+    return { text: t.textContent, tag: t.tagName, acts: [...${cardOf(q2)}.querySelectorAll('.q-acts button')].map((x) => x.textContent) }; })()`);
+  assert.deepEqual(c2, { text: 'And the old one?', tag: 'SPAN', acts: ['Yes', '…', 'Details'] });
+
+  // spec: questions / Card of a question about a signal / Dialog with a signal
+  await b.eval(`${cardOf(q2)}.querySelector('[data-act="question-details"]').click()`);
+  await waitFor(b, `document.querySelector('[data-question-modal="${q2}"] [data-question-signal]')`, 'dialog with the signal');
+  assert.equal(await b.eval(`document.querySelector('[data-question-modal] [data-question-signal]').textContent`), 'sentry:<b>old');
+  await b.eval(`document.querySelector('[data-question-modal] .close').click()`);
+
+  // spec: questions / Card of a question about a signal / Click on the question
+  assert.equal(await b.eval(`${cardOf(q1)}.querySelector('.q-text').textContent`), 'Is <i>FF1</i> known?');
+  await b.eval(`${cardOf(q1)}.querySelector('.q-text').click()`);
+  await waitFor(b, `[...document.querySelectorAll('#signals-panel tbody.focus [data-signal]')].some((el) => el.dataset.signal === 'sentry:FF1')`, 'row of the signal in the tab');
+  cli(['unask', q1]);
+  cli(['unask', q2]);
+  await tabTo(b, 'active');
+  await waitFor(b, `!${cardOf(q1)} && !${cardOf(q2)}`, 'questions withdrawn', 15000);
+}
+
 // Pages of 50 rows of the "Signals" tab, with 120 signals created by the test; then the zone at 10
 // rows without `open_prs_max`, with 16 due signals.
 // "Ignore" in the zone "Strongest signals" (two clicks, the row stays on the home), "Unignore" in
@@ -4022,6 +4053,8 @@ async function crewChecks(b, url) {
     console.log('notifications: OK');
     await signalChecks(b, url);
     console.log('signals: OK');
+    await questionSignalChecks(b);
+    console.log('questions about a signal: OK');
     await signalIgnoreEpicChecks(b, url);
     console.log('ignore and epic from a signal: OK');
     await memoryChecks(b, url);

@@ -370,7 +370,8 @@ deleted), v17 → v18 adds `prs.title` (empty), `prs.review` (`none`), `prs.open
 `prs.merged_at` (`NULL`), which the next watch fills, v18 → v19 adds `wakes.skip_interval` and
 `wakes.skip_checks` (0 for every wake from before), v19 → v20 adds `schedules.start_at` (`NULL` for
 every schedule from before), v20 → v21 adds `schedules.model` and `wakes.model` (`NULL` for every row
-from before: the model of the agent). A change adds a migration, increments the
+from before: the model of the agent), v21 → v22 adds `questions.signal` (`NULL` for every question from
+before) and builds the table again, so that a signal alone is enough. A change adds a migration, increments the
 version and brings `schema.sql` to the same end state; a unit test migrates the v1 schema
 (`tests/fixtures/schema-v1.sql`) and compares it with a new database. A database newer than the
 binary is refused.
@@ -488,7 +489,8 @@ binary is refused.
   spaces the sessions of an agent with `db::last_session_at`, which counts every pass.
 
 - `questions`: the decisions that the agents ask the operator. `task_id` (optional), `ref_url`
-  (http(s) URL, usually the PR; required without a task), `author`, `question` (one line,
+  (http(s) URL, usually the PR), `signal` (fingerprint of a signal or key of a family; a question
+  has a task, a URL or a signal), `author`, `question` (one line,
   500 characters at most, wrapped on the card), `options` (JSON array of 0 to 3 texts of 120
   characters at most),
   `recommended` (option number, from 1), `state` (`open` → `answered` → `handled`, or `open` →
@@ -496,7 +498,9 @@ binary is refused.
   `NULL` for a free answer), `answered_by`, `answered_at`, `handled_by`, `handled_at` (who handled
   the answer or withdrew the question). A `--ref` equal to the `pr_url` of a task attaches the
   question to this task (the most recently updated). Duplicate: same author, same text, same task
-  (or same URL without a task), question still open. The answer adds an `answer` event to the task
+  (or same URL and same signal without a task), question still open. `csb ask --signal <key>` checks
+  that the registry knows the key (code 1), for every author, and does not attach the question to the
+  linked task of the signal; `csb signal show` lists the questions of the key with their answers. The answer adds an `answer` event to the task
   (`Question from <author>: <question>` then `Answer: <answer>`), the withdrawal a `question`
   event. The questions enter the backup: an answer is a decision of the operator. `todo_id`: an
   open to-do that the question names (`csb ask --todo`, code 1 if unknown, 2 if not open).

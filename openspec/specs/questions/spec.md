@@ -8,8 +8,8 @@ decision traced in the task.
 
 ### Requirement: Shape of a question
 A question SHALL have a one-line text of 500 characters at most, from 0 to 3 options of 120
-characters at most, an optional recommended option, an optional detail, and a task or an http(s)
-`ref_url`.
+characters at most, an optional recommended option, an optional detail, and a task, an http(s)
+`ref_url` or a signal.
 
 #### Scenario: Four options
 - **WHEN** an agent asks a question with four options
@@ -23,6 +23,10 @@ characters at most, an optional recommended option, an optional detail, and a ta
 - **WHEN** an agent asks a question of 501 characters
 - **THEN** csb refuses with code 2 and the message gives the limit of 500
 
+#### Scenario: Nothing to attach to
+- **WHEN** an agent asks a question without a task, without `--ref` and without `--signal`
+- **THEN** csb refuses with code 2, and the message names the three
+
 ### Requirement: Attachment by PR URL
 A `--ref` equal to the `pr_url` of a task SHALL attach the question to this task, the most recently
 updated one.
@@ -33,11 +37,19 @@ updated one.
 
 ### Requirement: No open duplicate
 A question SHALL be refused (code 3) if the same author has an open question with the same text on the
-same task, or on the same URL without a task.
+same task, or, without a task, on the same URL and the same signal.
 
 #### Scenario: Question asked again
 - **WHEN** an agent asks again a question that is still open
 - **THEN** csb exits with code 3
+
+#### Scenario: Question asked again on a signal
+- **WHEN** an agent asks again, on the same signal, a question that is still open
+- **THEN** csb exits with code 3 and prints the id of the open question
+
+#### Scenario: Other questions on the same signal
+- **WHEN** the same agent asks another question on the signal, and another agent asks the first one
+- **THEN** csb records both
 
 ### Requirement: Cycle and trace
 A question SHALL go from `open` to `answered` and then `handled`, or from `open` to `withdrawn`. The
@@ -188,3 +200,50 @@ this subtask.
 #### Scenario: Skipper asks on its epic
 - **WHEN** `skipper-12` runs `csb ask 12 --question "Approve the plan?" --option "✅ Approve the plan"`
 - **THEN** the question is open on the epic 12
+
+### Requirement: Question about a signal
+`csb ask --signal <key>` SHALL attach the question to a signal, by its fingerprint, or to a family, by
+its key. Every author allowed to ask SHALL be allowed to use it. It SHALL be accepted without a task
+and without `--ref`, and with either of them. An unknown key SHALL exit with code 1 and write nothing.
+
+#### Scenario: Signal without a URL
+- **WHEN** `lookout` runs `csb ask --signal tool:x --question "Keep it?"` on a signal that has no task and no link
+- **THEN** the question is open, its `signal` is `tool:x`, and its `task_id` and its `ref` are `null`
+
+#### Scenario: Family
+- **WHEN** an agent asks a question with `--signal` and the key of a family
+- **THEN** the question carries the key of the family
+
+#### Scenario: Unknown signal
+- **WHEN** an agent asks a question with `--signal nothing:here`
+- **THEN** csb exits with code 1 and no question is created
+
+#### Scenario: Signal and task
+- **WHEN** an agent asks a question on the task 1 with `--signal tool:x`
+- **THEN** the question carries the task 1 and the signal `tool:x`
+
+### Requirement: Questions in the read of a signal
+`csb signal show <key>` SHALL list the questions attached to this signal or family, whatever their
+state, with the answer of each. `--json` SHALL give them in the field `questions`.
+`csb questions --json` SHALL give the key in the field `signal`, `null` without one.
+
+#### Scenario: Answer read from the signal
+- **WHEN** the operator answers "Drop it" to a question attached to the signal `tool:x`, and an agent runs `csb signal show tool:x`
+- **THEN** the output shows the question and the answer "Drop it"
+
+### Requirement: Card of a question about a signal
+The text of a question with a signal, without a task and without a URL, SHALL open this signal in the
+tab "Signals". When the page does not list the signal, the text SHALL show without a link. The dialog
+of a question with a detail SHALL show the key of its signal. The key SHALL be shown as text.
+
+#### Scenario: Click on the question
+- **WHEN** the operator clicks the text of a question attached to the signal `sentry:FF1`
+- **THEN** the tab "Signals" opens on the row of `sentry:FF1`
+
+#### Scenario: Signal that the page does not list
+- **WHEN** a question is attached to a signal last seen 30 days ago
+- **THEN** its card shows the text and its options, and the text opens nothing
+
+#### Scenario: Dialog with a signal
+- **WHEN** the operator clicks "Details" on a question attached to a signal
+- **THEN** the dialog shows the key of the signal

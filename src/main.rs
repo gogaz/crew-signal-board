@@ -397,7 +397,7 @@ enum Command {
     /// names an epic or a subtask is for the operator and the skipper of the epic (code 2): another
     /// agent asks about the PR of a subtask with --ref.
     Ask {
-        /// Id or fingerprint of the task. Optional with --ref, refused with --no-task.
+        /// Id or fingerprint of the task. Optional with --ref or --signal.
         task: Option<String>,
         /// The question, one line, 500 characters at most. The operator decides from this line.
         #[arg(long)]
@@ -416,6 +416,10 @@ enum Command {
         /// attaches the question to that task.
         #[arg(long = "ref")]
         ref_url: Option<String>,
+        /// Fingerprint of a signal, or key of a family, that the question is about. Enough without a
+        /// task and without --ref. Code 1 if unknown.
+        #[arg(long)]
+        signal: Option<String>,
         /// Id of an open to-do that the question names: its card opens the to-do. Code 1 if
         /// unknown, code 2 if not open.
         #[arg(long)]
@@ -1744,6 +1748,7 @@ fn run(cli: Cli, launched: Option<&str>) -> Result<u8> {
             options,
             recommended,
             ref_url,
+            signal,
             todo,
         } => {
             let detail = detail.as_deref().map(read_text).transpose()?;
@@ -1757,6 +1762,7 @@ fn run(cli: Cli, launched: Option<&str>) -> Result<u8> {
                 &options,
                 recommended,
                 todo,
+                signal.as_deref(),
                 &author,
             )? {
                 Ok(id) => {
@@ -1791,7 +1797,7 @@ fn run(cli: Cli, launched: Option<&str>) -> Result<u8> {
                 println!("{}", serde_json::to_string_pretty(&list)?);
             } else {
                 for q in list {
-                    let target = match (q.task_id, &q.ref_url) {
+                    let target = match (q.task_id, q.ref_url.as_ref().or(q.signal.as_ref())) {
                         (Some(t), _) => t.to_string(),
                         (None, Some(u)) => u.clone(),
                         (None, None) => String::new(),
@@ -2432,18 +2438,20 @@ fn signal(paths: &config::Paths, cmd: SignalCmd, author: &str) -> Result<u8> {
         } => {
             let reg = signals::compute(&conn, &rules, day_or_today(today.as_deref())?)?;
             let versions = signals::annotation_history(&conn, &fingerprint)?;
+            let questions = db::questions_of_signal(&conn, &fingerprint)?;
             if let Some(f) = reg
                 .families
                 .iter()
                 .find(|f| f.family == fingerprint.trim())
                 .filter(|_| signals::show(&conn, &reg, &fingerprint).is_err())
             {
-                return show_family(f, &versions, all_versions, json);
+                return show_family(f, &versions, &questions, all_versions, json);
             }
             let (v, history) = signals::show(&conn, &reg, &fingerprint)?;
             if json {
                 let mut out = serde_json::to_value(&v)?;
                 out["history"] = serde_json::to_value(&history)?;
+                out["questions"] = serde_json::to_value(&questions)?;
                 out["annotation_versions"] = versions.len().into();
                 if all_versions {
                     out["annotation_history"] = serde_json::to_value(&versions)?;
@@ -2470,6 +2478,7 @@ fn signal(paths: &config::Paths, cmd: SignalCmd, author: &str) -> Result<u8> {
                     "{}",
                     text::annotation_text(v.annotation.as_ref(), &versions, all_versions)
                 );
+                print!("{}", text::signal_questions_text(&questions));
             }
         }
         SignalCmd::Decline { key, body } => {
@@ -2498,11 +2507,13 @@ fn signal(paths: &config::Paths, cmd: SignalCmd, author: &str) -> Result<u8> {
 fn show_family(
     f: &signals::FamilyView,
     versions: &[signals::Annotation],
+    questions: &[db::Question],
     all_versions: bool,
     json: bool,
 ) -> Result<u8> {
     if json {
         let mut out = serde_json::to_value(f)?;
+        out["questions"] = serde_json::to_value(questions)?;
         out["annotation_versions"] = versions.len().into();
         if all_versions {
             out["annotation_history"] = serde_json::to_value(versions)?;
@@ -2521,6 +2532,7 @@ fn show_family(
         "{}",
         text::annotation_text(f.annotation.as_ref(), versions, all_versions)
     );
+    print!("{}", text::signal_questions_text(questions));
     Ok(0)
 }
 

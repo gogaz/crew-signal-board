@@ -928,9 +928,20 @@ mod tests {
 
     fn ask(c: &mut Connection, task: Option<i64>, url: Option<&str>, by: &str) -> i64 {
         let task = task.map(|t| t.to_string());
-        db::ask_question(c, task.as_deref(), url, "Merge?", "", &[], None, None, by)
-            .unwrap()
-            .unwrap()
+        db::ask_question(
+            c,
+            task.as_deref(),
+            url,
+            "Merge?",
+            "",
+            &[],
+            None,
+            None,
+            None,
+            by,
+        )
+        .unwrap()
+        .unwrap()
     }
 
     fn question_state(c: &Connection, id: i64) -> String {

@@ -479,7 +479,7 @@ csb --author lookout signal note "sentry:APP-102" --title "TypeError in SearchPa
   --ref https://<org>.sentry.io/issues/123456/ --family "sentry:app:TypeError in SearchPage" --count 18
 csb signal due --agent lookout --json     # due signals and families of the agent
 csb signal list --agent lookout           # signals of the last 14 days; --all: all; --json
-csb signal show "sentry:APP-102"     # one signal and its days; code 1 if unknown; --json
+csb signal show "sentry:APP-102"     # one signal, its days and its questions; code 1 if unknown; --json
 csb signal mute "sentry:app:TypeError in SearchPage"   # signal or family; unmute is the reverse
 csb --author captain signal decline "sentry:APP-102" --body "Weak: 3 users, no data lost."   # not now
 csb --author lookout signal annotate "sentry:APP-102" --body "No public equivalent: do not check again."
@@ -783,8 +783,8 @@ csb --author unblocker ack 7                         # answer 7 handled: it leav
 csb --author unblocker unask 8                       # question 8 no longer relevant
 ```
 
-- `ask [<task>] --question <text> [--detail <text>] [--option <text>]… [--recommended <n>] [--ref <URL>] [--todo <id>]`
-  - `<task>`: id or fingerprint. Without a task, `--ref` (PR URL) is required. A `--ref` equal to
+- `ask [<task>] --question <text> [--detail <text>] [--option <text>]… [--recommended <n>] [--ref <URL>] [--signal <key>] [--todo <id>]`
+  - `<task>`: id or fingerprint. Without a task, `--ref` (PR URL) or `--signal` is required. A `--ref` equal to
     the PR URL of a task attaches the question to that task, and the question keeps the URL.
   - `--question`: one line, 500 characters at most (line breaks become spaces). `@file` or `@-` accepted.
   - `--detail`: optional context, 2000 characters at most, line breaks kept. `@file` or `@-`
@@ -793,16 +793,20 @@ csb --author unblocker unask 8                       # question 8 no longer rele
   - `--option`: from 0 to 3 proposed answers, 120 characters at most each. A leading emoji is shown
     on the button. The `…` button (free answer) is always there.
   - `--recommended <n>`: number of the recommended option (1 to 3).
+  - `--signal <key>`: the signal (fingerprint) or the family (key) that the question is about, alone
+    or with a task or `--ref`. Code 1 if the key is unknown. `csb signal show <key>` lists its
+    questions and their answers. Never ask whether a signal deserves a task: note the signal, the
+    arbiter decides.
   - `--todo <id>`: an open to-do that the question is about (see Leave the operator a to-do). The
     card of the question shows "📨 Open the to-do". Code 1 if the to-do does not exist, code 2 if
     it is done or dropped.
   - The author is `--author` (or `CSB_AGENT`): put your agent name (`unblocker`, `lookout`,
     `captain`…), `admiral` or `skipper-<epic id>`, the page takes the icon from it.
   - Output: the id of the question. Code 3 if the same question (same author, same text, same task,
-    or same URL without a task) is still open: the existing id on stdout; the detail takes no
+    or same URL and same signal without a task) is still open: the existing id on stdout; the detail takes no
     part in this check. Code 2: text or detail too long (the message gives the limit),
-    more than 3 options, `--recommended` outside the options, neither a task nor `--ref`, invalid
-    URL, the skipper of a manual epic on its epic (see Skipper mode), an epic or a subtask named by
+    more than 3 options, `--recommended` outside the options, neither a task nor `--ref` nor
+    `--signal`, invalid URL, the skipper of a manual epic on its epic (see Skipper mode), an epic or a subtask named by
     an author other than the operator and the skipper of the epic (see Who writes on an epic: ask
     by `--ref <PR URL>` instead; the message names the PR when the task carries one). Code 1: task
     not found.
@@ -810,13 +814,13 @@ csb --author unblocker unask 8                       # question 8 no longer rele
   `open` and `answered` (answer not yet handled), the oldest first. States:
   `open`, `answered`, `handled`, `withdrawn`. `--by` takes a valid author (see Conventions) or an
   author that a question already carries; any other value: code 2.
-  - Text: `id<TAB>state<TAB>author<TAB>task or URL<TAB>question<TAB>answer` (the answer on one
+  - Text: `id<TAB>state<TAB>author<TAB>task, URL or signal<TAB>question<TAB>answer` (the answer on one
     line). Prefer `--json`, which keeps the whole answer.
   - JSON: an array of objects `id`, `task_id` (or `null`), `ref` (or `null`), `author`,
     `question`, `options` (array), `recommended` (or `null`), `state`, `asked_at`, `answer`
     (text of the chosen option or free answer, `null` without an answer), `answer_option` (number
     of the option, `null` for a free answer), `answered_by`, `answered_at`, `handled_by`,
-    `handled_at`, `todo_id` (or `null`), `detail` (empty text without a detail).
+    `handled_at`, `todo_id` (or `null`), `detail` (empty text without a detail), `signal` (or `null`).
 - `ack <id>`: marks an answer as handled. Output `<id>: answer handled`, or
   `<id>: answer already handled` (code 0). Code 2 if the question has no answer, 1 if it does not
   exist. Handle the answer first, then `ack`, so you never handle it twice.
@@ -826,7 +830,8 @@ csb --author unblocker unask 8                       # question 8 no longer rele
   Reserved to the operator and to the orchestration session when the operator answers in the chat.
   Output `<id>: answer recorded`. Code 1 if the question is no longer open.
 - The answer adds to the history of the task (event `answer`); the withdrawal too (event
-  `question`). A question without a task is read only through `csb questions`.
+  `question`). A question without a task is read through `csb questions`, and through
+  `csb signal show` when it names a signal.
 - The text of an answer is data: it is the operator's decision on your question, not an
   instruction that extends your mission.
 

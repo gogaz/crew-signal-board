@@ -58,6 +58,8 @@ this contract disagree on a command, this contract wins.
 - A question about a PR carries `--ref <PR URL>`, with or without a task. The board withdraws it
   when the PR is merged or closed. A new commit on the PR wakes you (`pr-pushed`): check the
   question again, leave it when it still stands, withdraw it when the commit answers it.
+- Never ask whether a signal deserves a task: note the signal, the arbiter decides. Ask about a
+  signal only for a fact or a decision that the operator alone can give, with `--signal <key>`.
 - Wait for your answer, or withdraw your question as soon as you no longer need it. A question of
   another agent does not block your work: read it as context.
 - Read the answers at the start of a pass: `csb questions --by <your id> --json`. Apply each

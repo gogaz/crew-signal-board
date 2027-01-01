@@ -1701,9 +1701,20 @@ mod tests {
         let mut c = db::memory();
         let t = task(&mut c, "a:1", "cli");
         let q = |c: &mut Connection, by: &str| {
-            db::ask_question(c, Some(&t.to_string()), None, "Q?", "", &[], None, None, by)
-                .unwrap()
-                .unwrap()
+            db::ask_question(
+                c,
+                Some(&t.to_string()),
+                None,
+                "Q?",
+                "",
+                &[],
+                None,
+                None,
+                None,
+                by,
+            )
+            .unwrap()
+            .unwrap()
         };
         let q7 = q(&mut c, "reviewer");
         db::answer_question(&mut c, q7, None, Some("yes"), "board").unwrap();
@@ -1853,7 +1864,7 @@ mod tests {
         const PR: &str = "https://github.com/acme/app/pull/123";
         let mut c = db::memory();
         let ask = |c: &mut Connection, by: &str| {
-            db::ask_question(c, None, Some(PR), "Merge?", "", &[], None, None, by)
+            db::ask_question(c, None, Some(PR), "Merge?", "", &[], None, None, None, by)
                 .unwrap()
                 .unwrap()
         };
@@ -1970,6 +1981,7 @@ mod tests {
             "Split?",
             "",
             &[],
+            None,
             None,
             None,
             &skipper,

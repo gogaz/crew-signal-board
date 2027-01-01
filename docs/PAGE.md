@@ -42,13 +42,14 @@ same during the session of the browser tab. The header and the outages show in e
 - **Decisions to make**, on top of "Tasks": the open questions of the agents (`csb ask`). A
   question takes two lines: the text, with the icon of the agent, then one button per proposed
   answer (the recommended one is filled and marked "(recommended)") and `…`, which opens a field
-  for a free answer. A click on the text opens the task, or the PR of a question without a task.
+  for a free answer. A click on the text opens the task, or the PR of a question without a task, or the
+  signal of a question about a signal (an old signal that the page does not list opens nothing).
   Your answer closes the question and enters the history of the task. Without a question, the zone
   says "Nothing to decide."; without a question and a to-do, one line "Nothing needs you" replaces
   both zones. The tab title starts with "(n)". A question about a
   to-do shows "📨 Open the to-do". An agent may add a detail to its question, the context behind
   the decision: the card then keeps its line and its buttons and gains "Details", which opens a
-  dialog with the detail, the link of the task or of the PR, the options and the free answer. An
+  dialog with the detail, the link of the task, of the PR or of the signal, the options and the free answer. An
   answer given there closes the dialog. A question about a PR ends with its PR: the board
   withdraws it when the PR is merged or closed, and wakes its author when the PR receives a
   commit. To wait, do not answer: no option postpones a question. A paused task or epic hides

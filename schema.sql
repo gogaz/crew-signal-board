@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS questions (
   handled_at    TEXT,
   todo_id       INTEGER REFERENCES todos (id),
   detail        TEXT NOT NULL DEFAULT '',
-  CHECK (task_id IS NOT NULL OR ref_url IS NOT NULL)
+  signal        TEXT,
+  CHECK (task_id IS NOT NULL OR ref_url IS NOT NULL OR signal IS NOT NULL)
 );
 
 CREATE INDEX IF NOT EXISTS questions_state ON questions (state);

@@ -467,6 +467,12 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
       <template x-if="!q.task_id && safeUrl(q.ref)">
         <a class="q-text" data-act="question-open" :href="safeUrl(q.ref)" target="_blank" rel="noopener noreferrer" x-text="q.question" :title="questionTitle(q)"></a>
       </template>
+      <template x-if="!q.task_id && !safeUrl(q.ref) && questionSignal(q)">
+        <button type="button" class="q-text" data-act="question-open" @click="openQuestionSignal(q)" x-text="q.question" :title="questionTitle(q)"></button>
+      </template>
+      <template x-if="!q.task_id && !safeUrl(q.ref) && !questionSignal(q)">
+        <span class="q-text" x-text="q.question" :title="questionTitle(q)"></span>
+      </template>
     </div>
     <template x-if="images(q.question).length">
       <div class="q-imgs"><template x-for="src in images(q.question)" :key="src">
@@ -1599,6 +1605,12 @@ button.sched-open:hover { text-decoration: underline; color: var(--accent); }
         </template>
         <template x-if="safeUrl(currentQuestion.ref)">
           <a data-question-ref :href="safeUrl(currentQuestion.ref)" target="_blank" rel="noopener noreferrer" x-text="currentQuestion.ref"></a>
+        </template>
+        <template x-if="currentQuestion.signal && questionSignal(currentQuestion)">
+          <a href="#" data-question-signal @click.prevent="openQuestionSignal(currentQuestion)" x-text="currentQuestion.signal"></a>
+        </template>
+        <template x-if="currentQuestion.signal && !questionSignal(currentQuestion)">
+          <span data-question-signal x-text="currentQuestion.signal"></span>
         </template>
         <span x-text="'by ' + who(currentQuestion.author) + ' · ' + date(currentQuestion.asked_at)"></span>
       </div>

@@ -640,6 +640,7 @@ mod tests {
                 &options,
                 None,
                 None,
+                None,
                 AUDITOR_ROLE,
             )
             .unwrap()
@@ -655,6 +656,7 @@ mod tests {
             "Another question?",
             "",
             &[],
+            None,
             None,
             None,
             AUDITOR_ROLE,

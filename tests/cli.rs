@@ -2,6 +2,7 @@
 
 mod common;
 use common::{wait_until, Root};
+use serde_json::json;
 
 #[test]
 fn add_find_duplicate() {
@@ -582,14 +583,14 @@ const TABLES: [&str; 22] = [
 ];
 
 #[test]
-fn fresh_base_has_every_table_at_version_21() {
+fn fresh_base_has_every_table_at_version_22() {
     let r = Root::new("fresh");
-    assert!(r.ok(&["init"]).contains("schema v21"));
+    assert!(r.ok(&["init"]).contains("schema v22"));
     let c = rusqlite::Connection::open(r.dir.join("board.db")).unwrap();
     let v: i64 = c
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(v, 21);
+    assert_eq!(v, 22);
     let mut stmt = c
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .unwrap();
@@ -4146,4 +4147,110 @@ fn wakes_ask_and_past_bulks() {
     assert_eq!(line[4], "unblock-asked 1");
     let bulks = r.json(&["wakes", "--past", "--json"]);
     assert_eq!(bulks[0]["agents"][0]["wakes"][0]["id"], first);
+}
+
+/// A question about a signal: who asks, what it carries, the duplicate rule and the reads.
+// spec: questions / Question about a signal / Signal without a URL
+// spec: questions / Question about a signal / Family
+// spec: questions / Question about a signal / Unknown signal
+// spec: questions / Question about a signal / Signal and task
+// spec: questions / Shape of a question / Nothing to attach to
+// spec: questions / No open duplicate / Question asked again on a signal
+// spec: questions / No open duplicate / Other questions on the same signal
+#[test]
+fn question_about_a_signal() {
+    let r = Root::new("ask-signal");
+    r.add("e:1");
+    for key in ["tool:x", "tool:y"] {
+        r.ok_as(
+            "lookout",
+            &["signal", "note", key, "--title", "t", "--family", "tool:f"],
+        );
+    }
+    let ask = |who: &str, args: &[&str]| r.cmd_as(who).arg("ask").args(args).output().unwrap();
+    let first = ask("lookout", &["--signal", "tool:x", "--question", "Keep it?"]);
+    assert_eq!(first.status.code(), Some(0));
+    let id = String::from_utf8_lossy(&first.stdout).trim().to_string();
+    let q = r.json(&["questions", "--json"])[0].clone();
+    assert_eq!(
+        (&q["signal"], &q["task_id"], &q["ref"]),
+        (&json!("tool:x"), &json!(null), &json!(null))
+    );
+    assert!(r.ok(&["questions"]).contains("\ttool:x\tKeep it?"));
+
+    let again = ask("lookout", &["--signal", "tool:x", "--question", "Keep it?"]);
+    assert_eq!(again.status.code(), Some(3), "same author, text and signal");
+    assert_eq!(String::from_utf8_lossy(&again.stdout).trim(), id);
+    for (who, signal, text) in [
+        ("lookout", "tool:x", "Who owns it?"),
+        ("reviewer", "tool:x", "Keep it?"),
+        ("lookout", "tool:y", "Keep it?"),
+        ("lookout", "tool:f", "Keep it?"),
+    ] {
+        let out = ask(who, &["--signal", signal, "--question", text]);
+        assert_eq!(out.status.code(), Some(0), "{who} {signal} {text}");
+    }
+    let list = r.json(&["questions", "--json"]);
+    assert_eq!(list.as_array().unwrap().len(), 5);
+    assert_eq!(list[4]["signal"], "tool:f", "the key of the family");
+
+    let unknown = ask("lookout", &["--signal", "nothing:here", "--question", "q"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    let nothing = ask("lookout", &["--question", "q"]);
+    assert_eq!(nothing.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&nothing.stderr).to_string();
+    assert!(
+        err.contains("task") && err.contains("--ref") && err.contains("--signal"),
+        "{err}"
+    );
+    assert_eq!(
+        r.json(&["questions", "--json"]).as_array().unwrap().len(),
+        5
+    );
+
+    let both = ask(
+        "lookout",
+        &["1", "--signal", "tool:x", "--question", "On 1?"],
+    );
+    assert_eq!(both.status.code(), Some(0));
+    let q = r.json(&["questions", "--json"])[5].clone();
+    assert_eq!((&q["task_id"], &q["signal"]), (&json!(1), &json!("tool:x")));
+}
+
+// spec: questions / Questions in the read of a signal / Answer read from the signal
+#[test]
+fn signal_show_gives_its_questions_and_their_answers() {
+    let r = Root::new("ask-signal-show");
+    for key in ["tool:x", "tool:y"] {
+        r.ok_as(
+            "lookout",
+            &["signal", "note", key, "--title", "t", "--family", "tool:f"],
+        );
+    }
+    let ask = |key: &str| {
+        r.ok_as(
+            "lookout",
+            &["ask", "--signal", key, "--question", "Keep it?"],
+        )
+        .trim()
+        .to_string()
+    };
+    let (on_signal, on_family) = (ask("tool:x"), ask("tool:f"));
+    for id in [&on_signal, &on_family] {
+        r.ok(&["answer", id, "--text", "Drop it"]);
+    }
+    for key in ["tool:x", "tool:f"] {
+        let text = r.ok(&["signal", "show", key]);
+        assert!(
+            text.contains("Keep it?") && text.contains("Drop it"),
+            "{text}"
+        );
+        let j = r.json(&["signal", "show", key, "--json"]);
+        assert_eq!(j["questions"].as_array().unwrap().len(), 1, "{key}");
+        assert_eq!(j["questions"][0]["answer"], "Drop it");
+    }
+    assert_eq!(
+        r.json(&["signal", "show", "tool:y", "--json"])["questions"],
+        json!([])
+    );
 }

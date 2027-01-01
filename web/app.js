@@ -2345,7 +2345,33 @@ function board() {
     questionTitle: function (q) {
       var t = q.task_id ? this.tasks.find(function (x) { return x.id === q.task_id; }) : null;
       return 'Asked by ' + this.who(q.author) + ' on ' + this.date(q.asked_at) +
-        (t ? '\nTask ' + t.id + ': ' + t.title : '') + (q.ref ? '\n' + q.ref : '');
+        (t ? '\nTask ' + t.id + ': ' + t.title : '') + (q.ref ? '\n' + q.ref : '') + (q.signal ? '\nSignal ' + q.signal : '');
+    },
+
+    // The signal or the family of a question, as `focusSignal` takes it; null when the page does not
+    // list it (not seen in the last days).
+    questionSignal: function (q) {
+      var self = this;
+      if (!q.signal) return null;
+      var found = null;
+      self.signalGroupsOf(self.signals.signals).forEach(function (g) {
+        if (g.id === q.signal) found = { key: g.key, id: g.id, family: !!g.family, inFamily: '', agent: g.x.agent, cls: self.signalClass(g.x) };
+        else if (g.family) g.members.forEach(function (v) {
+          if (v.fingerprint === q.signal) found = { key: 's:' + v.id, id: v.fingerprint, family: false, inFamily: g.id, agent: v.agent, cls: self.signalClass(v) };
+        });
+      });
+      return found;
+    },
+
+    // Opens the signal of a question in the "Signals" tab, out of an agent filter that hides it.
+    openQuestionSignal: function (q) {
+      var s = this.questionSignal(q);
+      if (!s) return;
+      this.closeQuestion();
+      if (this.selected && this.selected !== s.agent) this.selected = '';
+      // After the watch of the filter, which goes back to the first page.
+      var self = this;
+      this.$nextTick(function () { self.focusSignal(s); });
     },
 
     // The question of the open dialog; null once it is answered or withdrawn.

@@ -8,7 +8,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-pub const SCHEMA_VERSION: i64 = 21;
+pub const SCHEMA_VERSION: i64 = 22;
 /// Full schema of a new database, at `SCHEMA_VERSION`.
 const SCHEMA: &str = include_str!("../schema.sql");
 /// `MIGRATIONS[n]` takes the database from version `n + 1` to `n + 2`. Each step ends in the same
@@ -214,6 +214,39 @@ const MIGRATIONS: &[&str] = &[
     // v20 → v21: the model that a schedule names, and its copy on the wake. NULL: the one of the agent.
     "ALTER TABLE schedules ADD COLUMN model TEXT;
      ALTER TABLE wakes ADD COLUMN model TEXT;",
+    // v21 → v22: the signal or the family of a question (`csb ask --signal`), enough without a task and
+    // without a URL. SQLite drops a CHECK only by rebuilding the table.
+    "CREATE TABLE questions_new (
+       id            INTEGER PRIMARY KEY,
+       task_id       INTEGER REFERENCES tasks (id) ON DELETE CASCADE,
+       ref_url       TEXT CHECK (ref_url IS NULL OR ref_url LIKE 'https://%' OR ref_url LIKE 'http://%'),
+       author        TEXT NOT NULL,
+       question      TEXT NOT NULL,
+       options       TEXT NOT NULL DEFAULT '[]',
+       recommended   INTEGER,
+       state         TEXT NOT NULL DEFAULT 'open'
+                     CHECK (state IN ('open', 'answered', 'handled', 'withdrawn')),
+       asked_at      TEXT NOT NULL,
+       answer        TEXT,
+       answer_option INTEGER,
+       answered_by   TEXT,
+       answered_at   TEXT,
+       handled_by    TEXT,
+       handled_at    TEXT,
+       todo_id       INTEGER REFERENCES todos (id),
+       detail        TEXT NOT NULL DEFAULT '',
+       signal        TEXT,
+       CHECK (task_id IS NOT NULL OR ref_url IS NOT NULL OR signal IS NOT NULL)
+     );
+     INSERT INTO questions_new (id, task_id, ref_url, author, question, options, recommended,
+       state, asked_at, answer, answer_option, answered_by, answered_at, handled_by, handled_at,
+       todo_id, detail)
+       SELECT id, task_id, ref_url, author, question, options, recommended,
+       state, asked_at, answer, answer_option, answered_by, answered_at, handled_by, handled_at,
+       todo_id, detail FROM questions;
+     DROP TABLE questions;
+     ALTER TABLE questions_new RENAME TO questions;
+     CREATE INDEX questions_state ON questions (state);",
 ];
 
 pub const STATES: [&str; 7] = [
@@ -3285,6 +3318,8 @@ pub struct Question {
     pub todo_id: Option<i64>,
     /// Context of the question (`csb ask --detail`), empty without one.
     pub detail: String,
+    /// Fingerprint of the signal, or key of the family, that the question is about (`csb ask --signal`).
+    pub signal: Option<String>,
 }
 
 impl Question {
@@ -3307,13 +3342,14 @@ impl Question {
             handled_at: r.get(14)?,
             todo_id: r.get(15)?,
             detail: r.get(16)?,
+            signal: r.get(17)?,
         })
     }
 }
 
 const QUESTION_SELECT: &str =
     "SELECT id, task_id, ref_url, author, question, options, recommended, \
-    state, asked_at, answer, answer_option, answered_by, answered_at, handled_by, handled_at, todo_id, detail \
+    state, asked_at, answer, answer_option, answered_by, answered_at, handled_by, handled_at, todo_id, detail, signal \
     FROM questions";
 
 fn one_line(s: &str) -> String {
@@ -3403,11 +3439,12 @@ fn attach(tx: &Connection, task: Option<&str>, ref_url: Option<&str>) -> Result<
     })
 }
 
-/// Asks the operator a question, on a task or on a URL (PR). A URL that is the `pr_url`
+/// Asks the operator a question, on a task, on a URL (PR) or on a signal. A URL that is the `pr_url`
 /// of a task attaches the question to that task. `todo`: an open to-do that the question names
 /// (code 1 if unknown, code 2 if not open). `detail`: the context, kept with its line breaks, empty
-/// for none. Returns `Err(id)` if the same question of the same author, on the same task or the
-/// same URL, is still open: the detail takes no part in this check.
+/// for none. `signal`: a fingerprint or a family key of the registry (code 1 if unknown). Returns
+/// `Err(id)` if the same question of the same author, on the same task, or without a task on the same
+/// URL and the same signal, is still open: the detail takes no part in this check.
 #[allow(clippy::too_many_arguments)]
 pub fn ask_question(
     conn: &mut Connection,
@@ -3418,6 +3455,7 @@ pub fn ask_question(
     options: &[String],
     recommended: Option<i64>,
     todo: Option<i64>,
+    signal: Option<&str>,
     author: &str,
 ) -> Result<std::result::Result<i64, i64>> {
     let question = one_line(question);
@@ -3460,8 +3498,11 @@ pub fn ask_question(
         }
     }
     let ref_url = check_ref(ref_url)?;
-    if task.is_none() && ref_url.is_none() {
-        return Err(AppError::usage("ask needs a task or --ref <PR URL>"));
+    let signal = signal.map(str::trim).filter(|s| !s.is_empty());
+    if task.is_none() && ref_url.is_none() && signal.is_none() {
+        return Err(AppError::usage(
+            "ask needs a task, --ref <PR URL> or --signal <fingerprint or family>",
+        ));
     }
     let options_json = serde_json::to_string(&options)?;
     write(conn, |tx| {
@@ -3475,11 +3516,14 @@ pub fn ask_question(
         if let Some(t) = todo {
             open_todo(tx, t)?;
         }
+        if let Some(s) = signal {
+            crate::signals::resolve(tx, s)?;
+        }
         let dup: Option<i64> = tx
             .query_row(
                 "SELECT id FROM questions WHERE state = 'open' AND author = ?1 AND question = ?2 \
-                 AND ((?3 IS NOT NULL AND task_id = ?3) OR (?3 IS NULL AND task_id IS NULL AND ref_url = ?4))",
-                params![author, question, task_id, ref_url],
+                 AND ((?3 IS NOT NULL AND task_id = ?3) OR (?3 IS NULL AND task_id IS NULL AND ref_url IS ?4 AND signal IS ?5))",
+                params![author, question, task_id, ref_url, signal],
                 |r| r.get(0),
             )
             .optional()?;
@@ -3488,7 +3532,7 @@ pub fn ask_question(
         }
         tx.execute(
             "INSERT INTO questions (task_id, ref_url, author, question, options, recommended, asked_at, \
-             todo_id, detail) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             todo_id, detail, signal) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 task_id,
                 ref_url,
@@ -3498,7 +3542,8 @@ pub fn ask_question(
                 recommended,
                 now(),
                 todo,
-                detail
+                detail,
+                signal
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -3676,6 +3721,15 @@ pub fn open_questions_of_task(conn: &Connection, task: i64) -> Result<Vec<Questi
         "{QUESTION_SELECT} WHERE state = 'open' AND task_id = ?1 ORDER BY asked_at, id"
     ))?;
     let rows = stmt.query_map([task], Question::from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Questions about a signal or a family, by its key, whatever their state, the oldest first.
+pub fn questions_of_signal(conn: &Connection, key: &str) -> Result<Vec<Question>> {
+    let mut stmt = conn.prepare(&format!(
+        "{QUESTION_SELECT} WHERE signal = ?1 ORDER BY asked_at, id"
+    ))?;
+    let rows = stmt.query_map([key.trim()], Question::from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -4060,9 +4114,78 @@ mod tests {
         memory()
     }
 
+    /// A version 21 database: the table of the questions as it was, with its `CHECK`.
+    fn v21() -> Connection {
+        let c = mem();
+        c.execute_batch(
+            "DROP TABLE questions;
+             CREATE TABLE questions (
+               id            INTEGER PRIMARY KEY,
+               task_id       INTEGER REFERENCES tasks (id) ON DELETE CASCADE,
+               ref_url       TEXT CHECK (ref_url IS NULL OR ref_url LIKE 'https://%' OR ref_url LIKE 'http://%'),
+               author        TEXT NOT NULL,
+               question      TEXT NOT NULL,
+               options       TEXT NOT NULL DEFAULT '[]',
+               recommended   INTEGER,
+               state         TEXT NOT NULL DEFAULT 'open'
+                             CHECK (state IN ('open', 'answered', 'handled', 'withdrawn')),
+               asked_at      TEXT NOT NULL,
+               answer        TEXT,
+               answer_option INTEGER,
+               answered_by   TEXT,
+               answered_at   TEXT,
+               handled_by    TEXT,
+               handled_at    TEXT,
+               todo_id       INTEGER REFERENCES todos (id),
+               detail        TEXT NOT NULL DEFAULT '',
+               CHECK (task_id IS NOT NULL OR ref_url IS NOT NULL)
+             );
+             CREATE INDEX questions_state ON questions (state);
+             PRAGMA user_version = 21;",
+        )
+        .unwrap();
+        c
+    }
+
+    /// v21 → v22: every question stays as it was, without a signal; a signal alone is enough.
+    #[test]
+    fn migration_v21_adds_the_signal_of_a_question() {
+        let mut old = v21();
+        old.execute_batch(
+            "INSERT INTO questions VALUES
+               (3, NULL, 'https://github.com/acme/app/pull/7', 'reviewer', 'Merge?', '[\"Yes\",\"No\"]', 1,
+                'handled', 'a', 'Yes', 1, 'board', 'b', 'reviewer', 'c', NULL, 'why');",
+        )
+        .unwrap();
+        let rows = |c: &Connection| -> String {
+            c.query_row(
+                "SELECT json_array(id, task_id, ref_url, author, question, options, recommended, state,
+                                   asked_at, answer, answer_option, answered_by, answered_at, handled_by,
+                                   handled_at, todo_id, detail) FROM questions",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let before = rows(&old);
+        migrate(&mut old, Path::new(":memory:")).unwrap();
+        assert_eq!(user_version(&old).unwrap(), SCHEMA_VERSION);
+        assert_eq!(shape(&old), shape(&mem()), "migrated v21 = fresh schema");
+        assert_eq!(rows(&old), before);
+        assert_eq!(question_by_id(&old, 3).unwrap().signal, None);
+        let insert = |cols: &str, vals: &str| {
+            old.execute(
+                &format!("INSERT INTO questions (author, question, asked_at{cols}) VALUES ('a', 'q', 'd'{vals})"),
+                [],
+            )
+        };
+        assert!(insert(", signal", ", 'tool:x'").is_ok());
+        assert!(insert("", "").is_err(), "attached to nothing");
+    }
+
     /// A fresh database brought back to version 20.
     fn v20() -> Connection {
-        let c = mem();
+        let c = v21();
         c.execute_batch(
             "ALTER TABLE schedules DROP COLUMN model;
              ALTER TABLE wakes DROP COLUMN model;
@@ -5368,6 +5491,7 @@ mod tests {
                 &[format!("{VALIDATE_OPTION} the plan")],
                 None,
                 None,
+                None,
                 &skipper,
             )
             .unwrap()
@@ -5468,7 +5592,7 @@ mod tests {
         let mut c = mem();
         let t = tree(&mut c);
         let ask = |c: &mut Connection, task: Option<&str>, r: Option<&str>, who: &str| {
-            ask_question(c, task, r, "Merge?", "", &[], None, None, who)
+            ask_question(c, task, r, "Merge?", "", &[], None, None, None, who)
         };
         let e = ask(&mut c, Some(&t.sub.to_string()), None, "unblocker").unwrap_err();
         assert_eq!(e.code, 2);
@@ -6038,6 +6162,7 @@ mod tests {
                 &[],
                 None,
                 None,
+                None,
                 "reviewer",
             )
         };
@@ -6074,6 +6199,7 @@ mod tests {
             &opts,
             Some(1),
             None,
+            None,
             "unblocker",
         )
         .unwrap()
@@ -6100,6 +6226,7 @@ mod tests {
             &[],
             None,
             None,
+            None,
             "unblocker",
         )
         .unwrap()
@@ -6113,6 +6240,7 @@ mod tests {
                 "Q ?",
                 "",
                 &[],
+                None,
                 None,
                 None,
                 "unblocker"
@@ -6992,7 +7120,18 @@ mod tests {
         let mut c = mem();
         add_task(&mut c, base(), "t").ok().unwrap();
         let ask = |c: &mut Connection, q: &str, todo: Option<i64>| {
-            ask_question(c, Some("1"), None, q, "", &[], None, todo, "skipper-1")
+            ask_question(
+                c,
+                Some("1"),
+                None,
+                q,
+                "",
+                &[],
+                None,
+                todo,
+                None,
+                "skipper-1",
+            )
         };
         assert_eq!(ask(&mut c, "Unknown?", Some(9)).unwrap_err().code, 1);
         let id = todo_add(&mut c, &todo_new(Some("1"), "send", "Message"), "skipper-1")

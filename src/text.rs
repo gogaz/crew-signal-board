@@ -105,6 +105,21 @@ pub fn questions_text(list: &[db::Question], brief: bool) -> String {
     out.join("\n")
 }
 
+/// The questions about a signal or a family, each with its state and its answer; empty without one.
+pub fn signal_questions_text(list: &[db::Question]) -> String {
+    let mut out = String::new();
+    for q in list {
+        out += &format!(
+            "question {} ({}) · {} · {}\n",
+            q.id, q.state, q.author, q.question
+        );
+        if let Some(a) = &q.answer {
+            out += &format!("answer: {a}\n");
+        }
+    }
+    out
+}
+
 /// The open questions of a task in JSON; the short view leaves the detail out.
 pub fn questions_json(list: &[db::Question], brief: bool) -> serde_json::Value {
     list.iter()
